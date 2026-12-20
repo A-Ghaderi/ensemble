@@ -6,6 +6,8 @@ import io
 import os
 import shutil
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -496,3 +498,21 @@ def test_nothing_is_reported_while_a_rebase_is_under_way(watched):
     assert watcher.scan() == []
     (git_dir / "rebase-merge").rmdir()
     assert [e.path for e in watcher.scan()] == ["mod.py"]  # reported once git is done
+
+
+def test_the_outbox_counts_the_task_it_is_sending_until_it_returns():
+    box = Outbox(sleep=lambda _: None)
+    started, release = threading.Event(), threading.Event()
+    box.put(lambda: (started.set(), release.wait(5)))
+    worker = threading.Thread(target=box.run, daemon=True)
+    worker.start()
+    assert started.wait(5)
+    assert len(box) == 1  # popped from the queue, but not sent yet: drain() and tests must keep waiting
+    release.set()
+    deadline = time.monotonic() + 5
+    while len(box) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert len(box) == 0
+    assert box.sent == 1
+    box.close()
+    worker.join(5)

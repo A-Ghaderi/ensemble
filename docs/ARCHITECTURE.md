@@ -237,6 +237,24 @@ credential each time it wakes and closes with a `revoked` frame. Browsers open s
 single-use 60 s tickets (`POST /stream-ticket`) instead of tokens in URLs. Per-member token buckets
 (`api/limits.py`) return 429 with `Retry-After`.
 
+### Landing (`ensemble land`)
+
+The landing turn is `refs/ensemble/v1/landing` on the remote: a parentless commit holding `landing.json`
+(`member`, `machine`, `at`, `expires`). Taking the turn is a plain push, refused while the ref exists
+(the commits share no history, so it is never a fast-forward). A turn that expired, or one left by the
+same member on the same machine (a crash), is taken over with `--force-with-lease=<ref>:<commit seen>`,
+so two takers can't both win; renewing and releasing use the same lease, so nobody extends or deletes a
+turn they no longer hold. The turn lasts 15 minutes, or the test timeout plus 5 when tests run.
+
+With the turn: `git fetch` and `git rebase origin/<target>` as the user; on conflict, list the files and
+give the turn back (exit 3). Then the removed-function check: the member's own notifications from the
+last 24 hours that carry `interface` changes of kind `removed` by a teammate, matched as whole words
+against the lines the change adds (`git diff origin/<target> HEAD`); a match stops with who to ask
+(exit 6). Then the test command (`--test`, or `land.test` in `.ensemble/team.json`; exit 4 on failure,
+with the last 40 lines), then `git push origin HEAD:<target>`, or a `--force-with-lease` push of the
+branch itself when it isn't the target. A push refused because someone pushed without `land` starts over
+from the rebase, up to 3 times. The turn is released in every case.
+
 ## 7. Configuration & identity
 
 * Repo file `.ensemble/config.json` (committed): `{"server": "https://…", "project_id": "…"}`.

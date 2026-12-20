@@ -28,7 +28,10 @@ PROTOCOL: Final = (
     "- Edits are checked automatically; if an edit is blocked, do not work around it — coordinate via "
     "`request_handoff` / `send_message`, or ask the user.\n"
     "- When an intent is finished, call `complete_intent` with a one-line summary and any handoff note.\n"
-    "- Record architectural choices others must follow with `record_decision`."
+    "- Record architectural choices others must follow with `record_decision`.\n"
+    "- To land committed work, run `ensemble land`: it waits while a teammate lands, rebases, runs the team's "
+    "tests and pushes. It can take several minutes, so give the command a long timeout (10 minutes). "
+    "If it stops, do what it says, then run it again."
 )
 
 

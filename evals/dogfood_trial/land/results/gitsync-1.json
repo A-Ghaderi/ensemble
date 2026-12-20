@@ -1,0 +1,141 @@
+{
+  "arm": "gitsync",
+  "run": 1,
+  "wall_minutes": 10.3,
+  "final": {
+    "commits": {
+      "alice": 2,
+      "bob": 1,
+      "carol": 1
+    },
+    "hidden_tests": {
+      "A": true,
+      "B": true,
+      "C": true
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "921 passed, 1 skipped in 86.82s (0:01:26)"
+    ]
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.097,
+      "input_tokens": 192730,
+      "output_tokens": 2034,
+      "turns": 9,
+      "minutes": 4.8,
+      "error": false,
+      "start": 0.0,
+      "end": 290.7,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 4,
+          "merge_risk": 2
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob",
+          "carol"
+        ]
+      }
+    },
+    "bob": {
+      "conflicts": 1,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.205,
+      "input_tokens": 544629,
+      "output_tokens": 6078,
+      "turns": 24,
+      "minutes": 7.4,
+      "error": false,
+      "start": 16.0,
+      "end": 463.0,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "merge",
+            "severity": "medium",
+            "about": "alice,carol",
+            "path": "src/ensemble/cli/commands/noise.py"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 1,
+          "merge_risk": 2
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice",
+          "carol"
+        ]
+      }
+    },
+    "carol": {
+      "conflicts": 2,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.192,
+      "input_tokens": 577542,
+      "output_tokens": 5198,
+      "turns": 28,
+      "minutes": 9.7,
+      "error": false,
+      "start": 30.1,
+      "end": 615.4,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "edit",
+            "severity": "medium",
+            "about": "alice",
+            "path": "tests/unit/test_cli_helpers.py"
+          },
+          {
+            "kind": "edit",
+            "severity": "medium",
+            "about": "alice,bob",
+            "path": "src/ensemble/cli/commands/noise.py"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 2,
+          "merge_risk": 2
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice",
+          "bob"
+        ]
+      }
+    }
+  },
+  "totals": {
+    "cost_usd": 0.49,
+    "input_tokens": 1314901,
+    "conflicts": 3,
+    "push_rejected": 0,
+    "tasks_passing": 3,
+    "tasks": 3,
+    "test_runs_broken_by_teammate": 0,
+    "land_tests_failed": 0,
+    "landed": 0
+  }
+}

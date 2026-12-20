@@ -38,14 +38,29 @@ def task_of(run: Path) -> dict[str, str]:
     return {name: spec["task"][0] for name, spec in team.items()}
 
 
+# `ensemble land` says these itself (its own wording, not git's)
+LAND_CONFLICT = re.compile(r"Rebasing on [\w./-]+ conflicts in")
+LAND_TESTS_FAILED = "Fix them (your branch is already rebased)"
+SYNC = re.compile(r"git pull|ensemble land|git rebase (?!--)")
+LANDED = re.compile(r"Landed \d+ commits? on")
+
+
 def sh(cmd: list[str], cwd: Path | None = None, timeout: float = 900) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False)
 
 
 def transcript(path: Path) -> dict[str, Any]:
-    out: dict[str, Any] = {"conflicts": 0, "push_rejected": 0, "broken_by_teammate": 0, "ensemble_tools": {}}
+    out: dict[str, Any] = {
+        "conflicts": 0,
+        "push_rejected": 0,
+        "broken_by_teammate": 0,
+        "land_tests_failed": 0,
+        "landed": 0,
+        "ensemble_tools": {},
+    }
     if not path.exists():
         return out
+    stop_seen = False  # a conflict stop already counted for the current sync attempt
     for line in path.read_text(errors="replace").splitlines():
         try:
             ev = json.loads(line)
@@ -58,9 +73,21 @@ def transcript(path: Path) -> dict[str, Any]:
                 if name.startswith("mcp__ensemble__"):
                     tool = name.removeprefix("mcp__ensemble__")
                     out["ensemble_tools"][tool] = out["ensemble_tools"].get(tool, 0) + 1
+                command = str((block.get("input") or {}).get("command", "")) if isinstance(block, dict) else ""
+                if SYNC.search(command):
+                    stop_seen = False
+                elif "rebase --continue" in command:
+                    # output piped through `tail` can hide the stop itself: a continue means one happened
+                    # (counted once per attempt to sync: agents retry a continue that was refused)
+                    out["conflicts"] += not stop_seen
+                    stop_seen = True
         elif kind == "user":
             text = json.dumps(ev.get("message", {}).get("content", ""))
-            out["conflicts"] += text.count("CONFLICT (")
+            stops = text.count("CONFLICT (") + len(LAND_CONFLICT.findall(text))
+            out["conflicts"] += stops
+            stop_seen = stop_seen or stops > 0
+            out["land_tests_failed"] += text.count(LAND_TESTS_FAILED)
+            out["landed"] += len(LANDED.findall(text))
             out["push_rejected"] += text.count("[rejected]")
             out["broken_by_teammate"] += bool(BROKEN.search(text.replace("\\n", "\n")))
         elif kind == "result":
@@ -139,7 +166,7 @@ def score(run: Path) -> dict[str, Any]:
         people[name] = transcript(run / "transcripts" / f"{name}.jsonl")
         people[name].update(meta["teammates"].get(name, {}))
         db = run / "machines" / name / "data" / "ensemble" / "server.db"
-        if meta["arm"] == "gitsync":
+        if meta["arm"] in ("gitsync", "land"):
             people[name]["ensemble"] = ensemble_side(db, name)
     out = {"arm": meta["arm"], "run": meta["run"], "wall_minutes": round(meta.get("wall_seconds", 0) / 60, 1)}
     out["final"] = final(run)
@@ -152,6 +179,8 @@ def score(run: Path) -> dict[str, Any]:
         "tasks_passing": sum(out["final"]["hidden_tests"].values()),
         "tasks": len(out["final"]["hidden_tests"]),
         "test_runs_broken_by_teammate": sum(p["broken_by_teammate"] for p in people.values()),
+        "land_tests_failed": sum(p.get("land_tests_failed", 0) for p in people.values()),
+        "landed": sum(p.get("landed", 0) for p in people.values()),
     }
     (run / "score.json").write_text(json.dumps(out, indent=2) + "\n")
     return out
@@ -161,19 +190,19 @@ def main(argv: list[str]) -> int:
     rows = [score(Path(r)) for r in argv]
     print(
         "| Run | Tasks passing | Suite | Rebase conflicts | Rejected pushes | Broken test runs | Cost USD "
-        "| Input tokens | Wall min |"
+        "| Input tokens | Wall min | Stopped by land's tests | Landed by land |"
     )
-    print("|---|---:|---|---:|---:|---:|---:|---:|---:|")
+    print("|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|")
     for r in rows:
         t = r["totals"]
         print(
             f"| {r['arm']}-{r['run']} | {t['tasks_passing']}/{t['tasks']} "
             f"| {'pass' if r['final']['suite_passes'] else 'FAIL'} | {t['conflicts']} | {t['push_rejected']} "
             f"| {t['test_runs_broken_by_teammate']} | {t['cost_usd']} | {t['input_tokens']:,} "
-            f"| {r['wall_minutes']} |"
+            f"| {r['wall_minutes']} | {t.get('land_tests_failed', 0)} | {t.get('landed', 0)} |"
         )
     for r in rows:
-        if r["arm"] != "gitsync":
+        if r["arm"] not in ("gitsync", "land"):
             continue
         print(f"\n{r['arm']}-{r['run']}:")
         for name, p in r["teammates"].items():

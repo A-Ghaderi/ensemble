@@ -115,12 +115,34 @@ want to look or steer:
 ensemble status                              # who is working on what, right now
 ensemble plan "add CSV export" --to alex,sara  # split a task into parts that don't collide
 ensemble msg sara "I'll take the API side"   # a message her agent sees on its next step
+ensemble land                                # land your commits: wait your turn, rebase, test, push
 ensemble dashboard                           # the live dashboard
 ensemble feedback                            # rate warnings that were wrong; see how often they miss
 ensemble mute docs/ --for 2h                 # no warnings about docs/ for two hours (or --from NAME, --kind KIND)
 ensemble update                              # the latest version, installed the way you installed it
 ensemble help --all                          # everything else
 ```
+
+## Landing: `ensemble land`
+
+When several agents work at once, most of the friction is at the end: a push refused because a
+teammate pushed first, a rebase conflict, a fix commit after the rebase showed a break. `ensemble land`
+lands committed work one teammate at a time:
+
+1. It takes the team's **landing turn**, a ref on your git remote (`refs/ensemble/v1/landing`), and
+   waits, saying for whom, while someone else lands. A turn left by a crash frees itself after 15 minutes.
+2. It **rebases** on the latest `origin/<branch>`. A conflict stops it with the files to resolve, and
+   frees the turn.
+3. It **refuses** a change that adds calls to a function a teammate is removing or renaming (Ensemble
+   told you about it; git would merge the two silently). `--force` once you've agreed.
+4. It runs the team's **tests**: `ensemble land --test "make test" --save` keeps the command in
+   `.ensemble/team.json`; commit it so everyone lands with the same one.
+5. It **pushes**, and frees the turn. On a feature branch it pushes the rebased branch for its pull
+   request (`--onto main`).
+
+Agents are told to land this way. It works with git sync and with a team server: all it needs is a
+remote everyone pushes to. Exit codes tell an agent what to do next (3 conflict, 4 tests, 5 no turn yet,
+6 a removed function is still called).
 
 ## Why not just specs / AGENTS.md / git?
 

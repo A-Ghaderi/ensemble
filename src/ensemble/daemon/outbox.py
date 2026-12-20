@@ -32,6 +32,7 @@ class Outbox:
         self._closed = False
         self._sleep = sleep
         self._seq = 0
+        self._sending = 0  # the task being sent (or waiting to retry): still work not done
         self.sent = 0
         self.failed = 0
 
@@ -48,8 +49,9 @@ class Outbox:
             self._cond.notify()
 
     def __len__(self) -> int:
+        """Work not yet done: queued tasks, and the one being sent until its call returns."""
         with self._cond:
-            return len(self._tasks)
+            return len(self._tasks) + self._sending
 
     def close(self) -> None:
         with self._cond:
@@ -71,20 +73,28 @@ class Outbox:
                 if not self._tasks:
                     return
                 key, (task, attempts) = self._tasks.popitem(last=False)
+                self._sending = 1
             try:
-                task()
-                self.sent += 1
-            except Unreachable as error:
+                self._send(key, task, attempts)
+            finally:
+                with self._cond:
+                    self._sending = 0
+
+    def _send(self, key: str, task: Task, attempts: int) -> None:
+        try:
+            task()
+            self.sent += 1
+        except Unreachable as error:
+            self._retry(key, task, attempts, error)
+        except ApiError as error:
+            if error.status >= 500 or error.status == 429:
                 self._retry(key, task, attempts, error)
-            except ApiError as error:
-                if error.status >= 500 or error.status == 429:
-                    self._retry(key, task, attempts, error)
-                else:
-                    self.failed += 1
-                    log.warning("dropped %s: %s", key, error)
-            except Exception:
+            else:
                 self.failed += 1
-                log.exception("task %s failed", key)
+                log.warning("dropped %s: %s", key, error)
+        except Exception:
+            self.failed += 1
+            log.exception("task %s failed", key)
 
     def _retry(self, key: str, task: Task, attempts: int, error: Exception) -> None:
         if attempts + 1 >= MAX_ATTEMPTS:

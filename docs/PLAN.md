@@ -1,0 +1,57 @@
+# Plan: what comes next, and how we know it works
+
+Agreed on 2026-12-20, after the agent trials ([DOGFOOD_TRIAL.md](DOGFOOD_TRIAL.md),
+[CONTRACT_TRIAL.md](CONTRACT_TRIAL.md)). What the trials showed so far: Ensemble's clearest wins are
+fewer rebase conflicts and rejected pushes, and agents seeing each other's plans and messaging before
+they write code. Most of the remaining churn happens when work *lands*. The newest warnings (interface
+changes) arrive on time but haven't shown a measurable benefit yet, because agents that run tests after
+each rebase catch most breaks themselves.
+
+Nothing is published (GitHub release, PyPI, VS Code Marketplace) until the release bar at the end is met.
+
+Items are done in order; each lands with tests, docs and, where it changes agent behaviour, a trial.
+
+## Features
+
+1. **Coordinated landing: `ensemble land`.** *(done: see [LAND_TRIAL.md](LAND_TRIAL.md))* A team-wide landing turn (a lock ref on the shared remote,
+   so it works with git sync and with a team server), then fetch, rebase, a check that the change adds
+   no calls to functions a teammate is removing, the team's test command, push, and release. Waits for
+   the turn while someone else lands; takes over a turn that expired. Agents are told to use it.
+2. **Humans in the loop.** A VS Code panel: teammates' agents live (what each is doing, warnings), agent
+   messages a person can answer, an approval step when an agent changes a shared interface, and a
+   daily digest of what each agent did and what collided.
+3. **`ensemble report`.** A local weekly summary: conflicts predicted and avoided, warnings that changed
+   a plan, extra tokens and cost. What a team needs to keep Ensemble on, and the pilot's data.
+4. **Breadth.** Function headers and imports for TypeScript, Go and Java at Python's depth; real trials
+   with Codex, Cursor and Gemini CLI; Windows; a one-command team server (Docker).
+5. **Planning before work.** Use intents to order or split issues that touch the same code before
+   anyone starts ("do B after A").
+
+## Evaluation
+
+1. **Scenario benchmark.** 20–30 scenarios, 3+ runs each, reported with variance: same lines, meaning,
+   contract change, rename, dependency, a new caller with no test, and *control* tasks where nothing
+   collides (false alarms, overhead), in more than one language.
+2. **Robustness.** Server down (fail-open), remote unreachable, clock skew, many worktrees, long
+   sessions, a 100k-file repo with a hook-latency budget, fuzzed hook payloads and API, upgrades from
+   every released database version.
+3. **Privacy and security, automated.** Capture every byte that leaves the machine during a trial and
+   assert no function body, secret or full path is in it; red-team prompt injection through every
+   channel (messages, intents, signatures, snapshots) and attempts to get around snapshot signing.
+4. **Release matrix in CI.** macOS, Linux, Windows; Python 3.11–3.13; several git and OpenSSH versions;
+   installs from the built wheel and the `.vsix`; a token and latency budget that fails on regression.
+5. **People.** Newcomer trials with real developers (time to the first useful warning, where they get
+   stuck), then a two-week pilot with one real team, and building Ensemble with Ensemble.
+
+## Order of work
+
+`ensemble land` → scenario benchmark → automated payload privacy check → VS Code panel →
+`ensemble report` → breadth → pilot.
+
+## Release bar
+
+- `make check` and the Postgres tests pass on macOS and Linux, Python 3.11–3.13, in CI.
+- Agent trials: 3+ runs per arm; Ensemble never worse on correctness, and better on conflicts or rework.
+- Merge-prediction eval at or above its current F1; false alarms below an agreed rate.
+- Security review of signing, privacy and hook inputs, with every high finding fixed.
+- 2–3 real developers for about a week with no blocking bug.

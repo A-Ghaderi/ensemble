@@ -1,0 +1,85 @@
+{
+  "arm": "baseline",
+  "run": 1,
+  "wall_minutes": 9.7,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1,
+      "carol": 1
+    },
+    "hidden_tests": {
+      "A": true,
+      "B": true,
+      "C": true
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "911 passed, 1 skipped in 86.92s (0:01:26)"
+    ]
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 1,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.179,
+      "input_tokens": 483300,
+      "output_tokens": 5066,
+      "turns": 23,
+      "minutes": 9.6,
+      "error": false,
+      "start": 0.0,
+      "end": 579.2,
+      "exit": 0
+    },
+    "bob": {
+      "conflicts": 1,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.173,
+      "input_tokens": 423892,
+      "output_tokens": 5029,
+      "turns": 23,
+      "minutes": 5.4,
+      "error": false,
+      "start": 16.0,
+      "end": 338.7,
+      "exit": 0
+    },
+    "carol": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.105,
+      "input_tokens": 196098,
+      "output_tokens": 2303,
+      "turns": 10,
+      "minutes": 4.8,
+      "error": false,
+      "start": 30.0,
+      "end": 320.7,
+      "exit": 0
+    }
+  },
+  "totals": {
+    "cost_usd": 0.46,
+    "input_tokens": 1103290,
+    "conflicts": 2,
+    "push_rejected": 0,
+    "tasks_passing": 3,
+    "tasks": 3,
+    "test_runs_broken_by_teammate": 0,
+    "land_tests_failed": 0,
+    "landed": 0
+  }
+}

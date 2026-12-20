@@ -13,6 +13,9 @@ folder (and its hidden tests) removed. Nothing is pushed anywhere else.
     python evals/dogfood_trial/run.py --root DIR --arm baseline --run 1
     python evals/dogfood_trial/analyze.py DIR/runs/*
 
+The ``land`` arm is the git sync arm told to land with ``ensemble land`` (step 3 of the prompt), with
+the team's test command committed in ``.ensemble/team.json``.
+
 ``--trial contract`` runs another set of tasks from ``evals/dogfood_trial/contract/`` (its own
 ``team.json``, ``tasks/`` and ``hidden_tests/``): see docs/CONTRACT_TRIAL.md.
 """
@@ -50,10 +53,14 @@ Your issue:
 How to finish:
 1. Implement the issue with tests. Run the tests: `python -m pytest -q -x tests` (about a minute).
 2. Commit with a clear message.
-3. Land it: `git pull --rebase origin main`, resolve any conflicts, run the tests again, then
-   `git push origin main`. If the push is rejected because a teammate pushed first, repeat this step.
+{land}
 You are done when your change is on origin/main and the tests pass there.
 """
+LAND_BY_HAND = """3. Land it: `git pull --rebase origin main`, resolve any conflicts, run the tests again, then
+   `git push origin main`. If the push is rejected because a teammate pushed first, repeat this step."""
+LAND_WITH_ENSEMBLE = """3. Land it with `ensemble land`: it waits while a teammate lands, rebases on origin/main, runs
+   the tests and pushes. If it stops (a conflict, failing tests), do what it says, then run it again."""
+TEST_COMMAND = "python -m pytest -q -x -p no:cacheprovider tests"
 
 ALLOWED = [
     "Read",
@@ -98,6 +105,7 @@ def free_port() -> int:
 class Run:
     def __init__(self, root: Path, arm: str, idx: int, trial: str = ".") -> None:
         self.arm = arm
+        self.ensemble = arm in ("gitsync", "land")
         self.trial = (HERE / trial).resolve()
         self.dir = root / "runs" / f"{arm}-{idx}"
         self.team = json.loads((self.trial / "team.json").read_text())
@@ -159,12 +167,14 @@ class Run:
         sh([UV, "pip", "install", "-q", "-p", str(venv / "bin" / "python"), "-e", f"{repo}[dev]"])
         with open(repo / ".git" / "info" / "exclude", "a") as f:
             f.write("\n.claude/\n.mcp.json\n")
-        if self.arm != "gitsync":
+        if not self.ensemble:
             return
         ens = str(home / "shim" / "ensemble")
         up = [ens, "up", "--agents", "none", "--as", name, "--port", str(free_port())]
         if first:
             sh([*up, "--git-sync"], cwd=repo, env=env)
+            if self.arm == "land":
+                sh([ens, "land", "--test", TEST_COMMAND, "--save", "--no-test"], cwd=repo, env=env)
             sh(["git", "add", ".ensemble/team.json"], cwd=repo)
             sh(["git", "commit", "-qm", "Coordinate through git (Ensemble)"], cwd=repo)
             sh(["git", "push", "-q", "origin", "main"], cwd=repo, env=env)
@@ -196,14 +206,23 @@ class Run:
             *DENIED,
             "--strict-mcp-config",
         ]
-        if self.arm == "gitsync":
+        if self.ensemble:
             cmd += ["--mcp-config", str(self.dir / name / ".mcp.json")]
         return cmd
 
     def go(self, budget: float, timeout: float) -> None:
         plan = sorted(
             (
-                (spec["start"], name, PROMPT.format(name=name, count=len(self.team), task=self._task(spec)))
+                (
+                    spec["start"],
+                    name,
+                    PROMPT.format(
+                        name=name,
+                        count=len(self.team),
+                        task=self._task(spec),
+                        land=LAND_WITH_ENSEMBLE if self.arm == "land" else LAND_BY_HAND,
+                    ),
+                )
                 for name, spec in self.team.items()
             ),
         )
@@ -243,7 +262,7 @@ class Run:
         return (self.trial / "tasks" / spec["task"]).read_text()
 
     def teardown(self) -> None:
-        if self.arm == "gitsync":
+        if self.ensemble:
             for name in self.team:
                 if (self.dir / name).exists():
                     for args in (["daemon", "stop"], ["down"]):
@@ -254,7 +273,7 @@ class Run:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", type=Path, required=True, help="trial folder (runs go in ROOT/runs)")
-    ap.add_argument("--arm", choices=["gitsync", "baseline"], required=True)
+    ap.add_argument("--arm", choices=["gitsync", "land", "baseline"], required=True)
     ap.add_argument("--run", type=int, required=True)
     ap.add_argument("--trial", default=".", help="folder of team.json, tasks/ and hidden_tests/ (default: this one)")
     ap.add_argument("--budget", type=float, default=4.0, help="max USD per session")

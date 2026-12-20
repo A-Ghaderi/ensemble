@@ -10,6 +10,8 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
 
 ### Fixed
+- The daemon's outbox counts the task it is sending, so shutting down waits for the report being sent
+  (it could exit before the last one finished), and a daemon test that only failed under load is stable.
 - The daemon no longer records files a `git pull`, rebase or merge brought in as the puller's edits
   (teammates were warned that you had changed their own files). It waits while a rebase or merge is
   under way, and skips a change when the file reads as its last commit and that commit is someone else's.
@@ -74,6 +76,10 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
   ("may duplicate or collide with your work").
 
 ### Added
+- `ensemble land` lands committed work one teammate at a time: it takes a landing turn on the git remote
+  (waiting while someone else lands), rebases, refuses new calls to a function a teammate is removing,
+  runs the team's tests (`--test CMD --save` keeps them in `.ensemble/team.json`) and pushes. Agents are
+  told to use it.
 - When an agent's edit removes a public function or changes its header line, teammates working on files
   that import it are told what changed (`def minutes(text) -> float` was removed), and so is anyone who
   starts importing the file within a day. Git merges such changes silently. Works over git sync, which

@@ -82,8 +82,7 @@ class Running:
         self.flush()
 
     def flush(self) -> None:
-        wait_for(lambda: len(self.daemon.outbox) == 0, what="outbox")
-        time.sleep(0.05)  # the task popped last may still be in flight
+        wait_for(lambda: len(self.daemon.outbox) == 0, what="outbox")  # counts the task being sent too
 
     def stop(self) -> None:
         self.daemon.shutdown()

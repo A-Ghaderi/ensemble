@@ -1,0 +1,315 @@
+"""``ensemble land``: land your committed work, one teammate at a time.
+
+1. **Wait for the turn** (:mod:`ensemble.client.landing`): while a teammate lands, ``land`` waits and
+   says who it waits for; a turn that expired is taken over.
+2. **Rebase** on the latest ``origin/<target>``. A conflict stops here, with the files to resolve; the
+   turn is given back so nobody waits on you meanwhile.
+3. **Check** that the change adds no calls to a function a teammate is removing or renaming (Ensemble
+   told you about it; git would merge the two without a conflict).
+4. **Test** with the team's command (``.ensemble/team.json`` → ``land.test``, or ``--test``).
+5. **Push**, and give the turn back. A push refused because someone pushed without ``land`` starts
+   again from step 2.
+
+Exit codes say what to do next: 0 landed (or nothing to land), 3 resolve the conflict, 4 fix the tests,
+5 the turn didn't come in time, 6 agree on the removed function first. 2 is an error in the setup.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import time
+from typing import Any
+
+from ...client import git
+from ...client.config import load_config
+from ...client.landing import (
+    DEFAULT_TEST_TIMEOUT,
+    DEFAULT_TTL,
+    LandingLock,
+    Turn,
+    land_settings,
+    save_land_settings,
+)
+from ...daemon import gitsync
+from ...humanize import ago
+from ..context import CliError, project_root
+from ..output import done, me, out, style
+from . import Registry
+
+LANDED, CONFLICT, TESTS_FAILED, NO_TURN, REMOVED_IN_USE = 0, 3, 4, 5, 6
+POLL: float = 5.0
+ATTEMPTS = 3
+REMOVED_WINDOW = 24 * 3600.0
+TAIL_LINES = 40
+
+
+def register(r: Registry) -> None:
+    p = r.add("land", land, "land your commits: wait your turn, rebase, test, push (one teammate at a time)")
+    p.add_argument("--onto", metavar="BRANCH", help="the branch to land on (default: this branch's upstream)")
+    p.add_argument("--test", metavar="CMD", help="test command to run after the rebase (default: team.json)")
+    p.add_argument("--save", action="store_true", help="save --test as the team's command in .ensemble/team.json")
+    p.add_argument("--no-test", action="store_true", help="skip the tests this once")
+    p.add_argument("--wait", type=float, default=600.0, metavar="SECONDS", help="longest wait for the turn (600)")
+    p.add_argument("--force", action="store_true", help="land even if it calls a function a teammate is removing")
+
+
+# --------------------------------------------------------------------------- git in the user's own checkout
+
+
+class _Git:
+    """git as the user (their identity and hooks), in *root*."""
+
+    def __init__(self, root: str) -> None:
+        self.root = root
+        self.env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": "true"}
+
+    def run(self, *args: str, timeout: float = 120.0) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", *args], cwd=self.root, env=self.env, capture_output=True, text=True, timeout=timeout, check=False
+        )
+
+    def ok(self, *args: str) -> str:
+        done_ = self.run(*args)
+        if done_.returncode != 0:
+            lines = (done_.stderr or done_.stdout).strip().splitlines()
+            raise CliError(f"git {' '.join(args[:2])} failed: {lines[-1] if lines else done_.returncode}")
+        return done_.stdout
+
+
+def _git_dir(g: _Git) -> str:
+    return g.ok("rev-parse", "--absolute-git-dir").strip()
+
+
+def _mid_operation(g: _Git) -> str | None:
+    marks = {"rebase-merge": "a rebase", "rebase-apply": "a rebase", "MERGE_HEAD": "a merge"}
+    git_dir = _git_dir(g)
+    return next((what for mark, what in marks.items() if os.path.exists(os.path.join(git_dir, mark))), None)
+
+
+def _target(g: _Git, onto: str | None, remote: str) -> str:
+    if onto:
+        return onto.removeprefix(f"{remote}/")
+    upstream = g.run("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}").stdout.strip()
+    if upstream.startswith(f"{remote}/"):
+        return upstream.removeprefix(f"{remote}/")
+    head = g.run("symbolic-ref", "--short", f"refs/remotes/{remote}/HEAD").stdout.strip()
+    return head.removeprefix(f"{remote}/") if head else "main"
+
+
+# --------------------------------------------------------------------------- the command
+
+
+def land(a: argparse.Namespace) -> int:
+    root = project_root(git.toplevel(".") or ".")
+    g = _Git(root)
+    if g.run("rev-parse", "--git-dir").returncode != 0:
+        raise CliError("not a git repository")
+    team = gitsync.team_settings(root)
+    remote = team["remote"] if team else "origin"
+    if g.run("remote", "get-url", remote).returncode != 0:
+        raise CliError(f"this repo has no remote {remote!r} to land on")
+    busy = _mid_operation(g)
+    if busy:
+        raise CliError(
+            f"{busy} is under way: finish it (resolve, `git add`, `git rebase --continue`) or abort it, then "
+            f"run `{me()} land` again"
+        )
+    if g.ok("status", "--porcelain", "--untracked-files=no").strip():
+        raise CliError("you have uncommitted changes: commit them (or stash them), then land")
+    branch = g.run("symbolic-ref", "--short", "HEAD").stdout.strip()
+    if not branch:
+        raise CliError("HEAD is detached: check out the branch you want to land")
+
+    settings = land_settings(root)
+    test = a.test or settings.get("test")
+    if a.save:
+        if not a.test:
+            raise CliError("--save needs --test CMD")
+        path = save_land_settings(root, test=a.test)
+        done(f"Saved the team's test command in {os.path.relpath(path, root)}: commit it so everyone lands with it")
+    if a.no_test:
+        test = None
+    timeout = float(settings.get("timeout") or DEFAULT_TEST_TIMEOUT)
+
+    target = _target(g, a.onto, remote)
+    cfg = load_config(root)
+    member = cfg.member or g.run("config", "user.name").stdout.strip() or "someone"
+    lock = LandingLock(gitsync.Transport(root, remote), member)
+
+    g.ok("fetch", "--quiet", remote, target)
+    ahead = int(g.ok("rev-list", "--count", f"{remote}/{target}..HEAD").strip() or 0)
+    if ahead == 0:
+        out(f"Nothing to land: {branch} has no commits that {remote}/{target} doesn't.")
+        return LANDED
+
+    if not _take_turn(lock, a.wait, timeout + 300 if test else DEFAULT_TTL):
+        return NO_TURN
+    try:
+        for attempt in range(1, ATTEMPTS + 1):
+            code = _rebase(g, remote, target)
+            if code is not None:
+                return code
+            if not a.force:
+                code = _check_removed(g, cfg, remote, target)
+                if code is not None:
+                    return code
+            if test:
+                code = _test(root, test, timeout)
+                if code is not None:
+                    return code
+            pushed = _push(g, remote, branch, target)
+            if pushed:
+                commits = int(g.ok("rev-list", "--count", f"{remote}/{target}@{{1}}..{remote}/{target}").strip() or 0)
+                head = g.ok("rev-parse", "--short", "HEAD").strip()
+                where = f"{remote}/{target}" if branch == target else f"{remote}/{branch}"
+                done(f"Landed {commits or ahead} commit{'s' if (commits or ahead) != 1 else ''} on {where} ({head})")
+                if branch != target:
+                    out(f"  {branch} is rebased on {remote}/{target} and pushed: open or update its pull request.")
+                return LANDED
+            if attempt < ATTEMPTS:
+                out(style.yellow(f"! {remote}/{target} moved while you landed (someone pushed without `land`); again"))
+        raise CliError(f"{remote}/{target} kept moving; try `{me()} land` again in a minute")
+    finally:
+        lock.release()
+
+
+def _take_turn(lock: LandingLock, wait: float, ttl: float) -> bool:
+    deadline = time.monotonic() + wait
+    told: tuple[str, str] | None = None
+    while True:
+        try:
+            held = lock.acquire(ttl)
+        except gitsync.SyncError as error:
+            raise CliError(f"can't take the landing turn on the remote: {error}") from None
+        if held is None:
+            return True
+        if (held.member, held.commit) != told:
+            out(f"Waiting for {style.bold(held.member)} to finish landing (started {_since(held)}) …")
+            told = (held.member, held.commit)
+        if time.monotonic() >= deadline:
+            out(
+                style.yellow(
+                    f"! {held.member} is still landing after {int(wait)} s. Try again later, or wait longer with "
+                    f"`{me()} land --wait 1800`. A turn that crashed frees itself in {int(DEFAULT_TTL / 60)} min."
+                )
+            )
+            return False
+        time.sleep(POLL)
+
+
+def _since(held: Turn) -> str:
+    return ago(held.at) if held.at else "a while ago"
+
+
+def _rebase(g: _Git, remote: str, target: str) -> int | None:
+    g.ok("fetch", "--quiet", remote, target)
+    rebased = g.run("rebase", f"{remote}/{target}", timeout=600)
+    if rebased.returncode == 0:
+        return None
+    conflicted = g.run("diff", "--name-only", "--diff-filter=U").stdout.split()
+    if not conflicted:  # it failed for another reason: put things back as they were
+        g.run("rebase", "--abort")
+        raise CliError(f"git rebase failed: {(rebased.stderr or rebased.stdout).strip().splitlines()[-1:]}")
+    out(style.red(f"✗ Rebasing on {remote}/{target} conflicts in:"))
+    for path in conflicted[:20]:
+        out(f"    {path}")
+    out(
+        f"  Resolve them keeping both sides' intent, `git add` them, `git rebase --continue`, run the tests, then "
+        f"`{me()} land` again. (`git rebase --abort` goes back.) The landing turn is free meanwhile."
+    )
+    return CONFLICT
+
+
+def _check_removed(g: _Git, cfg: Any, remote: str, target: str) -> int | None:
+    """Refuse a change that adds calls to a function a teammate is removing (Ensemble's warnings)."""
+    if not cfg.complete:
+        return None
+    from ...client import Client  # noqa: PLC0415 (only with an Ensemble project)
+
+    try:
+        notes = Client.from_config(cfg, timeout=5.0).notifications(include_delivered=True, limit=200)
+    except Exception:  # the check is a courtesy: never stop a landing because the server is away
+        return None
+    now = time.time()
+    removed: dict[str, str] = {}
+    for note in notes:
+        ref = note.get("ref") or {}
+        if not isinstance(ref, dict) or now - float(note.get("created_at") or 0) > REMOVED_WINDOW:
+            continue
+        for change in ref.get("interface") or []:
+            if (
+                isinstance(change, dict)
+                and change.get("kind", "removed" if change.get("after") is None else "") == "removed"
+            ):
+                symbol = str(change.get("symbol") or "").rsplit(".", 1)[-1]
+                if symbol and ref.get("by") and ref.get("by") != cfg.member:
+                    removed.setdefault(symbol, str(ref["by"]))
+    if not removed:
+        return None
+    still_there = {s for s in removed if _defined_on(g, f"{remote}/{target}", s)}
+    added = g.ok("diff", "--unified=0", f"{remote}/{target}", "HEAD").splitlines()
+    uses: list[tuple[str, str]] = []
+    path = ""
+    for line in added:
+        if line.startswith("+++ "):
+            path = line[6:] if line.startswith("+++ b/") else ""
+        elif line.startswith("+") and path:
+            uses += [(s, path) for s in removed if re.search(rf"\b{re.escape(s)}\b", line[1:])]
+    if not uses:
+        return None
+    out(style.red("✗ Your change adds calls to code a teammate is removing or renaming:"))
+    for symbol, file in sorted(set(uses))[:10]:
+        landed = "" if symbol in still_there else " (already gone on the remote)"
+        out(f"    `{symbol}` in {file}: {removed[symbol]} is removing it{landed}")
+    names = ", ".join(sorted({removed[s] for s, _ in uses}))
+    out(
+        f"  Git merges these without a conflict and the calls break. Ask {names} what replaces it "
+        f"(`{me()} msg NAME ...` or the send_message tool), use that, commit, and land again. If you agreed "
+        f"to keep it: `{me()} land --force`."
+    )
+    return REMOVED_IN_USE
+
+
+def _defined_on(g: _Git, ref: str, symbol: str) -> bool:
+    found = g.run("grep", "-q", "-E", rf"(def|class|function|func|fn)\s+{re.escape(symbol)}\b", ref)
+    return found.returncode == 0
+
+
+def _test(root: str, command: str, timeout: float) -> int | None:
+    out(f"Running the tests: {style.cyan(command)}")
+    try:
+        # the team's own command (committed, or typed here): the same trust as the tests it runs
+        ran = subprocess.run(  # noqa: S602
+            command, shell=True, cwd=root, capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except subprocess.TimeoutExpired:
+        out(style.red(f"✗ The tests took longer than {int(timeout)} s"))
+        return TESTS_FAILED
+    if ran.returncode == 0:
+        return None
+    tail = (ran.stdout + ran.stderr).strip().splitlines()[-TAIL_LINES:]
+    out(style.red("✗ The tests fail on top of the latest work, so nothing was pushed:"))
+    for line in tail:
+        out(f"    {line}")
+    out(f"  Fix them (your branch is already rebased), commit, and `{me()} land` again.")
+    out(
+        "  If they fail on origin/main too, the failure isn't yours: tell the team (send_message), and land with"
+        " `--no-test` only once they agree."
+    )
+    return TESTS_FAILED
+
+
+def _push(g: _Git, remote: str, branch: str, target: str) -> bool:
+    if branch == target:
+        pushed = g.run("push", remote, f"HEAD:{target}", timeout=300)
+    else:
+        pushed = g.run("push", "--force-with-lease", remote, f"HEAD:{branch}", timeout=300)
+    if pushed.returncode == 0:
+        return True
+    text = pushed.stderr + pushed.stdout
+    if "rejected" in text or "fetch first" in text or "non-fast-forward" in text or "stale info" in text:
+        return False
+    raise CliError(f"git push failed: {text.strip().splitlines()[-1:] or pushed.returncode}")
