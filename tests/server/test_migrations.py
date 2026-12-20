@@ -56,3 +56,14 @@ def test_v9_keeps_reviewed_pull_requests(tmp_path):
     db = Database(path)
     (pull,) = db.all("SELECT number, body, changes, signatures FROM github_pulls")
     assert pull == {"number": 7, "body": "", "changes": {}, "signatures": []}
+
+
+def test_postgres_returns_the_id_of_every_table_the_database_numbers():
+    """A table with ``INTEGER PRIMARY KEY AUTOINCREMENT`` must be in ``SERIAL_TABLES``, or Postgres inserts return 0."""
+    import re
+
+    from ensemble.server.storage.postgres import SERIAL_TABLES
+    from ensemble.server.storage.schema import MIGRATIONS
+
+    numbered = set(re.findall(r"CREATE TABLE (\w+) \(\s*id\s+INTEGER PRIMARY KEY AUTOINCREMENT", "\n".join(MIGRATIONS)))
+    assert numbered == set(SERIAL_TABLES)

@@ -34,7 +34,7 @@ from .database import Database, Params, Row, _encode
 from .schema import JSON_COLUMNS, MIGRATIONS
 
 PREFIXES: Final = ("postgresql://", "postgres://", "pgserver:")
-SERIAL_TABLES: Final = frozenset({"edits", "notifications", "events"})
+SERIAL_TABLES: Final = frozenset({"edits", "notifications", "events", "warnings"})
 """Tables whose ``id`` the database assigns (``insert`` returns it)."""
 
 POSTGRES_MIGRATIONS: Final[dict[int, str]] = {

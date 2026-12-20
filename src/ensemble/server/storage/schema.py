@@ -290,7 +290,37 @@ ALTER TABLE github_pulls ADD COLUMN changes TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE github_pulls ADD COLUMN signatures TEXT NOT NULL DEFAULT '[]';
 """
 
-MIGRATIONS: Final[tuple[str, ...]] = (_V1, _V2, _V3, _V4, _V5, _V6, _V7, _V8, _V9)
+# v10: the warnings agents were shown before an edit, and what people said about warnings (useful or
+# not), so a team can see how often Ensemble is wrong
+_V10 = """
+CREATE TABLE warnings (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id  TEXT NOT NULL REFERENCES projects(id),
+    member_id   TEXT NOT NULL REFERENCES members(id),
+    session_id  TEXT,
+    path        TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    about       TEXT NOT NULL DEFAULT '',
+    severity    TEXT NOT NULL,
+    dedupe_key  TEXT NOT NULL,
+    created_at  REAL NOT NULL
+);
+CREATE INDEX ix_warnings_recent ON warnings(project_id, created_at);
+CREATE INDEX ix_warnings_dedupe ON warnings(project_id, dedupe_key, created_at);
+CREATE TABLE feedback (
+    project_id  TEXT NOT NULL REFERENCES projects(id),
+    member_id   TEXT NOT NULL REFERENCES members(id),
+    ref         TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    useful      INTEGER NOT NULL,
+    reason      TEXT NOT NULL DEFAULT '',
+    created_at  REAL NOT NULL,
+    PRIMARY KEY (project_id, member_id, ref)
+);
+CREATE INDEX ix_feedback_recent ON feedback(project_id, created_at);
+"""
+
+MIGRATIONS: Final[tuple[str, ...]] = (_V1, _V2, _V3, _V4, _V5, _V6, _V7, _V8, _V9, _V10)
 
 JSON_COLUMNS: Final[frozenset[str]] = frozenset(
     {"settings", "scope", "symbols", "signatures", "imports", "ref", "tags", "payload", "files", "findings", "changes"}

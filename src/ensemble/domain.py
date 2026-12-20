@@ -122,6 +122,7 @@ EventType = Literal[
     "safety.flagged",
     "member.revoked",
     "member.token_rotated",
+    "warning.rated",
 ]
 EVENT_TYPES: Final[tuple[EventType, ...]] = get_args(EventType)
 

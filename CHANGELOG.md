@@ -57,6 +57,24 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
   ("may duplicate or collide with your work").
 
 ### Added
+- Git sync, for teams without a server: `ensemble up --git-sync` commits `.ensemble/team.json`; each
+  teammate runs `ensemble up` in their clone. Every machine runs its own server, and each person's work
+  is pushed to a hidden ref of their own on the repository's remote (`refs/ensemble/v1/members/<name>`)
+  and mirrored into teammates' servers, so warnings and messages work as on a shared server, about half
+  a minute behind. It refuses a remote anyone can read unless `--allow-public` is given.
+  `ensemble sync` runs a round by hand, `--status` lists who was seen; `doctor` and
+  `status` report it.
+- `ensemble demo`: a pretend teammate on this machine's server starts working on a real function of
+  the repository, and the demo shows the warning your agent gets before editing it. `--stop` removes it.
+- Feedback on warnings: each warning carries a reference (`w12` before an edit, `n34` for a
+  notification). Agents report wrong ones with the `rate_warning` tool, people with
+  `ensemble feedback REF --not-useful --reason …`. `ensemble feedback` lists your recent warnings and
+  the team's numbers; `ensemble status` shows how many warnings were judged not useful in 30 days.
+- `ensemble update` updates the install the way it was made (uv, pipx or its virtualenv) and restarts
+  the local server. Agent sessions replace a daemon still running the old version when they start,
+  and `ensemble up` restarts a local server that does.
+- Version handshake: a server refuses clients older than it supports (HTTP 426, with the update
+  command), every answer carries `X-Ensemble-Version`, and `ensemble doctor` says which side to update.
 - A one-line install: `curl -fsSL https://raw.githubusercontent.com/A-Ghaderi/ensemble/main/install.sh | sh`.
   It uses uv or pipx when present, otherwise a private virtualenv, and installs nothing system-wide.
 - `ensemble up` also sets up the other agents installed on the machine (Codex CLI, Gemini CLI,

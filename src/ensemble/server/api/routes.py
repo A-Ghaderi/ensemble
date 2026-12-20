@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from ... import __version__
+from ... import __version__, compat
 from ..errors import NotFound
 from ..records import (
     AckResult,
@@ -24,6 +24,8 @@ from ..records import (
     DeclareIntentResult,
     DeliveredResult,
     EventRecord,
+    FeedbackRecord,
+    FeedbackSummary,
     FileHistory,
     HandoffResult,
     Health,
@@ -35,6 +37,7 @@ from ..records import (
     MessageResult,
     NotificationRecord,
     ProjectRecord,
+    RatedWarning,
     RecordEditResult,
     ReleaseResult,
     RemovedResult,
@@ -53,13 +56,15 @@ from .limits import MESSAGE_RATE
 public = APIRouter(prefix="/api/v1")
 admin = APIRouter(prefix="/api/v1/admin", dependencies=[Depends(require_admin)], tags=["admin"])
 project = APIRouter(prefix="/api/v1/p/{pid}")
+BUILD = compat.build()
+"""The install this server started from (``ensemble up`` restarts a local server after an update)."""
 
 # --------------------------------------------------------------------------- public & admin
 
 
 @public.get("/health")
 def health() -> Health:
-    return {"ok": True, "version": __version__}
+    return {"ok": True, "version": __version__, "min_client": compat.MIN_CLIENT, "build": BUILD}
 
 
 @public.post("/join")
@@ -309,6 +314,28 @@ def list_decisions(
 @project.patch("/decisions/{did}")
 def update_decision(did: str, body: schemas.DecisionPatch, member: MemberDep, ensemble: EnsembleDep) -> DecisionRecord:
     return ensemble.decisions.update(member, did, body.status)
+
+
+@project.post("/feedback")
+def rate_warning(body: schemas.RateWarning, member: MemberDep, ensemble: EnsembleDep) -> FeedbackRecord:
+    """Say whether a warning (``w12``: before an edit, ``n34``: a notification) was useful."""
+    return ensemble.feedback.rate(member, body.ref, body.useful, body.reason)
+
+
+@project.get("/feedback")
+def feedback_summary(
+    pid: str, member: MemberDep, ensemble: EnsembleDep, days: Annotated[float, Query(ge=1, le=365)] = 30
+) -> FeedbackSummary:
+    """How many warnings the team got, and how many were judged not useful."""
+    return ensemble.feedback.summary(pid, days)
+
+
+@project.get("/feedback/mine")
+def my_warnings(
+    member: MemberDep, ensemble: EnsembleDep, days: Annotated[float, Query(ge=1, le=90)] = 7
+) -> list[RatedWarning]:
+    """The caller's recent warnings, with their references and how they rated them."""
+    return ensemble.feedback.recent(member, days)
 
 
 # --------------------------------------------------------------------------- read models

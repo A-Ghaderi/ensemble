@@ -26,6 +26,7 @@ from . import api
 from .api.feed import ChangeFeed
 from .api.limits import RateLimiter, request_rate
 from .api.stream import StreamTickets
+from .api.versions import VersionMiddleware
 from .github import GitHubApp, GitHubGateway
 from .github_users import GitHubUsers
 from .semantic import default_judge
@@ -81,6 +82,7 @@ def create_app(
     if origins:
         app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"], allow_headers=["*"])
 
+    app.add_middleware(VersionMiddleware)
     api.install(app)
     _mount_dashboard(app)
     return app

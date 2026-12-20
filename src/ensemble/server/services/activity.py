@@ -13,6 +13,7 @@ from ..records import (
     CheckBatchResult,
     CheckResultDict,
     ClaimRecord,
+    ConflictDict,
     DependentActivity,
     EditRecord,
     FileHistory,
@@ -32,6 +33,8 @@ HISTORY_EDITS: Final = 30
 EVENT_CONFLICTS: Final = 5
 
 AgentEditHook = Callable[[MemberRecord, SessionRecord, str, list[str], Sequence[str] | None], None]
+WarningLog = Callable[[MemberRecord, str | None, str, Sequence[ConflictDict]], str]
+"""Records a warning shown before an edit; returns its reference (``w12``) for feedback."""
 
 
 def _symbols(raw: Sequence[str] | None) -> list[str]:
@@ -54,6 +57,10 @@ class _ImpactTargets:
             self.by_member[member_id] = (session_id, severity, reason)
 
 
+def rate_hint(ref: str) -> str:
+    return f"(Ensemble warning {ref}: if it turns out wrong or not useful, say so with the rate_warning tool.)"
+
+
 class ActivityService:
     def __init__(
         self,
@@ -61,6 +68,8 @@ class ActivityService:
         notifications: NotificationService,
         workspaces: WorkspaceService,
         on_agent_edit: AgentEditHook | None = None,
+        *,
+        warnings: WarningLog | None = None,
     ) -> None:
         self.ctx = ctx
         self.store = ctx.store
@@ -68,6 +77,7 @@ class ActivityService:
         self.workspaces = workspaces
         self.on_agent_edit = on_agent_edit
         """Told of every edit an agent makes (inferred intents)."""
+        self.warnings = warnings
 
     # ------------------------------------------------------------------ checks
 
@@ -116,7 +126,12 @@ class ActivityService:
             severity_rank(c.severity) >= severity_rank("high") for c in result.conflicts
         ):
             self.ctx.emit(project_id, "conflict.warned", actor["name"], summary)
-        return result.to_dict()
+        out = result.to_dict()
+        if notify and self.warnings is not None and result.decision in ("warn", "deny") and result.conflicts:
+            ref = self.warnings(actor, session_id, path, [c.to_dict() for c in result.conflicts])
+            out["ref"] = ref
+            out["context"] = (out["context"] + "\n" if out["context"] else "") + rate_hint(ref)
+        return out
 
     def check_batch(self, actor: MemberRecord, paths: Sequence[str], session_id: str | None = None) -> CheckBatchResult:
         """Look-ahead checks for many paths (no notifications: nothing was attempted)."""

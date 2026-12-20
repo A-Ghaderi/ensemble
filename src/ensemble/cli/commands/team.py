@@ -6,13 +6,16 @@ Every view takes ``--json`` and then prints the server's response unchanged, for
 from __future__ import annotations
 
 import argparse
+import time
 from collections.abc import Mapping
 from typing import Any
 
+from ...client import ApiError, Client, Config
+from ...daemon import gitsync
 from ...domain import OPEN_INTENT_STATUSES
 from ...humanize import ago, until
-from ..context import require_project, to_repo_path
-from ..output import dump_json, listing, out, section, severity, style
+from ..context import CliError, require_project, to_repo_path
+from ..output import done, dump_json, listing, out, section, severity, style
 from . import Registry
 
 MAX_ROWS = 10
@@ -28,6 +31,11 @@ def register(r: Registry) -> None:
     p.add_argument("--all", action="store_true", help="include done/abandoned")
     p = r.add("inbox", inbox, "show (and mark delivered) your notifications", json=True)
     p.add_argument("--all", action="store_true", help="include already delivered")
+    p = r.add("feedback", feedback, "rate a warning (useful or not), or see how often warnings missed", json=True)
+    p.add_argument("ref", nargs="?", metavar="REF", help="the warning's reference, e.g. w12 or n34")
+    p.add_argument("--useful", action="store_true", help="it was right and worth knowing")
+    p.add_argument("--not-useful", action="store_true", help="it was wrong, stale or noise")
+    p.add_argument("--reason", help="why, in a sentence")
     p = r.add("decisions", decisions, "list team decisions", json=True)
     p.add_argument("-q", help="search text")
     p.add_argument("--all", action="store_true", help="include superseded")
@@ -88,6 +96,66 @@ def status(a: argparse.Namespace) -> int:
         section("Decisions")
         for d in st["decisions"][:MAX_ROWS]:
             out(f"  • {d['title']} {style.dim('— ' + d['member_name'])}")
+    _warnings_line(project.client)
+    _sync_lines(project.cfg)
+    return 0
+
+
+def _sync_lines(cfg: Config) -> None:
+    if cfg.root and cfg.project_id and gitsync.team_settings(cfg.root):
+        for line in gitsync.describe(gitsync.load_state(cfg.project_id), time.time()):
+            out(style.dim(line))
+
+
+def _warnings_line(client: Client) -> None:
+    """How often the team's warnings were judged wrong: the number to watch when tuning Ensemble."""
+    try:
+        summary = client.feedback_summary()
+    except ApiError:
+        return  # a server from before feedback existed
+    if summary.get("warnings"):
+        out()
+        out(style.dim(feedback_line(summary) + "   (rate them: ensemble feedback)"))
+
+
+def feedback_line(summary: Mapping[str, Any]) -> str:
+    sent, bad = int(summary.get("warnings", 0)), int(summary.get("not_useful", 0))
+    days = int(summary.get("days", 30))
+    share = f" ({round(100 * bad / sent)}%)" if sent and bad else ""
+    return f"Warnings, last {days} days: {sent} · marked not useful: {bad}{share}"
+
+
+def feedback(a: argparse.Namespace) -> int:
+    project = require_project()
+    client = project.client
+    if a.ref:
+        if a.useful == a.not_useful:
+            raise CliError("say whether it was useful: --useful or --not-useful")
+        result = client.rate_warning(a.ref, bool(a.useful), a.reason or "")
+        verdict = "useful" if result["useful"] else "not useful"
+        done(f"Recorded warning {result['ref']} as {verdict}. Thank you.")
+        return 0
+    if a.json:
+        dump_json({"mine": client.my_warnings(), "team": client.feedback_summary()})
+        return 0
+    mine = client.my_warnings()
+    section("Your warnings (7 days)")
+    if not mine:
+        out(style.dim("  none"))
+    for w in mine:
+        rated = {True: style.green("useful"), False: style.red("not useful"), None: style.dim("not rated")}[w["useful"]]
+        out(f"  {style.bold(w['ref']):<6} {severity(w['severity'])} {w['title']}  {style.dim(ago(w['at']))}  {rated}")
+    summary = client.feedback_summary()
+    section("Team")
+    out("  " + feedback_line(summary))
+    for k in summary["by_kind"]:
+        plural = "" if k["warnings"] == 1 else "s"
+        out(style.dim(f"    {k['kind']}: {k['warnings']} warning{plural}, {k['not_useful']} not useful"))
+    for r in summary["reasons"]:
+        out(f"  {style.dim(r['ref'])} {r['member']}: {r['reason']}")
+    if mine:
+        out()
+        out(style.dim("  Rate one: ensemble feedback REF --not-useful --reason 'why'  (or --useful)"))
     return 0
 
 

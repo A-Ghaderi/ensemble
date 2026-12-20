@@ -417,6 +417,17 @@ class Tools:
         return render.decisions(rows, query, self.clock())
 
     @_tool
+    def rate_warning(
+        self,
+        ref: Annotated[str, Doc("The warning's reference, as shown with it: w12 or n34.")],
+        useful: Annotated[bool, Doc("False when the warning was wrong, stale or not worth the interruption.")],
+        reason: Annotated[str, Doc("One sentence: why (e.g. 'sara's change is in a different function').")] = "",
+    ) -> str:
+        result = self.api.rate_warning(ref.strip(), useful, reason)
+        verdict = "useful" if result.get("useful") else "not useful"
+        return f"Thanks: warning {result.get('ref')} recorded as {verdict}. The team sees how often warnings miss."
+
+    @_tool
     def file_history(
         self,
         path: Annotated[str, Doc("Repo-relative file path.")],

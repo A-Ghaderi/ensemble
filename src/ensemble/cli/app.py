@@ -20,6 +20,7 @@ from .commands import (
     Subcommands,
     access,
     coordinate,
+    demo,
     deploy,
     internal,
     live,
@@ -27,7 +28,9 @@ from .commands import (
     quickstart,
     server,
     setup,
+    sync,
     team,
+    update,
 )
 from .context import CliError
 from .output import err, out
@@ -38,6 +41,7 @@ EXIT_INTERRUPTED = 130
 
 OVERVIEW: Final = (
     ("Start", (("up", "set this repo up, or repair it (one command, safe to re-run)"),
+               ("demo", "see it warn your agent, with a pretend teammate"),
                ("join", "join a teammate's project with the line they sent you"),
                ("login", "join with your GitHub account instead"))),
     ("Every day", (("status", "who is working on what, right now"),
@@ -49,13 +53,13 @@ OVERVIEW: Final = (
 """What ``ensemble`` and ``ensemble --help`` show: the few commands a newcomer needs."""
 
 GROUPS: Final = (
-    ("Get started", ("up", "join", "login", "install", "repo")),
-    ("Every day", ("status", "plan", "msg", "inbox", "dashboard", "who", "conflicts")),
+    ("Get started", ("up", "demo", "join", "login", "install", "repo")),
+    ("Every day", ("status", "plan", "msg", "inbox", "dashboard", "who", "conflicts", "feedback", "sync")),
     ("Coordinating by hand (agents do this themselves)",
      ("intent", "intent-done", "intents", "claim", "release", "check", "decide", "decisions")),
     ("Team admin", ("settings", "alerts", "join-code", "revoke", "token")),
     ("Running a server", ("serve", "deploy", "down", "init")),
-    ("Other", ("doctor", "run", "uninstall", "statusline", "help")),
+    ("Other", ("doctor", "update", "run", "uninstall", "statusline", "help")),
     ("Run by agents and hooks, not by hand", ("hook", "mcp", "daemon")),
 )  # fmt: skip
 """``ensemble help --all``: every command, grouped (a test checks none is missing)."""
@@ -83,7 +87,21 @@ def build_parser() -> argparse.ArgumentParser:
     json_flag = argparse.ArgumentParser(add_help=False)
     json_flag.add_argument("--json", action="store_true", help="machine-readable output")
     registry = Registry(subcommands, json_flag)
-    for module in (quickstart, deploy, server, setup, team, coordinate, plan, access, live, internal):
+    for module in (
+        quickstart,
+        demo,
+        deploy,
+        server,
+        setup,
+        team,
+        coordinate,
+        plan,
+        access,
+        live,
+        internal,
+        update,
+        sync,
+    ):
         module.register(registry)
     p = registry.add("help", lambda a: _help(subcommands, a), "list commands, or explain one")
     p.add_argument("topic", nargs="?", metavar="COMMAND", help="a command to explain")

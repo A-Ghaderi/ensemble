@@ -244,8 +244,40 @@ single-use 60 s tickets (`POST /stream-ticket`) instead of tokens in URLs. Per-m
   `{"<server>|<project_id>": {"token": "…", "member": "aref"}}`. Env overrides:
   `ENSEMBLE_SERVER`, `ENSEMBLE_PROJECT`, `ENSEMBLE_TOKEN`.
 * Local prefs in the same credentials entry: `share_prompts` and `share_signatures` (both default true).
+* Versions: clients send `User-Agent: ensemble-client/<version>`; a server refuses one older than its
+  `MIN_CLIENT` with 426 and the update command, and answers every request with `X-Ensemble-Version`.
+  `GET /api/v1/health` gives `version`, `min_client` and `build` (version plus install time), which
+  `ensemble up` and agent session starts compare to replace a server or daemon still running old code.
 * Server: `ENSEMBLE_DB` (default `./ensemble.db`), `ENSEMBLE_ADMIN_TOKEN` (required for
   `create-project`; `serve` generates and prints one if absent), `ANTHROPIC_API_KEY` (optional).
+
+### Git sync (no team server)
+
+With `.ensemble/team.json` (`{"sync": "git", "remote": "origin"}`, committed by `ensemble up --git-sync`)
+each person runs the server `ensemble up` starts on their machine, and the checkout's daemon runs a sync
+round every 10 s while agents work (60 s otherwise; `ensemble sync` runs one by hand):
+
+1. **Publish.** The member's own live sessions, open declared intents, manual and intent claims, workspace
+   reports, and edit and message events from the last 30 minutes / 24 hours are read from the local
+   server and written as `snapshot.json` in a parentless commit, force-pushed (`--no-verify`) to
+   `refs/ensemble/v1/members/<name>`. Only when something changed, or every 4 minutes as a keepalive.
+   The commit's author is `Ensemble <ensemble@localhost>`; checkout folders and host names are left out.
+2. **Fetch** `refs/ensemble/v1/members/*` into `refs/ensemble-sync/v1/members/*` (`--prune`).
+3. **Mirror.** Each teammate joins the local project once (with the join code `up` kept) and their
+   snapshot is replayed through the ordinary API as that member: sessions upserted and heartbeated,
+   intents declared, updated or finished, claims taken for their remaining time or released, workspace
+   reports replaced, new edits recorded and messages to this member sent. Overlaps, merge predictions
+   and notifications then happen locally, on both machines, as on a shared server. Ids already mirrored
+   and event cursors are kept per teammate in `$XDG_DATA_HOME/ensemble/sync/<project>.json` (0600);
+   a teammate whose snapshot names a new local project (their server started over) is mirrored afresh.
+
+Whoever can read the remote can read the snapshots, so `up --git-sync` asks the remote anonymously
+(`git ls-remote` over https, credentials disabled) and refuses one anyone can read, unless the team
+records `"public": true` with `--allow-public`.
+
+A snapshot older than 15 minutes ends that teammate's sessions here (their machine stopped). A file
+lock makes one round at a time per project on a machine (several worktrees share a project). Two
+machines publishing one name are told apart by a random machine id in the snapshot, and reported.
 
 ## 8. HTTP API (v1)
 

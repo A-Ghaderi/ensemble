@@ -263,6 +263,8 @@ class CheckResultDict(TypedDict):
     decision: Decision
     conflicts: list[ConflictDict]
     context: str
+    ref: NotRequired[str]
+    """The warning's reference for feedback (``w12``), when it warned or refused an edit attempt."""
 
 
 class IntentOverlap(TypedDict):
@@ -420,9 +422,58 @@ class WorkspaceReportResult(TypedDict):
     notified: int
 
 
+class FeedbackRecord(TypedDict):
+    """What someone said about one warning."""
+
+    ref: str
+    kind: str
+    useful: bool
+    reason: str
+    created_at: float
+
+
+class KindFeedback(TypedDict):
+    kind: str
+    warnings: int
+    rated: int
+    not_useful: int
+
+
+class FeedbackReason(TypedDict):
+    ref: str
+    kind: str
+    member: str
+    reason: str
+    at: float
+
+
+class FeedbackSummary(TypedDict):
+    """How often the team's warnings were judged useful, over the last *days*."""
+
+    days: float
+    warnings: int
+    rated: int
+    not_useful: int
+    by_kind: list[KindFeedback]
+    reasons: list[FeedbackReason]
+
+
+class RatedWarning(TypedDict):
+    """A warning someone received, with their rating (``None``: not rated)."""
+
+    ref: str
+    kind: str
+    severity: str
+    title: str
+    at: float
+    useful: bool | None
+
+
 class Health(TypedDict):
     ok: bool
     version: str
+    min_client: str
+    build: str
 
 
 class PullFinding(TypedDict):

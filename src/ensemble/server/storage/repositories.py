@@ -528,6 +528,28 @@ class Notifications(_Repo):
             (at, at, project_id, member_id, *ids),
         )
 
+    def get(self, notification_id: int) -> NotificationRecord | None:
+        row = self.db.one(f"SELECT {_NOTIFICATION_COLUMNS} FROM notifications WHERE id = ?", (notification_id,))
+        return cast(NotificationRecord, row) if row is not None else None
+
+    def counts_since(self, project_id: str, kinds: Sequence[str], since: float) -> dict[str, int]:
+        rows = self.db.all(
+            "SELECT kind, COUNT(*) AS n FROM notifications WHERE project_id = ? AND created_at > ? "
+            f"AND kind IN ({placeholders(kinds)}) GROUP BY kind",
+            (project_id, since, *kinds),
+        )
+        return {str(r["kind"]): int(r["n"]) for r in rows}
+
+    def for_member(
+        self, project_id: str, member_id: str, kinds: Sequence[str], since: float, limit: int
+    ) -> list[NotificationRecord]:
+        rows = self.db.all(
+            f"SELECT {_NOTIFICATION_COLUMNS} FROM notifications WHERE project_id = ? AND member_id = ? "
+            f"AND created_at > ? AND kind IN ({placeholders(kinds)}) ORDER BY id DESC LIMIT ?",
+            (project_id, member_id, since, *kinds, limit),
+        )
+        return cast(list[NotificationRecord], rows)
+
     def detach_undelivered(self, session_id: str) -> None:
         """Hand a closing session's unread notifications to its member's next session."""
         self.db.execute(
@@ -701,6 +723,66 @@ class Webhooks(_Repo):
         return self.db.execute("DELETE FROM webhooks WHERE project_id = ? AND channel = ?", (project_id, channel))
 
 
+class Warnings(_Repo):
+    """Warnings an agent was shown before an edit (a check that warned or refused)."""
+
+    def insert(self, values: Mapping[str, object]) -> int:
+        return self.db.insert("warnings", dict(values))
+
+    def latest(self, project_id: str, dedupe_key: str, since: float) -> int | None:
+        found = self.db.scalar(
+            "SELECT id FROM warnings WHERE project_id = ? AND dedupe_key = ? AND created_at > ? ORDER BY id DESC",
+            (project_id, dedupe_key, since),
+        )
+        return int(found) if found is not None else None
+
+    def get(self, project_id: str, warning_id: int) -> Row | None:
+        return self.db.one("SELECT * FROM warnings WHERE project_id = ? AND id = ?", (project_id, warning_id))
+
+    def counts_since(self, project_id: str, since: float) -> dict[str, int]:
+        rows = self.db.all(
+            "SELECT kind, COUNT(*) AS n FROM warnings WHERE project_id = ? AND created_at > ? GROUP BY kind",
+            (project_id, since),
+        )
+        return {str(r["kind"]): int(r["n"]) for r in rows}
+
+    def for_member(self, project_id: str, member_id: str, since: float, limit: int) -> list[Row]:
+        return self.db.all(
+            "SELECT * FROM warnings WHERE project_id = ? AND member_id = ? AND created_at > ? "
+            "ORDER BY created_at DESC LIMIT ?",
+            (project_id, member_id, since, limit),
+        )
+
+
+class Feedback(_Repo):
+    """What people said about warnings: useful or not, and why."""
+
+    def upsert(self, values: Mapping[str, object]) -> None:
+        self.db.execute(
+            "INSERT INTO feedback (project_id, member_id, ref, kind, useful, reason, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (project_id, member_id, ref) DO UPDATE SET "
+            "useful = excluded.useful, reason = excluded.reason, created_at = excluded.created_at",
+            tuple(values[k] for k in ("project_id", "member_id", "ref", "kind", "useful", "reason", "created_at")),
+        )
+
+    def since(self, project_id: str, since: float) -> list[Row]:
+        return self.db.all(
+            "SELECT f.*, m.name AS member_name FROM feedback f JOIN members m ON m.id = f.member_id "
+            "WHERE f.project_id = ? AND f.created_at > ? ORDER BY f.created_at DESC",
+            (project_id, since),
+        )
+
+    def refs_of(self, project_id: str, member_id: str, refs: Sequence[str]) -> dict[str, bool]:
+        if not refs:
+            return {}
+        rows = self.db.all(
+            "SELECT ref, useful FROM feedback WHERE project_id = ? AND member_id = ? "
+            f"AND ref IN ({placeholders(refs)})",
+            (project_id, member_id, *refs),
+        )
+        return {str(r["ref"]): bool(r["useful"]) for r in rows}
+
+
 class Store:
     """All repositories over one database, plus its transaction boundary."""
 
@@ -720,6 +802,8 @@ class Store:
         self.github_pulls = GitHubPulls(db)
         self.github_identities = GitHubIdentities(db)
         self.webhooks = Webhooks(db)
+        self.warnings = Warnings(db)
+        self.feedback = Feedback(db)
 
     @contextmanager
     def transaction(self) -> Iterator[None]:

@@ -172,6 +172,12 @@ class Handoff(Body):
     session_id: str | None = None
 
 
+class RateWarning(Body):
+    ref: str = Field(min_length=2, max_length=20)
+    useful: bool
+    reason: Prose = Field(default="", max_length=2000)
+
+
 class RecordDecision(Body):
     title: Prose = Field(min_length=1, max_length=500)
     body: Prose = Field(default="", max_length=20000)

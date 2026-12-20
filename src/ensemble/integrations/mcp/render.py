@@ -21,6 +21,8 @@ Payload = Mapping[str, Any]
 _DECISION_ORDER: Final[Mapping[str, int]] = {"deny": 0, "warn": 1, "allow": 2}
 _CONFLICTS_PER_FILE: Final = 6
 _EDITING_SHOWN: Final = 15
+WARNING_KINDS: Final = frozenset({"edit_impact", "intent_overlap", "claim_overlap", "merge_risk"})
+"""Notifications that warn about someone else's work, shown with a reference to rate them by."""
 
 
 @dataclass(frozen=True)
@@ -322,8 +324,9 @@ def inbox(notes: Sequence[Payload], now: float) -> str:
     for n in notes:
         ref = n.get("ref") or {}
         refs = ", ".join(f"{k}: `{ref[k]}`" for k in ("intent_id", "claim_id", "path", "decision_id") if ref.get(k))
+        rate = f" · n{n['id']}" if n.get("kind") in WARNING_KINDS and isinstance(n.get("id"), int) else ""
         lines.append(
-            f"- [{n['severity']}] {n['kind']} · {ago(n.get('created_at'), now)} — {n['title']}"
+            f"- [{n['severity']}] {n['kind']}{rate} · {ago(n.get('created_at'), now)} — {n['title']}"
             + (f" ({refs})" if refs else "")
         )
         if n.get("body"):
@@ -335,6 +338,8 @@ def inbox(notes: Sequence[Payload], now: float) -> str:
         )
     elif "message" in kinds:
         lines.append("\nReply with `send_message(to, body)` if needed.")
+    if kinds & WARNING_KINDS:
+        lines.append("A warning (n…) that turns out wrong or not useful: say so with `rate_warning`.")
     return "\n".join(lines)
 
 

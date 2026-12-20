@@ -26,7 +26,9 @@ import time
 from typing import Any
 from urllib.parse import urlparse
 
+from ... import compat
 from ...client import ApiError, Client, Unreachable, git, load_config
+from ...daemon import gitsync
 from ...domain import POLICIES
 from ...integrations.agents import installer as agent_installer
 from ...integrations.claude_code import installer
@@ -93,6 +95,20 @@ def register(r: Registry) -> None:
         metavar="LIST",
         help="other agents to set up besides Claude Code: auto (default: those found on this machine), none, "
         "or a list such as codex,gemini,cursor",
+    )
+    p.add_argument(
+        "--git-sync",
+        action="store_true",
+        help="coordinate with teammates without a server: share work through the repository's git remote "
+        "(commits .ensemble/team.json; each teammate runs `ensemble up` in their clone)",
+    )
+    p.add_argument(
+        "--remote", default="origin", help="with --git-sync: the git remote to sync through (default origin)"
+    )
+    p.add_argument(
+        "--allow-public",
+        action="store_true",
+        help="with --git-sync: sync even though anyone can read the remote (they could read what is shared)",
     )
     r.add("down", down, "stop the local server `ensemble up` started (and remove its login service)")
 
@@ -280,6 +296,26 @@ def set_judge(judge: str, url: str = "", model: str = "") -> None:
     save_local_settings(semantic=judge, claude_bin=claude, judge_url=url, judge_model=model)
 
 
+def local_server_url() -> str | None:
+    """The URL of the server `ensemble up` runs on this machine, if it started one."""
+    url = _read_json(_path("server.json")).get("url")
+    if isinstance(url, str) and url:
+        return url
+    platform = service.supported()
+    if platform and service.installed(platform):
+        return f"http://127.0.0.1:{local_settings().get('service_port', DEFAULT_PORT)}"
+    return None
+
+
+def stale_build(server: str) -> bool:
+    """Whether the server answers from an install older than this one (started before `ensemble update`)."""
+    try:
+        health = Client(server, timeout=1.0).health()
+    except (Unreachable, ApiError):
+        return False
+    return health.get("build") != compat.build()
+
+
 def restart_local_server(port: int) -> None:
     """Restart the local server so it picks up changed settings."""
     platform = service.supported()
@@ -408,11 +444,45 @@ def _remember_join(project_id: str, server: str, code: str) -> None:
     _write_private(_path("projects.json"), json.dumps(data, indent=2) + "\n")
 
 
+def share_ensemble_folder(root: str) -> None:
+    """Let git see ``.ensemble/team.json``: an earlier one-machine `up` hid the whole folder."""
+    common = (git.run("rev-parse", "--git-common-dir", cwd=root) or "").strip()
+    if not common:
+        return
+    path = os.path.join(common if os.path.isabs(common) else os.path.join(root, common), "info", "exclude")
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return
+    if ".ensemble/" in lines:
+        fixed = [".ensemble/config.json" if line == ".ensemble/" else line for line in lines]
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(fixed) + "\n")
+
+
 def up(a: argparse.Namespace) -> int:
     root = git.toplevel(os.getcwd())
     if not root:
         raise CliError("run `ensemble up` inside a git repository")
     root = project_root(root)
+    team = gitsync.team_settings(root)
+    git_sync = bool(a.git_sync or team)
+    remote = team["remote"] if team and not a.git_sync else a.remote
+    if git_sync and a.server:
+        raise CliError("--git-sync replaces a team server: leave out --server (or remove .ensemble/team.json)")
+    if a.git_sync and not gitsync.Transport(root, remote).has_remote():
+        raise CliError(
+            f"git sync goes through the repository your team shares, and this clone has no remote {remote!r}: "
+            "add it (git remote add origin URL) or name another with --remote"
+        )
+    allow_public = bool(a.allow_public or (team and team["public"]))
+    if git_sync and not allow_public and gitsync.publicly_readable(root, remote):
+        raise CliError(
+            f"anyone can read the remote {remote!r}, so they could read what git sync shares there: your team's "
+            "intents, file names, agents' focus and messages (never code). Use a team server instead, sync "
+            "through a private remote (--remote NAME), or pass --allow-public if that is fine"
+        )
     cfg = load_config(root)
     from_worktree = ""
     if not (cfg.server and cfg.project_id):
@@ -431,6 +501,9 @@ def up(a: argparse.Namespace) -> int:
         if managed and not healthy(server):
             ensure_local_server(urlparse(server).port or DEFAULT_PORT)
             done(f"Started the local server again ({server})")
+        elif managed and stale_build(server):
+            restart_local_server(urlparse(server).port or DEFAULT_PORT)
+            done(f"Restarted the local server ({server}): it was running an older install of Ensemble")
         elif not healthy(server):
             raise CliError(f"the team server {server} is not reachable; whoever runs it must start it again")
         if not cfg.token:
@@ -509,10 +582,24 @@ def up(a: argparse.Namespace) -> int:
     else:
         done("Claude Code hooks and MCP server already installed")
     warn_without_mcp()
-    if managed:  # one machine: nothing for git to show or commit
-        hidden = [".ensemble/", ".claude/settings.local.json"] + ([] if mcp_existed else [".mcp.json"])
+    if managed:  # one machine: nothing for git to show or commit (but team.json, with git sync)
+        folder = ".ensemble/config.json" if git_sync else ".ensemble/"
+        hidden = [folder, ".claude/settings.local.json"] + ([] if mcp_existed else [".mcp.json"])
+        if git_sync:
+            share_ensemble_folder(root)
         exclude_from_git(root, hidden)
     others = set_up_other_agents(root, wanted_agents(a.agents), managed)
+    if git_sync and managed:
+        if team is None or team["remote"] != remote or (a.allow_public and not team["public"]):
+            gitsync.write_team_settings(root, remote, public=allow_public)
+            done(f"Turned on git sync through {style.bold(remote)} (.ensemble/team.json): no team server needed")
+        from .sync import run_round  # noqa: PLC0415 (only with git sync)
+
+        synced = run_round(root, remote, quiet=True).published
+        if not synced:
+            out(style.yellow("  Teammates won't see your work until that works; `ensemble sync` tries again."))
+    elif git_sync:
+        out(style.yellow("! This repo uses git sync (.ensemble/team.json), but this checkout is on a team server."))
 
     out()
     names = ", ".join(["Claude Code", *(agent_installer.NAMES[x] for x in others)])
@@ -520,13 +607,23 @@ def up(a: argparse.Namespace) -> int:
     cli = me()
     out(f"  team status:  {style.cyan(cli + ' status')}      dashboard:  {style.cyan(cli + ' dashboard')}")
     if managed:
+        out(f"  see it work:  {style.cyan(cli + ' demo')} (a pretend teammate shows what your agent is told)")
         worktree, again = style.cyan("git worktree add ../<dir>"), style.cyan(cli + " up")
         out(f"  another agent's checkout:  {worktree}, then {again} there")
-        if join_line:
+        if git_sync:
+            tracked = git.run("ls-files", "--error-unmatch", ".ensemble/team.json", cwd=root) is not None
+            if not tracked:
+                out(f"  teammates:  commit and push {style.cyan('.ensemble/team.json')}; each pulls, then runs "
+                    f"{style.cyan('ensemble up')} in their clone (no server, no join code)")  # fmt: skip
+            else:
+                out(f"  teammates:  each runs {style.cyan('ensemble up')} in their clone; work syncs through {remote}")
+            out(style.dim(f"  you sync as {cfg.member or default_member(root)}; `{cli} sync --status` shows teammates"))
+        elif join_line:
             out(f"  a separate clone, as another member:  {style.cyan(join_line.replace('ensemble ', cli + ' ', 1))}")
         else:
             out(f"  a separate clone, as another member:  {style.cyan(cli + ' up --show-join')} prints the join line")
-        out(style.dim("  (this server is reachable from this machine only; see docs/DEPLOYMENT.md to share it)"))
+        if not git_sync:
+            out(style.dim("  (this server is reachable from this machine only; see docs/DEPLOYMENT.md to share it)"))
     elif join_line:
         out(f"  for teammates:  {style.cyan(join_line)}")
         shared = [".ensemble/config.json", ".claude/settings.json", ".mcp.json"]

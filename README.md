@@ -19,6 +19,7 @@ aref's agent ─┘   sessions · intents · claims     └─ "sara changed inv
 curl -fsSL https://raw.githubusercontent.com/A-Ghaderi/ensemble/main/install.sh | sh
 cd your-repo
 ensemble up
+ensemble demo    # optional: a pretend teammate shows what your agent will be told
 ```
 
 Then start your agents in the repo as usual. `ensemble up` starts a small server on this machine,
@@ -44,7 +45,30 @@ records which install to run. Extras: `server` runs a server, `mcp` gives agents
 
 ## With a team
 
-Teammates on other machines need a server they can all reach. Pick one:
+**No server: git sync.** Everyone already shares the repository's remote, so Ensemble can use it:
+
+```bash
+# The lead, once, in the repo:
+ensemble up --git-sync
+git add .ensemble/team.json && git commit -m "Use Ensemble" && git push
+
+# Every teammate: the install line above, then in an up-to-date clone:
+ensemble up
+```
+
+Each machine runs its own small server, and each person's work (intents, claims, recent edits,
+unmerged changes, messages; never code) is pushed to a hidden ref of their own,
+`refs/ensemble/v1/members/<name>`. It's not a branch: it shows up in no pull request, and in
+`git log --all` only as one commit per teammate. While agents work, the daemon syncs every 10 seconds,
+so a teammate's work arrives in about half a minute. Pushing uses your usual git credentials. Anyone
+who can push to the repository can write these refs (the same trust as the code), and anyone who can
+read it can read them, so `up --git-sync` refuses a remote anyone can read (a public repository)
+unless you pass `--allow-public`. `ensemble sync` runs a round by hand and `ensemble sync --status`
+lists who was seen. Pick unique names (`ensemble up --as NAME`; the default comes from
+`git config user.name`).
+
+**A team server** is faster (instant), and needed for the GitHub App, Slack/Discord alerts and a team
+dashboard. Pick one:
 
 * **One click:** [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/A-Ghaderi/ensemble)
   It runs on a paid *starter* instance (Render keeps data on disks only for paid instances). The admin
@@ -86,6 +110,8 @@ ensemble status                              # who is working on what, right now
 ensemble plan "add CSV export" --to alex,sara  # split a task into parts that don't collide
 ensemble msg sara "I'll take the API side"   # a message her agent sees on its next step
 ensemble dashboard                           # the live dashboard
+ensemble feedback                            # rate warnings that were wrong; see how often they miss
+ensemble update                              # the latest version, installed the way you installed it
 ensemble help --all                          # everything else
 ```
 
@@ -303,6 +329,10 @@ the MCP entry and the install the hooks will run, and prints the fix for each fa
 | Your agents ignore a claim you took with `ensemble claim` | By design: see *Who a claim binds* above. |
 | `doctor` passes in your shell, but a Claude Code session gets no briefing | Start Claude Code with the same `XDG_CONFIG_HOME` / `ENSEMBLE_CREDENTIALS` as the shell that ran `up` or `join`: the hooks look for your token there. |
 | You need the join line of a one-machine project again | `ensemble up --show-join` (it is printed only when the project is created). |
+| Git sync: a teammate's work never arrives | `ensemble sync` shows what fails. Pushing and fetching use your usual git credentials for the remote (an SSH key or a credential helper; Ensemble never prompts). Both of you need a daemon running (any agent session starts it) or to run `ensemble sync`. |
+| Git sync: "someone else also syncs as NAME" | Two people got the same name from `git config user.name`: one of you runs `ensemble up --as another-name`. |
+| `doctor`: "too old for the server" | `ensemble update` on this machine. If the *server* is too old, whoever runs it updates it. |
+| A warning was wrong | Tell Ensemble: your agent can call `rate_warning`, or run `ensemble feedback` to see recent warnings and rate one. `ensemble status` shows how often warnings were judged not useful. |
 
 **Join codes.** One code serves the whole team and stays valid until an admin rotates it
 (`ensemble join-code rotate`, e.g. after `ensemble revoke`). Each person joins once per machine.

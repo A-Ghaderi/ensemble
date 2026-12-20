@@ -1,0 +1,728 @@
+"""Team coordination without a server: teammates share their work through the git remote they already use.
+
+Each person runs the server ``ensemble up`` starts on their own machine. A sync round (the daemon runs one
+every few seconds; ``ensemble sync`` runs one by hand):
+
+1. **publishes** this member's work (live sessions, open intents, claims, unmerged changes, recent edits
+   and messages) as one JSON file in a commit of its own, force-pushed to
+   ``refs/ensemble/v1/members/<name>`` on the remote. It is never a branch: nothing shows up in pull
+   requests or ``git log``, and each person writes only their own ref, so pushes never conflict;
+2. **fetches** everyone's refs into ``refs/ensemble-sync/…`` and **mirrors** each teammate into the
+   local server, as a member of the local project acting through the same API a teammate on a shared
+   server would use. Overlaps, merge-conflict predictions and notifications then come from the local
+   server exactly as they would from a team server, on both sides.
+
+Everyone who can push to the repository can write these refs, the same trust as the code itself. What
+is shared is what a team server would see (file paths, line ranges, intents, messages), never code; a
+checkout's folder and host name are left out. Expect teammates' work to arrive within about half a
+minute while both daemons run (``SYNC_ACTIVE`` each way plus a push).
+
+Standard library only: the daemon loads it.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import logging
+import os
+import re
+import secrets
+import subprocess
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Final
+
+from .. import __version__
+from ..client import ApiError, Client, Config
+from ..paths import REPO_CONFIG_DIR
+
+log = logging.getLogger("ensemble.sync")
+
+FORMAT: Final = 1
+"""Snapshot format. A newer one is skipped with a request to update (``ensemble update``)."""
+TEAM_FILE: Final = "team.json"
+"""``.ensemble/team.json``, committed: ``{"sync": "git", "remote": "origin"}`` turns git sync on."""
+REF_PREFIX: Final = "refs/ensemble/v1/members/"
+FETCHED_PREFIX: Final = "refs/ensemble-sync/v1/members/"
+SNAPSHOT: Final = "snapshot.json"
+MAX_SNAPSHOT_BYTES: Final = 2_000_000
+EDIT_WINDOW: Final = 30 * 60.0
+"""Edits shared for this long (and imported only if this recent): what counts as someone's recent work."""
+MESSAGE_WINDOW: Final = 24 * 3600.0
+KEEPALIVE: Final = 240.0
+"""Publish at least this often while running, so teammates' copies of your sessions don't go idle (10 min)."""
+STALE: Final = 15 * 60.0
+"""A snapshot this old means its machine stopped syncing: its sessions end (its intents and claims stay)."""
+SYNC_ACTIVE: Final = 10.0
+SYNC_IDLE: Final = 60.0
+GIT_TIMEOUT: Final = 60.0
+MEMBER_NAME: Final = re.compile(r"^[a-z0-9][a-z0-9._-]{0,38}$")
+WORKSPACE_KEY: Final = re.compile(r"[^A-Za-z0-9._:-]")
+INTENT_FIELDS: Final = ("title", "description", "scope", "symbols", "status")
+OPEN: Final = ("active", "blocked", "paused")
+SHARED_CLAIM_SOURCES: Final = ("manual", "intent")
+"""Edit leases (``auto``) are not shared: the edits that took them are, and take them again."""
+
+
+# --------------------------------------------------------------------------- configuration and local files
+
+
+def team_settings(root: str) -> dict[str, Any] | None:
+    """``.ensemble/team.json`` when it turns git sync on, else ``None``."""
+    try:
+        with open(os.path.join(root, REPO_CONFIG_DIR, TEAM_FILE), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("sync") != "git":
+        return None
+    remote = data.get("remote")
+    return {
+        "sync": "git",
+        "remote": remote if isinstance(remote, str) and remote else "origin",
+        "public": data.get("public") is True,
+    }
+
+
+def write_team_settings(root: str, remote: str = "origin", *, public: bool = False) -> str:
+    path = os.path.join(root, REPO_CONFIG_DIR, TEAM_FILE)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    settings: dict[str, Any] = {"sync": "git", "remote": remote}
+    if public:
+        settings["public"] = True  # the team chose to sync through a remote anyone can read
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(settings, f, indent=2)
+        f.write("\n")
+    return path
+
+
+_SCP_LIKE = re.compile(r"^(?:[\w.-]+@)?([\w.-]+):(?!//)(.+)$")
+
+
+def anonymous_url(url: str) -> str | None:
+    """The ``https://`` form of a remote URL, to ask whether it can be read without credentials.
+
+    ``git@github.com:acme/shop.git`` and ``ssh://git@host/acme/shop`` become ``https://host/acme/shop``;
+    credentials in a URL are dropped; local paths and ``file://`` give ``None`` (nothing public there).
+    """
+    url = url.strip()
+    if url.startswith(("https://", "http://")):
+        scheme, _, rest = url.partition("://")
+        return f"{scheme}://{rest.split('@', 1)[-1]}"
+    if url.startswith("ssh://"):
+        rest = url.removeprefix("ssh://").split("@", 1)[-1]
+        host, _, path = rest.partition("/")
+        return f"https://{host.split(':')[0]}/{path}" if path else None
+    match = _SCP_LIKE.match(url)
+    if match and "/" not in match.group(1) and not os.path.exists(url):
+        return f"https://{match.group(1)}/{match.group(2).lstrip('/')}"
+    return None
+
+
+def publicly_readable(root: str, remote: str, timeout: float = 15.0) -> bool:
+    """Whether anyone can read *remote* without credentials (then so could they read what git sync shares)."""
+    try:
+        url = subprocess.run(
+            ["git", "remote", "get-url", remote], cwd=root, capture_output=True, text=True, timeout=10, check=True
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    anonymous = anonymous_url(url)
+    if anonymous is None:
+        return False
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "GCM_INTERACTIVE": "never"}
+    command = ["git", "-c", "credential.helper=", "-c", "core.askPass=", "ls-remote", "--heads", anonymous]
+    try:
+        result = subprocess.run(command, cwd=root, env=env, capture_output=True, timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def data_home() -> str:
+    base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "ensemble")
+
+
+def _read_json(path: str) -> dict[str, Any]:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_private(path: str, data: Mapping[str, Any]) -> None:
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def machine_id() -> str:
+    """A random id for this machine (kept), so two people who picked the same name are told apart."""
+    path = os.path.join(data_home(), "machine_id")
+    try:
+        with open(path, encoding="utf-8") as f:
+            known = f.read().strip()
+        if known:
+            return known
+    except OSError:
+        pass
+    new = secrets.token_hex(8)
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(new + "\n")
+    return new
+
+
+def state_path(project_id: str) -> str:
+    return os.path.join(data_home(), "sync", f"{project_id}.json")
+
+
+def load_state(project_id: str) -> dict[str, Any]:
+    return _read_json(state_path(project_id))
+
+
+def join_code(server: str, project_id: str) -> str:
+    """The local project's join code, as ``ensemble up`` keeps it; a new one (kept) if it isn't known."""
+    projects_file = os.path.join(data_home(), "projects.json")
+    projects = _read_json(projects_file)
+    known = projects.get(project_id) or {}
+    code = known.get("join_code")
+    if isinstance(code, str) and code:
+        return code
+    try:
+        with open(os.path.join(data_home(), "admin_token"), encoding="utf-8") as f:
+            admin = f.read().strip()
+    except OSError:
+        raise SyncError("this project isn't on the server `ensemble up` runs here; git sync needs that") from None
+    fresh = Client(server).request("POST", f"/api/v1/admin/projects/{project_id}/join-code", {}, token=admin)
+    code = str(fresh["join_code"])
+    projects[project_id] = {"server": server.rstrip("/"), "join_code": code}
+    _write_private(projects_file, projects)
+    return code
+
+
+class SyncError(Exception):
+    """A round could not run (git refused, the remote is unreachable, …); the message says why."""
+
+
+# --------------------------------------------------------------------------- git
+
+
+class Transport:
+    """The remote, through the ``git`` command (the user's own credentials, never a prompt)."""
+
+    def __init__(self, root: str, remote: str = "origin", timeout: float = GIT_TIMEOUT) -> None:
+        self.root = root
+        self.remote = remote
+        self.timeout = timeout
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+        env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+        # snapshot commits are Ensemble's, not the user's: no name or email of theirs goes into them
+        env.update(
+            GIT_AUTHOR_NAME="Ensemble",
+            GIT_AUTHOR_EMAIL="ensemble@localhost",
+            GIT_COMMITTER_NAME="Ensemble",
+            GIT_COMMITTER_EMAIL="ensemble@localhost",
+        )
+        self.env = env
+
+    def git(self, *args: str, data: bytes | None = None) -> bytes:
+        try:
+            result = subprocess.run(
+                ["git", *args],
+                cwd=self.root,
+                env=self.env,
+                input=data,
+                capture_output=True,
+                timeout=self.timeout,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise SyncError(f"git {args[0]} failed: {error}") from None
+        if result.returncode != 0:
+            message = result.stderr.decode(errors="replace").strip().splitlines()
+            raise SyncError(f"git {args[0]}: {message[-1] if message else f'exit {result.returncode}'}")
+        return result.stdout
+
+    def has_remote(self) -> bool:
+        try:
+            self.git("remote", "get-url", self.remote)
+        except SyncError:
+            return False
+        return True
+
+    def publish(self, member: str, payload: bytes) -> str:
+        """Write *payload* as this member's snapshot and push it; returns the commit."""
+        blob = self.git("hash-object", "-w", "--stdin", data=payload).decode().strip()
+        tree = self.git("mktree", data=f"100644 blob {blob}\t{SNAPSHOT}\n".encode()).decode().strip()
+        commit = self.git("commit-tree", "--no-gpg-sign", tree, "-m", f"Ensemble: {member}'s work").decode().strip()
+        self.git("push", "--quiet", "--no-verify", self.remote, f"+{commit}:{REF_PREFIX}{member}")
+        return commit
+
+    def fetch(self) -> dict[str, str]:
+        """Everyone's latest snapshot commit, by member name."""
+        self.git(
+            *("-c", "gc.auto=0", "-c", "maintenance.auto=false"),  # every few seconds: no housekeeping each time
+            *("fetch", "--quiet", "--no-tags", "--prune", self.remote, f"+{REF_PREFIX}*:{FETCHED_PREFIX}*"),
+        )
+        listing = self.git("for-each-ref", "--format=%(refname) %(objectname)", FETCHED_PREFIX).decode()
+        found: dict[str, str] = {}
+        for line in listing.splitlines():
+            ref, _, commit = line.partition(" ")
+            name = ref.removeprefix(FETCHED_PREFIX)
+            if MEMBER_NAME.match(name) and commit:
+                found[name] = commit
+        return found
+
+    def read(self, commit: str) -> dict[str, Any]:
+        spec = f"{commit}:{SNAPSHOT}"
+        size = int(self.git("cat-file", "-s", spec).decode().strip() or 0)
+        if size > MAX_SNAPSHOT_BYTES:
+            raise SyncError(f"snapshot {commit[:7]} is too large ({size} bytes)")
+        data = json.loads(self.git("cat-file", "blob", spec))
+        if not isinstance(data, dict):
+            raise SyncError(f"snapshot {commit[:7]} is not a JSON object")
+        return data
+
+
+# --------------------------------------------------------------------------- what one member shares
+
+
+def export(client: Client, me: str, state: dict[str, Any], now: float) -> dict[str, Any]:
+    """This member's work as a snapshot. *state* keeps the event cursor and recent edits and messages."""
+    status = client.status()
+    sessions = [
+        {k: s.get(k) for k in ("id", "agent", "branch", "focus", "status")}
+        for s in status.get("sessions", [])
+        if s.get("member_name") == me and s.get("status") in ("active", "idle")
+    ]
+    intents = [
+        {k: i.get(k) for k in ("id", "session_id", *INTENT_FIELDS)}
+        for i in status.get("intents", [])
+        if i.get("member_name") == me and not i.get("implicit") and i.get("status") in OPEN
+    ]
+    claims = [
+        {k: c.get(k) for k in ("id", "session_id", "pattern", "symbol", "mode", "reason", "expires_at")}
+        for c in status.get("claims", [])
+        if c.get("member_name") == me and c.get("source") in SHARED_CLAIM_SOURCES and not c.get("released_at")
+    ]
+    workspaces = [
+        {k: w.get(k) for k in ("key", "branch", "base_ref", "base_commit", "head", "files")}
+        for w in client.workspaces()
+        if w.get("member_name") == me
+    ]
+    edits, messages = _recent_activity(client, me, state, now)
+    return {
+        "format": FORMAT,
+        "ensemble": __version__,
+        "member": me,
+        "machine": machine_id(),
+        "project": client.project_id,
+        "at": now,
+        "sessions": sessions,
+        "intents": intents,
+        "claims": claims,
+        "workspaces": workspaces,
+        "edits": edits,
+        "messages": messages,
+    }
+
+
+def _recent_activity(
+    client: Client, me: str, state: dict[str, Any], now: float
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    cursor = int(state.get("event_cursor", 0))
+    edits: list[dict[str, Any]] = list(state.get("edits", []))
+    messages: list[dict[str, Any]] = list(state.get("messages", []))
+    for _ in range(20):  # at most 10 000 events a round
+        batch = client.events(after=cursor, limit=500)
+        if cursor == 0 and batch:  # the first time: the latest events only, oldest first
+            batch.sort(key=lambda e: int(e["id"]))
+        for event in batch:
+            cursor = max(cursor, int(event["id"]))
+            if event.get("actor") != me:
+                continue
+            payload = event.get("payload") or {}
+            if event.get("type") == "edit":
+                edits.append(
+                    {
+                        "event": int(event["id"]),
+                        "session_id": payload.get("session_id"),
+                        "path": payload.get("path"),
+                        "symbols": payload.get("symbols") or [],
+                        "tool": payload.get("tool"),
+                        "lines_added": int(payload.get("lines_added") or 0),
+                        "lines_removed": int(payload.get("lines_removed") or 0),
+                        "at": float(event.get("created_at") or now),
+                    }
+                )
+            elif event.get("type") == "message":
+                messages.append(
+                    {
+                        "event": int(event["id"]),
+                        "to": payload.get("to"),
+                        "body": payload.get("body") or "",
+                        "at": float(event.get("created_at") or now),
+                    }
+                )
+        if len(batch) < 500:
+            break
+    state["event_cursor"] = cursor
+    state["edits"] = [e for e in edits if now - e["at"] <= EDIT_WINDOW][-200:]
+    state["messages"] = [m for m in messages if now - m["at"] <= MESSAGE_WINDOW][-50:]
+    return state["edits"], state["messages"]
+
+
+def digest(snapshot: Mapping[str, Any]) -> str:
+    """What changed, ignoring the time it was taken."""
+    stable = {k: v for k, v in snapshot.items() if k != "at"}
+    return hashlib.sha256(json.dumps(stable, sort_keys=True, default=str).encode()).hexdigest()
+
+
+# --------------------------------------------------------------------------- mirroring a teammate here
+
+
+@dataclass
+class Mirror:
+    """One teammate's copy on this machine's server, and what of theirs was mirrored already."""
+
+    token: str = ""
+    project: str = ""
+    commit: str = ""
+    sessions: dict[str, str] = field(default_factory=dict)
+    intents: dict[str, str] = field(default_factory=dict)
+    intent_hashes: dict[str, str] = field(default_factory=dict)
+    claims: dict[str, str] = field(default_factory=dict)
+    workspaces: dict[str, str] = field(default_factory=dict)
+    edit_cursor: int = 0
+    message_cursor: int = 0
+    seen_at: float = 0.0
+    error: str = ""
+
+    @classmethod
+    def load(cls, raw: Mapping[str, Any]) -> Mirror:
+        known = {k: raw[k] for k in cls.__dataclass_fields__ if k in raw}
+        return cls(**known)
+
+    def dump(self) -> dict[str, Any]:
+        return {k: getattr(self, k) for k in self.__dataclass_fields__}
+
+    def forget_work(self) -> None:
+        """Their server started over (new project id): ids and cursors from before mean nothing now."""
+        self.sessions, self.intents, self.intent_hashes, self.claims, self.workspaces = {}, {}, {}, {}, {}
+        self.edit_cursor = self.message_cursor = 0
+
+
+def _hash(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def mirror(client: Client, me: str, mirror: Mirror, snap: Mapping[str, Any], now: float) -> None:
+    """Make this machine's server show the teammate's work as *snap* describes it."""
+    if snap.get("project") != mirror.project:
+        mirror.forget_work()
+        mirror.project = str(snap.get("project") or "")
+    taken = float(snap.get("at") or 0)
+    stale = now - taken > STALE
+
+    # sessions: live ones copied (an idle one stays idle); gone or stale ones ended
+    remote_sessions = {} if stale else {str(s["id"]): s for s in snap.get("sessions", []) if s.get("id")}
+    for rid, s in remote_sessions.items():
+        local = mirror.sessions.get(rid)
+        if local is None:
+            local = str(
+                client.upsert_session(
+                    external_id=f"sync:{rid}"[:200],
+                    agent=str(s.get("agent") or "other"),
+                    branch=s.get("branch"),
+                    focus=s.get("focus"),
+                )["id"]
+            )
+            mirror.sessions[rid] = local
+        with contextlib.suppress(ApiError):
+            client.heartbeat(local, status="idle" if s.get("status") == "idle" else "active", focus=s.get("focus"))
+    for rid in [r for r in mirror.sessions if r not in remote_sessions and not r.startswith("_")]:
+        with contextlib.suppress(ApiError):
+            client.end_session(mirror.sessions[rid])
+        del mirror.sessions[rid]
+
+    # intents: declared (so overlaps are reported here, as on a shared server), updated, then finished
+    remote_intents = {str(i["id"]): i for i in snap.get("intents", []) if i.get("id") and i.get("title")}
+    for rid, i in remote_intents.items():
+        fields = {k: i.get(k) for k in INTENT_FIELDS}
+        fields["scope"] = list(fields.get("scope") or [])
+        fields["symbols"] = list(fields.get("symbols") or [])
+        session = mirror.sessions.get(str(i.get("session_id") or ""))
+        local = mirror.intents.get(rid)
+        if local is None:
+            made = client.declare_intent(
+                session_id=session,
+                title=fields["title"],
+                description=fields.get("description") or "",
+                scope=fields["scope"],
+                symbols=fields["symbols"],
+            )
+            local = mirror.intents[rid] = str(made["intent"]["id"])
+            if fields.get("status") not in (None, "active"):
+                client.update_intent(local, status=fields["status"])
+        elif mirror.intent_hashes.get(rid) != _hash(fields):
+            client.update_intent(local, **{k: v for k, v in fields.items() if v is not None})
+        mirror.intent_hashes[rid] = _hash(fields)
+    for rid in [r for r in mirror.intents if r not in remote_intents]:
+        with contextlib.suppress(ApiError):  # done, abandoned or gone: finished here too
+            client.update_intent(mirror.intents[rid], status="done")
+        mirror.intents.pop(rid)
+        mirror.intent_hashes.pop(rid, None)
+
+    # claims: taken for what remains of them; released when theirs is gone
+    remote_claims = {str(c["id"]): c for c in snap.get("claims", []) if c.get("id") and c.get("pattern")}
+    for rid, c in remote_claims.items():
+        if rid in mirror.claims:
+            continue
+        left = (float(c.get("expires_at") or 0) - taken) / 60
+        if left < 1:
+            continue
+        made = client.claim(
+            session_id=mirror.sessions.get(str(c.get("session_id") or "")),
+            patterns=[c["pattern"]],
+            symbol=c.get("symbol"),
+            mode=c.get("mode") or "soft",
+            reason=c.get("reason"),
+            ttl_minutes=min(left, 7 * 24 * 60),
+        )
+        if made.get("claims"):
+            mirror.claims[rid] = str(made["claims"][0]["id"])
+    gone = [mirror.claims.pop(r) for r in list(mirror.claims) if r not in remote_claims]
+    if gone:
+        with contextlib.suppress(ApiError):
+            client.release(claim_ids=gone)
+
+    # unmerged work: merge conflicts are predicted against it here
+    remote_ws = {}
+    for w in snap.get("workspaces", []):
+        key = WORKSPACE_KEY.sub("-", f"sync-{w.get('key') or ''}")[:100]
+        remote_ws[key] = w
+    for key, w in remote_ws.items():
+        body = {k: w.get(k) for k in ("branch", "base_ref", "base_commit", "head")}
+        body.update(files=w.get("files") or {}, host="", root="")
+        if mirror.workspaces.get(key) != _hash(body):
+            client.report_workspace(key, body)
+            mirror.workspaces[key] = _hash(body)
+    for key in [k for k in mirror.workspaces if k not in remote_ws]:
+        with contextlib.suppress(ApiError):
+            client.remove_workspace(key)
+        del mirror.workspaces[key]
+
+    # recent edits: recorded again here (they notify whoever they affect, and take the edit leases)
+    for e in sorted(snap.get("edits", []), key=lambda e: int(e.get("event") or 0)):
+        event = int(e.get("event") or 0)
+        if event <= mirror.edit_cursor or not e.get("path"):
+            continue
+        mirror.edit_cursor = event
+        if taken - float(e.get("at") or 0) > EDIT_WINDOW:
+            continue
+        session = mirror.sessions.get(str(e.get("session_id") or "")) or _edit_session(client, mirror)
+        client.record_edit(
+            session_id=session,
+            path=e["path"],
+            symbols=list(e.get("symbols") or []),
+            tool=e.get("tool"),
+            lines_added=int(e.get("lines_added") or 0),
+            lines_removed=int(e.get("lines_removed") or 0),
+        )
+
+    # messages to this member (or everyone)
+    for m in sorted(snap.get("messages", []), key=lambda m: int(m.get("event") or 0)):
+        event = int(m.get("event") or 0)
+        if event <= mirror.message_cursor:
+            continue
+        mirror.message_cursor = event
+        if m.get("to") in (me, "all") and m.get("body"):
+            client.send_message(me, str(m["body"]))
+
+
+def _edit_session(client: Client, mirror: Mirror) -> str:
+    """A session for edits whose own session has ended (edits always belong to one)."""
+    local = mirror.sessions.get("_edits")
+    if local is None:
+        local = str(client.upsert_session(external_id="sync:edits", agent="other")["id"])
+        mirror.sessions["_edits"] = local
+    return local
+
+
+# --------------------------------------------------------------------------- a round
+
+
+@dataclass
+class Report:
+    published: bool = False
+    teammates: dict[str, str] = field(default_factory=dict)
+    """Member name → what happened to their snapshot this round (``mirrored``, ``unchanged``, an error)."""
+    problems: list[str] = field(default_factory=list)
+
+
+class Syncer:
+    """One checkout's git sync: :meth:`round` publishes, fetches and mirrors."""
+
+    def __init__(
+        self,
+        cfg: Config,
+        root: str,
+        remote: str = "origin",
+        *,
+        transport: Transport | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        if not cfg.complete:
+            raise SyncError("this checkout has no Ensemble credentials: run `ensemble up`")
+        self.cfg = cfg
+        self.me = cfg.member
+        self.client = Client.from_config(cfg, timeout=10.0)
+        self.transport = transport or Transport(root, remote)
+        self.clock = clock
+
+    def round(self, *, force_publish: bool = False) -> Report:
+        """One sync: publish if anything changed (or :data:`KEEPALIVE` passed), then mirror teammates."""
+        with _locked(self.cfg.project_id) as got:
+            if not got:  # another checkout of this project on this machine is mid-round
+                return Report(problems=["another sync is running"])
+            state = load_state(self.cfg.project_id)
+            report = Report()
+            try:
+                self._publish(state, report, force_publish)
+                self._mirror_all(state, report)
+            finally:
+                state["last_round"] = self.clock()
+                state["problems"] = report.problems
+                _write_private(state_path(self.cfg.project_id), state)
+            return report
+
+    def _publish(self, state: dict[str, Any], report: Report, force: bool) -> None:
+        now = self.clock()
+        mine = state.setdefault("mine", {})
+        snapshot = export(self.client, self.me, mine, now)
+        changed = digest(snapshot) != mine.get("digest")
+        if not (force or changed or now - float(mine.get("published_at", 0)) >= KEEPALIVE):
+            return
+        payload = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()
+        try:
+            self.transport.publish(self.me, payload)
+        except SyncError as error:
+            report.problems.append(f"sharing your work failed: {error}")
+            mine["error"] = str(error)
+            return
+        mine.update(digest=digest(snapshot), published_at=now, error="")
+        report.published = True
+
+    def _mirror_all(self, state: dict[str, Any], report: Report) -> None:
+        try:
+            refs = self.transport.fetch()
+        except SyncError as error:
+            report.problems.append(f"fetching teammates' work failed: {error}")
+            return
+        mirrors = state.setdefault("mirrors", {})
+        machine = machine_id()
+        for name, commit in sorted(refs.items()):
+            if name == self.me:
+                snap_machine = self._machine_of(commit)
+                if snap_machine and snap_machine != machine:
+                    report.problems.append(
+                        f"someone else also syncs as {name!r}: pick another name here with `ensemble up --as NAME`"
+                    )
+                continue
+            m = Mirror.load(mirrors.get(name) or {})
+            try:
+                report.teammates[name] = self._mirror_one(name, commit, m)
+            except (SyncError, ApiError, ValueError, KeyError, TypeError) as error:
+                m.error = str(error)[:300]
+                report.teammates[name] = f"failed: {m.error}"
+                log.warning("mirroring %s failed: %s", name, error)
+            mirrors[name] = m.dump()
+
+    def _machine_of(self, commit: str) -> str:
+        try:
+            return str(self.transport.read(commit).get("machine") or "")
+        except (SyncError, ValueError):
+            return ""
+
+    def _mirror_one(self, name: str, commit: str, m: Mirror) -> str:
+        now = self.clock()
+        if commit == m.commit:
+            return "unchanged"  # a machine that stopped syncing: its sessions go idle here, as on a server
+        snap = self.transport.read(commit)
+        if int(snap.get("format") or 0) > FORMAT:
+            raise SyncError(f"{name} uses a newer Ensemble ({snap.get('ensemble')}): run `ensemble update`")
+        if snap.get("member") != name:
+            raise SyncError(f"the snapshot on {name}'s ref names {snap.get('member')!r}")
+        client = self._teammate(name, m)
+        mirror(client, self.me, m, snap, now)
+        m.commit, m.error = commit, ""
+        m.seen_at = float(snap.get("at") or 0)
+        return "mirrored"
+
+    def _teammate(self, name: str, m: Mirror) -> Client:
+        if m.token:
+            return Client(self.cfg.server, self.cfg.project_id, m.token)
+        code = join_code(self.cfg.server, self.cfg.project_id)
+        try:
+            joined = Client(self.cfg.server).join(self.cfg.project_id, code, name)
+        except ApiError as error:
+            if error.status == 409:
+                raise SyncError(
+                    f"{name!r} is already a member of this machine's project, so their work can't be mirrored "
+                    "into it; they (or you) should sync under another name (`ensemble up --as NAME`)"
+                ) from None
+            raise
+        m.token = str(joined["token"])
+        return Client(self.cfg.server, self.cfg.project_id, m.token)
+
+
+@contextlib.contextmanager
+def _locked(project_id: str) -> Any:
+    """One round at a time per project on this machine (several checkouts' daemons share one project)."""
+    import fcntl  # noqa: PLC0415 (Unix only, like the daemon)
+
+    path = os.path.join(data_home(), "sync", f"{project_id}.lock")
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        yield True
+    finally:
+        os.close(fd)
+
+
+def describe(state: Mapping[str, Any], now: float) -> list[str]:
+    """Lines for ``ensemble status`` / ``doctor``: when it last ran, and each teammate seen."""
+    last = state.get("last_round")
+    if not last:
+        return ["git sync: not run yet (it runs while an agent works here; `ensemble sync` runs it now)"]
+    lines = [f"git sync: last round {_ago(now - float(last))} ago"]
+    for name, raw in sorted((state.get("mirrors") or {}).items()):
+        m = Mirror.load(raw)
+        seen = f"work from {_ago(now - m.seen_at)} ago" if m.seen_at else "nothing yet"
+        lines.append(f"  {name}: {seen}" + (f" (error: {m.error})" if m.error else ""))
+    lines += [f"  problem: {p}" for p in state.get("problems") or []]
+    return lines
+
+
+def _ago(seconds: float) -> str:
+    seconds = max(0.0, seconds)
+    if seconds < 90:
+        return f"{int(seconds)} s"
+    if seconds < 5400:
+        return f"{int(seconds // 60)} min"
+    return f"{int(seconds // 3600)} h"

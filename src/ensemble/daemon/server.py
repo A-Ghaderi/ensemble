@@ -25,13 +25,14 @@ import threading
 import time
 from collections.abc import Callable
 from typing import Any, Final
+from urllib.parse import urlsplit
 
-from .. import __version__
+from .. import __version__, compat
 from ..client import ApiError, Client, Config
 from ..domain import EXTERNAL_EDIT_TOOL, SEVERITIES
 from ..paths import REPO_CONFIG_DIR, REPO_CONFIG_FILE
 from ..redact import redact
-from . import protocol, sse
+from . import gitsync, protocol, sse
 from .gitstate import Git, GitError, WorkingSet, working_set
 from .inbox import Inbox
 from .outbox import Outbox
@@ -54,10 +55,14 @@ URGENT: Final = "high"
 EXTERNAL_FOCUS: Final = "Editing outside a coding agent (editor, script or another tool)"
 AGENT_TURN_WINDOW: Final = 600.0
 """How long after a hooked session was last heard from (without going idle) it counts as mid-turn."""
+SYNC_ACTIVE_WINDOW: Final = 600.0
+"""Sync every :data:`.gitsync.SYNC_ACTIVE` seconds this long after the last activity, then less often."""
 SHELL_EDIT_TOOL: Final = "shell"
 """Tool recorded for a change a hooked agent made without an edit tool (a script, ``sed``, a generator)."""
 
 log = logging.getLogger("ensemble.daemon")
+BUILD: Final = compat.build()
+"""The install this daemon started from: hooks restart a daemon left over from before an update."""
 
 
 class AlreadyRunning(Exception):
@@ -102,6 +107,10 @@ class Daemon:
         self._server: socketserver.BaseServer | None = None
         self._threads: list[threading.Thread] = []
         self._serving = False
+        team = gitsync.team_settings(runtime.root)
+        local = urlsplit(cfg.server).hostname in ("127.0.0.1", "localhost", "::1")
+        self.sync_remote: str | None = team["remote"] if team and local else None
+        """With git sync on (``.ensemble/team.json``) and this machine's server, the remote to sync through."""
 
     # ------------------------------------------------------------------ lifecycle
     def acquire(self) -> None:
@@ -140,6 +149,7 @@ class Daemon:
             ("inbox", self._inbox_loop),
             ("watcher", self._watch_loop if watch else None),
             ("outbox", self.outbox.run),
+            ("sync", self._sync_loop if self.sync_remote else None),
         ):
             if target is None:
                 continue
@@ -194,6 +204,7 @@ class Daemon:
                 "key": self.runtime.key,
                 "root": self.runtime.root,
                 "version": __version__,
+                "build": BUILD,
                 "project_id": self.cfg.project_id,
                 "inbox_live": self.inbox.live,
             }
@@ -323,6 +334,23 @@ class Daemon:
         return attempt + 1
 
     # ------------------------------------------------------------------ watcher
+    def _sync_loop(self) -> None:
+        """Git sync (no team server): share this member's work and mirror teammates', every few seconds."""
+        try:
+            syncer = gitsync.Syncer(self.cfg, self.runtime.root, self.sync_remote or "origin")
+        except gitsync.SyncError as error:
+            log.warning("git sync off: %s", error)
+            return
+        while not self.stopping.is_set():
+            try:
+                report = syncer.round()
+                for problem in report.problems:
+                    log.warning("git sync: %s", problem)
+            except Exception:  # a bad round must not end the loop
+                log.exception("git sync round failed")
+            active = self.clock() - max(self.last_activity, self.last_change) < SYNC_ACTIVE_WINDOW
+            self.stopping.wait(gitsync.SYNC_ACTIVE if active else gitsync.SYNC_IDLE)
+
     def _watch_loop(self) -> None:
         while not self.stopping.is_set():
             self.tick()

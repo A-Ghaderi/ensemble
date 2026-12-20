@@ -5,9 +5,13 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+from collections.abc import Callable
+from typing import Any
 
+from ... import __version__, compat
 from ...client import ApiError, Client, Unreachable, git, load_config
 from ...client.config import REPO_NAME, Config, credentials_path
+from ...daemon import gitsync
 from ...domain import POLICIES
 from ...integrations.agents import installer as agent_installer
 from ...integrations.claude_code import installer
@@ -246,6 +250,19 @@ def uninstall(_: argparse.Namespace) -> int:
     return 0
 
 
+def check_versions(check: Callable[[bool, str, str], None], health: dict[str, Any], local: bool) -> None:
+    """Whether this machine's Ensemble and the server's work together."""
+    server = str(health.get("version") or "?")
+    needed = str(health.get("min_client") or "")
+    if needed and compat.older(__version__, needed):
+        check(False, f"this machine's Ensemble ({__version__}) is too old for the server ({server})", "ensemble update")
+    elif compat.older(server, compat.MIN_SERVER):
+        fix = "ensemble update, then ensemble up" if local else "ask whoever runs the team server to update it"
+        check(False, f"the server runs Ensemble {server}; this machine needs {compat.MIN_SERVER} or newer", fix)
+    else:
+        check(True, f"versions work together (this machine {__version__}, server {server})", "")
+
+
 def doctor(_: argparse.Namespace) -> int:
     failures = 0
 
@@ -276,7 +293,7 @@ def doctor(_: argparse.Namespace) -> int:
     if cfg.server:
         client = Client.from_config(cfg, timeout=DOCTOR_TIMEOUT)
         try:
-            client.health()
+            health = client.health()
         except Unreachable as e:
             hint = (
                 "start it again with `ensemble up` (a server on this machine stops on reboot)"
@@ -286,6 +303,7 @@ def doctor(_: argparse.Namespace) -> int:
             check(False, f"server unreachable: {e.detail}", hint)
         else:
             check(True, f"server reachable ({cfg.server})")
+            check_versions(check, health, _managed(cfg))
             if cfg.complete:
                 try:
                     me = client.me()
@@ -319,6 +337,16 @@ def doctor(_: argparse.Namespace) -> int:
             installer.mcp_importable(installer.recorded_interpreter(root)),
             "MCP server can start (the `mcp` extra is installed)",
             installer.MCP_INSTALL_HINT,
+        )
+    team = gitsync.team_settings(root)
+    if team and cfg.project_id:
+        synced = gitsync.load_state(cfg.project_id)
+        own_error = (synced.get("mine") or {}).get("error")
+        problems = [*synced.get("problems", []), *([own_error] if own_error else [])]
+        check(
+            not problems,
+            f"git sync through {team['remote']}" + (f": {problems[0]}" if problems else ""),
+            "ensemble sync shows what fails (pushing needs your usual git credentials for the remote)",
         )
     return 1 if failures else 0
 

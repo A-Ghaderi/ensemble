@@ -17,6 +17,7 @@ import pytest
 SRC = Path(__file__).resolve().parents[2] / "src" / "ensemble"
 
 CLIENT_SIDE = (
+    "compat",
     "domain",
     "humanize",
     "paths",

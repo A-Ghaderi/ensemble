@@ -1,0 +1,257 @@
+"""Git sync: two machines coordinate through a shared git remote, each with its own local server, no team server.
+
+Each "machine" is its own XDG data and config folder, with the server `ensemble up` starts there."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+from ensemble.cli import app as cli
+from ensemble.client import Client, load_config
+from ensemble.daemon import gitsync
+from ensemble.daemon.runtime import Runtime
+from ensemble.daemon.server import Daemon
+
+CART = "def total(items):\n    s = sum(items)\n    return s\n\n\ndef tax(x):\n    y = x * 0.2\n    return y\n"
+
+
+def _git(cwd, *args):
+    env = {**os.environ, "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_EMAIL": "t@x"}
+    return subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout
+
+
+def _port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+class Machine:
+    def __init__(self, base: Path, name: str, monkeypatch, remote: Path) -> None:
+        self.home = base / f"{name}-home"
+        self.repo = base / name
+        self.monkeypatch = monkeypatch
+        self.port = _port()
+        _git(base, "clone", "-q", str(remote), str(self.repo))
+        _git(self.repo, "config", "user.name", name.capitalize() + " Test")
+
+    def use(self) -> None:
+        self.monkeypatch.setenv("XDG_DATA_HOME", str(self.home / "data"))
+        self.monkeypatch.setenv("XDG_CONFIG_HOME", str(self.home / "config"))
+        self.monkeypatch.chdir(self.repo)
+
+    def run(self, *args: str) -> int:
+        self.use()
+        return cli.main(list(args))
+
+    def client(self) -> Client:
+        self.use()
+        return Client.from_config(load_config(str(self.repo)))
+
+    def syncer(self) -> gitsync.Syncer:
+        self.use()
+        return gitsync.Syncer(load_config(str(self.repo)), str(self.repo))
+
+
+@pytest.fixture
+def remote(tmp_path):
+    bare = tmp_path / "remote.git"
+    _git(tmp_path, "init", "-q", "--bare", str(bare))
+    seed = tmp_path / "seed"
+    _git(tmp_path, "clone", "-q", str(bare), str(seed))
+    (seed / "shop").mkdir()
+    (seed / "shop" / "cart.py").write_text(CART)
+    _git(seed, "add", "-A")
+    _git(seed, "-c", "user.name=Seed", "commit", "-qm", "init")
+    _git(seed, "push", "-q", "origin", "HEAD:main")
+    _git(bare, "symbolic-ref", "HEAD", "refs/heads/main")
+    return bare
+
+
+@pytest.fixture
+def machines(tmp_path, remote, monkeypatch):
+    monkeypatch.setenv("ENSEMBLE_DAEMON", "off")
+    alice = Machine(tmp_path, "alice", monkeypatch, remote)
+    bob = Machine(tmp_path, "bob", monkeypatch, remote)
+    yield alice, bob
+    for m in (alice, bob):
+        m.run("down")
+
+
+def test_two_machines_coordinate_through_git_alone(machines, remote, capsys):
+    alice, bob = machines
+    assert alice.run("up", "--git-sync", "--port", str(alice.port), "--agents", "none") == 0
+    shown = capsys.readouterr().out
+    assert "Turned on git sync through origin" in shown
+    assert "Shared your work as alice-test" in shown
+    assert "commit and push .ensemble/team.json" in shown
+    # only team.json is new for git: the machine's own config stays out of it
+    assert _git(alice.repo, "status", "--porcelain").split() == ["??", ".ensemble/"]
+    assert _git(alice.repo, "ls-files", "--others", "--exclude-standard").split() == [".ensemble/team.json"]
+    _git(alice.repo, "add", ".ensemble/team.json")
+    _git(alice.repo, "commit", "-qm", "git sync")
+    _git(alice.repo, "push", "-q", "origin", "main")
+    _git(bob.repo, "pull", "-q")
+
+    assert bob.run("up", "--port", str(bob.port), "--agents", "none") == 0  # team.json: git sync, no join code
+    shown = capsys.readouterr().out
+    assert "alice-test: mirrored" in shown
+    assert "each runs ensemble up in their clone" in shown
+
+    # nothing but Ensemble's own refs on the remote: no branches, nothing in pull requests
+    refs = _git(remote, "for-each-ref", "--format=%(refname)").split()
+    assert sorted(r for r in refs if "ensemble" in r) == [
+        "refs/ensemble/v1/members/alice-test",
+        "refs/ensemble/v1/members/bob-test",
+    ]
+    assert [r for r in refs if r.startswith("refs/heads/")] == ["refs/heads/main"]
+    # the snapshot commit carries no personal identity
+    log = _git(remote, "log", "-1", "--format=%an <%ae>", "refs/ensemble/v1/members/alice-test")
+    assert log.strip() == "Ensemble <ensemble@localhost>"
+
+    # alice declares, edits and reports unmerged work; bob's machine sees all of it after a sync each way
+    a = alice.client()
+    sid = a.upsert_session(external_id="claude-1", agent="claude-code", branch="alice/totals", focus="totals")["id"]
+    a.declare_intent(session_id=sid, title="Rework totals", scope=["shop/cart.py"], symbols=["total"])
+    a.record_edit(session_id=sid, path="shop/cart.py", symbols=["total"], tool="Edit", lines_added=3)
+    a.report_workspace(
+        "main-checkout",
+        {
+            "branch": "alice/totals",
+            "files": {"shop/cart.py": {"status": "modified", "ranges": [[1, 3]], "symbols": ["total"]}},
+        },
+    )
+    alice.syncer().round()  # bob joined after alice's last round: now her machine knows him
+    a.send_message("bob-test", "I'm on total(); could you take tax()?")
+    assert alice.syncer().round().published
+    report = bob.syncer().round()
+    assert report.teammates == {"alice-test": "mirrored"}
+
+    b = bob.client()
+    status = b.status()
+    assert [i["title"] for i in status["intents"] if i["member_name"] == "alice-test"] == ["Rework totals"]
+    assert [s["focus"] for s in status["sessions"] if s["member_name"] == "alice-test"] == ["totals"]
+    check = b.check("shop/cart.py", ["total"], notify=False)
+    assert check["decision"] == "warn"
+    kinds = {c["kind"] for c in check["conflicts"]}
+    assert "intent" in kinds
+    assert kinds & {"edit", "merge"}  # her recent edit and her unmerged work: the more serious is shown
+    assert any("alice-test" in h["members"] for h in status["hot_files"])  # her edit arrived
+    assert any(w["key"] == "sync-main-checkout" and w["member_name"] == "alice-test" for w in b.workspaces())
+    inbox = b.notifications(include_delivered=True)
+    assert any(n["kind"] == "message" and "take tax()" in n["body"] for n in inbox)
+    assert not [w for w in b.workspaces() if w["root"] or w["host"]]  # no folder or host name shared
+
+    # bob's overlapping intent reaches alice as a warning on her machine
+    bsid = b.upsert_session(external_id="claude-2", agent="claude-code")["id"]
+    b.declare_intent(session_id=bsid, title="Round totals", scope=["shop/cart.py"], symbols=["total"])
+    bob.syncer().round()
+    assert alice.syncer().round().teammates == {"bob-test": "mirrored"}
+    alice_inbox = alice.client().notifications(include_delivered=True)
+    assert any(n["kind"] == "intent_overlap" and "Round totals" in n["title"] for n in alice_inbox)
+
+    # a second round with nothing new is cheap: unchanged
+    assert bob.syncer().round().teammates == {"alice-test": "unchanged"}
+
+    # alice finishes: bob's copy finishes too, its claims and unmerged work go
+    intent = next(i for i in a.list_intents() if i["member_name"] == "alice-test")
+    a.update_intent(intent["id"], status="done")
+    a.remove_workspace("main-checkout")
+    alice.syncer().round()
+    bob.syncer().round()
+    b = bob.client()
+    assert not [i for i in b.list_intents(status="active") if i["member_name"] == "alice-test"]
+    assert not [w for w in b.workspaces() if w["member_name"] == "alice-test"]
+
+    # `ensemble sync` reports, and `--status` lists teammates
+    assert bob.run("sync") == 0
+    assert "alice-test: unchanged" in capsys.readouterr().out
+    assert bob.run("sync", "--status") == 0
+    assert "alice-test: work from" in capsys.readouterr().out
+
+
+def test_two_people_with_one_name_are_told(machines, capsys):
+    alice, bob = machines
+    _git(bob.repo, "config", "user.name", "Alice Test")  # same name, another machine
+    assert alice.run("up", "--git-sync", "--port", str(alice.port), "--agents", "none") == 0
+    assert bob.run("up", "--git-sync", "--port", str(bob.port), "--agents", "none") == 0
+    capsys.readouterr()
+    report = alice.syncer().round()
+    assert any("someone else also syncs as 'alice-test'" in p for p in report.problems)
+
+
+def test_a_snapshot_from_a_machine_that_stopped_ends_its_sessions(machines):
+    alice, bob = machines
+    alice.run("up", "--git-sync", "--port", str(alice.port), "--agents", "none")
+    bob.run("up", "--git-sync", "--port", str(bob.port), "--agents", "none")
+    a = alice.client()
+    a.upsert_session(external_id="c", agent="codex", focus="x")
+    alice.syncer().round()
+    bob.syncer().round()
+    assert [s["agent"] for s in bob.client().status()["sessions"] if s["member_name"] == "alice-test"] == ["codex"]
+
+    # an old snapshot (her machine went to sleep hours ago): her sessions end here; her intents would stay
+    syncer = bob.syncer()
+    state = gitsync.load_state(load_config(str(bob.repo)).project_id)
+    mirror = gitsync.Mirror.load(state["mirrors"]["alice-test"])
+    teammate = Client(syncer.cfg.server, syncer.cfg.project_id, mirror.token)
+    snap = {"project": mirror.project, "at": time.time() - 3 * 3600, "sessions": [{"id": "x", "agent": "codex"}]}
+    gitsync.mirror(teammate, "bob-test", mirror, snap, time.time())
+    assert not [s for s in bob.client().status()["sessions"] if s["member_name"] == "alice-test"]
+
+
+def test_git_sync_needs_a_remote_and_no_team_server(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "d"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "c"))
+    _git(tmp_path, "init", "-q")
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["up", "--git-sync"]) == 2
+    assert "no remote 'origin'" in capsys.readouterr().err
+    assert cli.main(["up", "--git-sync", "--server", "https://ensemble.example.com"]) == 2
+    assert "leave out --server" in capsys.readouterr().err
+    assert cli.main(["sync"]) == 2
+    assert "up --git-sync" in capsys.readouterr().err
+
+
+def test_the_daemon_syncs_only_with_git_sync_on_and_this_machines_server(tmp_path):
+    (tmp_path / ".ensemble").mkdir()
+    local = load_config(str(tmp_path))
+    local.server, local.project_id, local.token, local.member = "http://127.0.0.1:9", "prj_x", "t", "me"
+    assert Daemon(local, Runtime.for_root(str(tmp_path))).sync_remote is None
+    gitsync.write_team_settings(str(tmp_path), "upstream")
+    assert json.loads((tmp_path / ".ensemble" / "team.json").read_text()) == {"sync": "git", "remote": "upstream"}
+    assert Daemon(local, Runtime.for_root(str(tmp_path))).sync_remote == "upstream"
+    local.server = "https://ensemble.example.com"
+    assert Daemon(local, Runtime.for_root(str(tmp_path))).sync_remote is None
+
+
+@pytest.mark.parametrize(
+    ("url", "probe"),
+    [
+        ("git@github.com:acme/shop.git", "https://github.com/acme/shop.git"),
+        ("ssh://git@gitlab.com/acme/shop", "https://gitlab.com/acme/shop"),
+        ("https://me:secret@github.com/acme/shop", "https://github.com/acme/shop"),
+        ("/srv/git/shop.git", None),
+        ("file:///srv/git/shop.git", None),
+    ],
+)
+def test_remotes_are_probed_without_credentials(url, probe):
+    assert gitsync.anonymous_url(url) == probe
+
+
+def test_git_sync_refuses_a_remote_anyone_can_read_unless_allowed(machines, monkeypatch, capsys):
+    alice, _ = machines
+    monkeypatch.setattr(gitsync, "publicly_readable", lambda root, remote: True)
+    assert alice.run("up", "--git-sync", "--port", str(alice.port), "--agents", "none") == 2
+    assert "anyone can read the remote 'origin'" in capsys.readouterr().err
+    assert not (alice.repo / ".ensemble" / "team.json").exists()
+    assert alice.run("up", "--git-sync", "--allow-public", "--port", str(alice.port), "--agents", "none") == 0
+    assert gitsync.team_settings(str(alice.repo)) == {"sync": "git", "remote": "origin", "public": True}
+    assert alice.run("up", "--port", str(alice.port), "--agents", "none") == 0  # the team's choice is kept

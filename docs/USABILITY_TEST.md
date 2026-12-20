@@ -29,8 +29,9 @@ minutes stuck, and note the moment.
 | # | Task (what you say) | Done when | Record |
 |---|---|---|---|
 | 1 | "Install Ensemble and set it up in this repository." | `ensemble doctor` passes | time; every command typed; errors |
+| 1b | "Show yourself what Ensemble does, without a teammate." | they ran `ensemble demo` and can say what the warning meant | did they find the demo? did the warning make sense? |
 | 2 | "Run two agents on this repo at once, in two checkouts. Ask both to change the same function." | an agent shows the other's work before editing, or a warning appears | time to the first warning; did they notice it? |
-| 3 | (pair) "Your teammate wants to join. Get them in." | the teammate's `doctor` passes on the same project | time; how the join line travelled (chat, email, README) |
+| 3 | (pair) "Your teammate wants to join. Get them in." (run it once with a team server, once with `--git-sync`) | the teammate's `doctor` passes on the same project | time; how the join line travelled (chat, email, README) |
 | 4 | "Split *add CSV export* between the two of you so you don't collide." | `ensemble plan` output accepted, or the participant's own split | did they find `ensemble plan`? did they trust the split? |
 | 5 | "Something's off: the agents stopped seeing each other. Fix it." (moderator stops the server or deletes `.mcp.json`) | `doctor` passes again | time; did they reach for `doctor` or `up`? |
 

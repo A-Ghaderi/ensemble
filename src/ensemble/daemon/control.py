@@ -7,11 +7,14 @@ import sys
 import time
 from typing import Final
 
+from .. import compat
 from ..client import Config
 from . import protocol
 from .runtime import SUPPORTED, Runtime
 
 START_WAIT: Final = 3.0
+RESTART_WAIT: Final = 3.0
+"""How long a session start waits for a daemon left over from before an update to exit."""
 STOP_WAIT: Final = 6.0  # a stopping daemon may spend up to 3 s flushing its outbox before it lets go
 
 
@@ -65,6 +68,9 @@ def spawn(runtime: Runtime) -> bool:
 def ensure(runtime: Runtime, wait: float = 0.0) -> protocol.Message | None:
     """Make sure a daemon runs; with *wait*, block up to that long for it to answer."""
     hello = running(runtime)
+    if hello and hello.get("build") != compat.build():  # started before `ensemble update`: old code
+        stop(runtime, wait=RESTART_WAIT)
+        hello = None
     if hello or not spawn(runtime):
         return hello
     deadline = time.monotonic() + wait

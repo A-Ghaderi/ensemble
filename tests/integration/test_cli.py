@@ -44,7 +44,7 @@ def test_parser_exposes_every_documented_command():
         "serve", "init", "join", "install", "uninstall", "doctor", "dashboard", "status", "who", "intents",
         "inbox", "decisions", "claim", "release", "intent", "intent-done", "msg", "decide", "check", "settings",
         "daemon", "statusline", "conflicts", "hook", "mcp", "token", "revoke", "join-code", "up", "down", "deploy",
-        "run", "login", "alerts", "plan", "repo", "help",
+        "run", "login", "alerts", "plan", "repo", "help", "update", "feedback", "demo", "sync",
     }  # fmt: skip
 
 

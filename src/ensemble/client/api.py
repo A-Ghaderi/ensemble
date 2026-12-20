@@ -272,6 +272,9 @@ class Client:
             report = {**report, "files": {self.to_project(k): v for k, v in report["files"].items()}}
         return self._object("PUT", self._p(f"/workspaces/{urllib.parse.quote(key, safe='')}"), report, timeout=timeout)
 
+    def remove_workspace(self, key: str) -> JSON:
+        return self._object("DELETE", self._p(f"/workspaces/{urllib.parse.quote(key, safe='')}"))
+
     def merge_risks(self) -> list[JSON]:
         return self._list("GET", self._p("/merge-risks"))
 
@@ -288,6 +291,15 @@ class Client:
 
     def ack(self, ids: list[int]) -> JSON:
         return self._object("POST", self._p("/notifications/ack"), {"ids": ids})
+
+    def rate_warning(self, ref: str, useful: bool, reason: str = "") -> JSON:
+        return self._object("POST", self._p("/feedback"), {"ref": ref, "useful": useful, "reason": reason})
+
+    def feedback_summary(self, days: float = 30) -> JSON:
+        return self._object("GET", self._p("/feedback"), params={"days": days})
+
+    def my_warnings(self, days: float = 7) -> list[JSON]:
+        return self._list("GET", self._p("/feedback/mine"), params={"days": days})
 
     def record_decision(self, title: str, body: str = "", tags: list[str] | None = None) -> JSON:
         return self._object("POST", self._p("/decisions"), {"title": title, "body": body, "tags": tags or []})

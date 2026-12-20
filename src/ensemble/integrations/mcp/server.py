@@ -107,6 +107,12 @@ TOOL_SPECS: Final[Mapping[str, ToolSpec]] = {
         "approach that others might have already decided.",
         read_only=True,
     ),
+    "rate_warning": ToolSpec(
+        "Tell Ensemble whether one of its warnings (reference w12 or n34, shown with the warning) was right. Call "
+        "it when a warning turned out wrong, stale or noisy, with a one-sentence reason; rating useful ones is "
+        "optional. It changes nothing about the work, it helps the team tune Ensemble.",
+        idempotent=True,
+    ),
     "file_history": ToolSpec(
         "Who claims, recently edited, or plans to change a file, and which files import it. Use before "
         "changing a shared module's interface.",

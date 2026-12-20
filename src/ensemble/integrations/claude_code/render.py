@@ -17,6 +17,9 @@ AUTHORED_KINDS: Final = frozenset(
     {"message", "handoff_request", "handoff", "claim_overlap", "decision", "intent_overlap"}
 )
 
+WARNING_KINDS: Final = frozenset({"edit_impact", "intent_overlap", "claim_overlap", "merge_risk"})
+"""Notifications that warn about someone else's work: shown with a reference to rate them by."""
+
 
 class HookSpecificOutput(TypedDict, total=False):
     hookEventName: str
@@ -69,11 +72,16 @@ def format_notifications(notes: Sequence[Mapping[str, Any]]) -> str:
     if not notes:
         return ""
     lines = ["[Ensemble] Team updates:"]
+    rated = False
     for note in notes:
         severity = note.get("severity") or "info"
         tag = "" if severity == "info" else f"({severity}) "
         body = clip_quoted(note.get("body"), NOTIFICATION_BODY_CHARS)
-        lines.append(f"- {tag}{note.get('title', '')}" + (f": {body}" if body else ""))
+        ref = f" [n{note['id']}]" if note.get("kind") in WARNING_KINDS and isinstance(note.get("id"), int) else ""
+        rated = rated or bool(ref)
+        lines.append(f"- {tag}{note.get('title', '')}" + (f": {body}" if body else "") + ref)
+    if rated:
+        lines.append("(A warning [n…] that turns out wrong or not useful: say so with the rate_warning tool.)")
     return with_notice("\n".join(lines))
 
 

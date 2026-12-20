@@ -23,6 +23,7 @@ from .alerts import AlertService, Poster, post_json
 from .claims import ClaimService
 from .context import Clock, Runner, Scheduler, ServiceContext
 from .decisions import DecisionService
+from .feedback import FeedbackService
 from .github import GitHubService
 from .intents import IntentService
 from .notifications import NotificationService
@@ -59,7 +60,10 @@ class Ensemble:
         self.claims = ClaimService(ctx, self.notifications)
         self.intents = IntentService(ctx, self.claims, self.notifications)
         self.workspaces = WorkspaceService(ctx, self.notifications)
-        self.activity = ActivityService(ctx, self.notifications, self.workspaces, self.intents.track_edit)
+        self.feedback = FeedbackService(ctx)
+        self.activity = ActivityService(
+            ctx, self.notifications, self.workspaces, self.intents.track_edit, warnings=self.feedback.record_warning
+        )
         self.decisions = DecisionService(ctx, self.notifications)
         self.views = ViewService(ctx, self.projects, self.sessions, self.notifications)
         self.github = GitHubService(ctx, self.workspaces, github)

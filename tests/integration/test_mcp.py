@@ -26,6 +26,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 NOW = 1_700_000_000.0
 EXPECTED_TOOLS = {
     "team_status",
+    "rate_warning",
     "declare_intent",
     "update_intent",
     "complete_intent",
