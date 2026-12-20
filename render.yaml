@@ -1,0 +1,23 @@
+# "Deploy to Render" (README): a team server built from this repository's Dockerfile. Render serves it
+# over HTTPS; the disk keeps the SQLite database across deploys (disks need a paid instance type).
+# Afterwards, the admin token is under the service's Environment tab (ENSEMBLE_ADMIN_TOKEN).
+services:
+  - type: web
+    name: ensemble
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    numInstances: 1
+    healthCheckPath: /api/v1/health
+    disk:
+      name: ensemble-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: PORT
+        value: "8787"
+      - key: ENSEMBLE_DB
+        value: /data/ensemble.db
+      - key: ENSEMBLE_ADMIN_TOKEN
+        generateValue: true

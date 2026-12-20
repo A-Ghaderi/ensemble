@@ -18,7 +18,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Mapping
+import shutil
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -74,6 +75,35 @@ FILES: Final[Mapping[str, tuple[str, str]]] = {
     "gemini": (".gemini/settings.json", ".gemini/settings.json"),
     "cursor": (".cursor/hooks.json", ".cursor/mcp.json"),
 }
+
+
+NAMES: Final[Mapping[str, str]] = {"codex": "Codex CLI", "gemini": "Gemini CLI", "cursor": "Cursor"}
+NOTES: Final[Mapping[str, str]] = {
+    "codex": "Codex runs project hooks only once you trust them: open /hooks in Codex and approve Ensemble's.",
+    "gemini": "Gemini CLI asks you to trust new project hooks the first time it starts here.",
+    "cursor": "Cursor's hooks record prompts and edits and brief new sessions; team updates reach the agent "
+    "through the MCP tools (enable the `ensemble` server in Cursor's MCP settings).",
+}
+_PROBES: Final[Mapping[str, tuple[str, str, str]]] = {
+    # agent: (command on PATH, folder in the home directory, macOS app)
+    "codex": ("codex", ".codex", ""),
+    "gemini": ("gemini", ".gemini", ""),
+    "cursor": ("cursor", ".cursor", "Cursor.app"),
+}
+
+
+def detected(
+    home: str | None = None, which: Callable[[str], str | None] = shutil.which, apps: str = "/Applications"
+) -> list[str]:
+    """The agents (besides Claude Code) this machine has: their command, home folder or macOS app exists."""
+    home = home or os.path.expanduser("~")
+    return [
+        agent
+        for agent, (binary, folder, app) in _PROBES.items()
+        if which(binary)
+        or os.path.isdir(os.path.join(home, folder))
+        or (app and os.path.isdir(os.path.join(apps, app)))
+    ]
 
 
 def command(agent: str, native: str) -> str:

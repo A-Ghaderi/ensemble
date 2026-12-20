@@ -1,0 +1,68 @@
+"""install.sh, the one-line install: which tool it uses and what it asks it to install (with stub tools)."""
+
+from __future__ import annotations
+
+import os
+import stat
+import subprocess
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[2] / "install.sh"
+
+
+def stub(folder: Path, name: str, body: str) -> None:
+    path = folder / name
+    path.write_text(f"#!/bin/sh\n{body}\n")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+def run(
+    tmp_path: Path, tools: dict[str, str], system: tuple[str, ...] = ("git", "sh", "printf", "mkdir", "ln"), **env: str
+) -> subprocess.CompletedProcess[str]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    for name, body in tools.items():
+        stub(bin_dir, name, body)
+    for name in system:  # what the script needs from the system
+        real = next((Path(d) / name for d in ("/usr/bin", "/bin") if (Path(d) / name).exists()), None)
+        if real and not (bin_dir / name).exists():
+            (bin_dir / name).symlink_to(real)
+    return subprocess.run(
+        ["/bin/sh", str(SCRIPT)],
+        env={"HOME": str(tmp_path), "PATH": str(bin_dir), **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_uv_is_used_first_with_the_github_source(tmp_path):
+    record = tmp_path / "uv-args"
+    result = run(tmp_path, {"uv": f'printf "%s\\n" "$@" > {record}', "pipx": "exit 9"})
+    assert result.returncode == 0, result.stderr
+    assert record.read_text().splitlines() == [
+        "tool", "install", "--force", "--quiet", "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble",
+    ]  # fmt: skip
+    assert "uv tool update-shell" in result.stdout  # the stub put nothing on PATH
+
+
+def test_pypi_source_extras_and_pipx(tmp_path):
+    record = tmp_path / "pipx-args"
+    tools = {"pipx": f'printf "%s\\n" "$@" > {record}', "ensemble": "echo ensemble 9.9"}
+    result = run(tmp_path, tools, ENSEMBLE_SOURCE="pypi", ENSEMBLE_EXTRAS="server,mcp,semantic")
+    assert result.returncode == 0, result.stderr
+    assert record.read_text().splitlines()[-1] == "ensemble-agents[server,mcp,semantic]"
+    assert "Installed: ensemble 9.9" in result.stdout
+    assert "ensemble up" in result.stdout
+
+
+def test_without_git_or_python_it_says_what_is_missing(tmp_path):
+    no_python = run(tmp_path, {})
+    assert no_python.returncode == 1
+    assert "Python 3.10 or newer, or uv" in no_python.stderr
+    os.remove(tmp_path / "bin" / "git")
+    assert "git is required" in run(tmp_path, {}, system=("sh", "printf")).stderr
+
+
+def test_the_script_is_valid_posix_sh():
+    assert subprocess.run(["/bin/sh", "-n", str(SCRIPT)], check=False).returncode == 0

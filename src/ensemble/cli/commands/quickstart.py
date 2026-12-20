@@ -28,6 +28,7 @@ from urllib.parse import urlparse
 
 from ...client import ApiError, Client, Unreachable, git, load_config
 from ...domain import POLICIES
+from ...integrations.agents import installer as agent_installer
 from ...integrations.claude_code import installer
 from ...paths import REPO_CONFIG_DIR, REPO_CONFIG_FILE
 from .. import service
@@ -85,6 +86,13 @@ def register(r: Registry) -> None:
         "--service",
         action="store_true",
         help="run the local server as a login service (launchd/systemd) so it survives reboots",
+    )
+    p.add_argument(
+        "--agents",
+        default="auto",
+        metavar="LIST",
+        help="other agents to set up besides Claude Code: auto (default: those found on this machine), none, "
+        "or a list such as codex,gemini,cursor",
     )
     r.add("down", down, "stop the local server `ensemble up` started (and remove its login service)")
 
@@ -319,6 +327,49 @@ def sibling_config(root: str) -> dict[str, str] | None:
     return None
 
 
+def wanted_agents(raw: str) -> list[str]:
+    """``--agents``: ``auto`` (the agents found on this machine), ``none``, or a comma-separated list."""
+    value = (raw or "auto").strip().lower()
+    if value == "auto":
+        return agent_installer.detected()
+    if value == "none":
+        return []
+    agents = [x.strip() for x in value.split(",") if x.strip() and x.strip() != "claude-code"]
+    unknown = [x for x in agents if x not in agent_installer.AGENTS]
+    if unknown:
+        raise CliError(f"unknown agent(s) {', '.join(unknown)}: use {', '.join(agent_installer.AGENTS)}, auto or none")
+    return agents
+
+
+def set_up_other_agents(root: str, agents: list[str], managed: bool) -> list[str]:
+    """Install the hooks of *agents* that aren't installed yet; returns every one now set up.
+
+    One machine (*managed*): new files stay out of git. A config file the repository already tracks is
+    a team's: it is left alone, with how to add Ensemble to it.
+    """
+    present = set(agent_installer.installed(root))
+    ready: list[str] = []
+    for agent in agents:
+        if agent in present:
+            ready.append(agent)
+            continue
+        files = sorted(set(agent_installer.FILES[agent]))
+        tracked = [f for f in files if git.run("ls-files", "--error-unmatch", f, cwd=root) is not None]
+        name = agent_installer.NAMES[agent]
+        if managed and tracked:
+            out(style.dim(f"{name}: found, but {tracked[0]} is shared in git; add Ensemble to it with "
+                          f"`{me()} install --agent {agent}` (then commit it)"))  # fmt: skip
+            continue
+        new = [f for f in files if not os.path.exists(os.path.join(root, f))]
+        agent_installer.install(root, agent)
+        if managed:
+            exclude_from_git(root, new)
+        done(f"Set up {name} too ({', '.join(files)})")
+        out(style.dim(f"  {agent_installer.NOTES[agent]}"))
+        ready.append(agent)
+    return ready
+
+
 def exclude_from_git(root: str, patterns: list[str]) -> None:
     """Add *patterns* to the repo's untracked-and-unshared ignore list (``.git/info/exclude``)."""
     common = (git.run("rev-parse", "--git-common-dir", cwd=root) or "").strip()
@@ -461,9 +512,11 @@ def up(a: argparse.Namespace) -> int:
     if managed:  # one machine: nothing for git to show or commit
         hidden = [".ensemble/", ".claude/settings.local.json"] + ([] if mcp_existed else [".mcp.json"])
         exclude_from_git(root, hidden)
+    others = set_up_other_agents(root, wanted_agents(a.agents), managed)
 
     out()
-    out(f"Ready. Start Claude Code in {style.bold(root)}; your agents now share one picture of the work.")
+    names = ", ".join(["Claude Code", *(agent_installer.NAMES[x] for x in others)])
+    out(f"Ready. Start your agents ({names}) in {style.bold(root)}; they now share one picture of the work.")
     cli = me()
     out(f"  team status:  {style.cyan(cli + ' status')}      dashboard:  {style.cyan(cli + ' dashboard')}")
     if managed:
@@ -476,5 +529,7 @@ def up(a: argparse.Namespace) -> int:
         out(style.dim("  (this server is reachable from this machine only; see docs/DEPLOYMENT.md to share it)"))
     elif join_line:
         out(f"  for teammates:  {style.cyan(join_line)}")
-        out(style.dim("  commit .ensemble/config.json, .claude/settings.json and .mcp.json so teammates get them"))
+        shared = [".ensemble/config.json", ".claude/settings.json", ".mcp.json"]
+        shared += sorted({f for agent in others for f in agent_installer.FILES[agent]})
+        out(style.dim(f"  commit {', '.join(shared)} so teammates get them"))
     return 0

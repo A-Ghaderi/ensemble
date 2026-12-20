@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+from pathlib import Path
 
 import pytest
 import yaml
@@ -75,3 +76,17 @@ def test_every_placeholder_needs_a_value():
     assert render_template("{{a}}-{{b}}", {"a": "1", "b": "2"}) == "1-2"
     with pytest.raises(KeyError):
         render_template("{{missing}}", {})
+
+
+def test_the_deploy_button_blueprint_matches_the_image():
+    """render.yaml at the root backs the README's "Deploy to Render" button."""
+    root = Path(__file__).resolve().parents[2]
+    (service,) = yaml.safe_load((root / "render.yaml").read_text())["services"]
+    dockerfile = (root / "Dockerfile").read_text()
+    assert service["runtime"] == "docker"
+    assert (root / service["dockerfilePath"]).exists()
+    env = {e["key"]: e for e in service["envVars"]}
+    assert env["ENSEMBLE_DB"]["value"].startswith(service["disk"]["mountPath"] + "/")
+    assert env["ENSEMBLE_ADMIN_TOKEN"] == {"key": "ENSEMBLE_ADMIN_TOKEN", "generateValue": True}
+    assert f'--port", "{env["PORT"]["value"]}"' in dockerfile
+    assert service["healthCheckPath"] in dockerfile

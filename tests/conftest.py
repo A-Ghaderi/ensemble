@@ -10,6 +10,7 @@ import os
 
 import pytest
 
+from ensemble.integrations.agents import installer as agent_installer
 from ensemble.server.semantic import lexical_judge
 from ensemble.server.services import Ensemble
 from ensemble.server.storage.database import Database
@@ -24,6 +25,15 @@ def _no_network_judge(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     # `ensemble down` removes a login service: never the developer's real one
     monkeypatch.setattr("ensemble.cli.service.supported", lambda: None)
+    # `ensemble up` sets up the agents it finds: never the ones on the developer's machine
+    monkeypatch.setattr("ensemble.integrations.agents.installer.detected", lambda *a, **k: [])
+
+
+@pytest.fixture
+def real_agent_detection(monkeypatch):
+    """Undo the suite's stub: the real `detected` (call it with a home folder and `which` of your own)."""
+    monkeypatch.setattr(agent_installer, "detected", _REAL_DETECTED)
+    return _REAL_DETECTED
 
 
 @pytest.fixture
@@ -60,6 +70,7 @@ def db(request):
 
 
 _DATABASES = itertools.count(1)
+_REAL_DETECTED = agent_installer.detected
 
 
 @pytest.fixture

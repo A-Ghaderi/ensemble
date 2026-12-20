@@ -1,16 +1,92 @@
 # Ensemble
 
-**A shared coordination brain for every coding agent on your project.**
+**Your team's coding agents see each other's work, before they collide.**
 
-Each contributor keeps their own agent (Claude Code, Codex, Cursor, …). Ensemble connects all of them
-to one server that knows *who is working on what, right now*. It feeds that into every agent's
-context **before** two agents collide.
+Each person keeps their own agent (Claude Code, Codex, Gemini CLI, Cursor, …). Ensemble connects all
+of them to one server that knows *who is working on what, right now*, and tells every agent before it
+edits something a teammate is in the middle of.
 
 ```
 sara's agent ─┐                                   ┌─ "aref's agent is migrating billing/money.py
 mike's agent ─┼──►  Ensemble server  ──► hooks ───┤   (exclusive). Edit blocked — request a handoff."
 aref's agent ─┘   sessions · intents · claims     └─ "sara changed invoice.py::compute_tax 2m ago —
                   edits · dep graph · decisions       re-read before editing."
+```
+
+## Get started
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/A-Ghaderi/ensemble/main/install.sh | sh
+cd your-repo
+ensemble up
+```
+
+Then start your agents in the repo as usual. `ensemble up` starts a small server on this machine,
+creates a project, and connects every agent it finds: Claude Code, plus Codex, Gemini CLI and Cursor
+when they're installed. Give each agent its own checkout (`git worktree add ../your-repo-2`, then
+`ensemble up` there). Nothing needs committing. `ensemble doctor` checks the setup, and running
+`ensemble up` again repairs it (after a reboot, too; `--service` keeps the server running by itself).
+
+<details><summary>Other ways to install</summary>
+
+```bash
+uv tool install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble"
+pipx install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble"
+```
+
+The script uses uv or pipx when you have one (uv is the fastest), else Python 3.10+ and a private
+virtualenv in `~/.local/share/ensemble`. Nothing is installed system-wide. Until the first release
+reaches PyPI, every method installs from this repository. Hooks don't depend on `PATH`: each clone
+records which install to run. Extras: `server` runs a server, `mcp` gives agents the `ensemble` tools,
+`semantic` adds the Claude API judge, `github` the GitHub App, `postgres` PostgreSQL storage
+(`ENSEMBLE_EXTRAS=server,mcp,semantic` for the script).
+</details>
+
+## With a team
+
+Teammates on other machines need a server they can all reach. Pick one:
+
+* **One click:** [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/A-Ghaderi/ensemble)
+  It runs on a paid *starter* instance (Render keeps data on disks only for paid instances). The admin
+  token is in the service's *Environment* tab.
+* **Your own host:** `ensemble deploy compose --domain ensemble.example.com` (any host with Docker,
+  automatic HTTPS), `ensemble deploy fly` or `ensemble deploy render`. Each writes the files and prints
+  the steps. More in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+```bash
+# The lead, once, in the repo:
+ensemble up --server https://ensemble.example.com --admin-token <admin token>
+git add .ensemble/config.json .claude/settings.json .mcp.json   # `up` lists the files, other agents' too
+git commit -m "Use Ensemble" && git push
+
+# Every teammate: the install line above, then in an up-to-date clone (the lead's `up` printed this):
+ensemble join https://ensemble.example.com --project <id> --code <join-code> --name sara
+```
+
+**Joining with GitHub instead of a code.** When the server has a GitHub OAuth App
+(`ENSEMBLE_GITHUB_CLIENT_ID`, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)), the lead runs
+`ensemble settings --github-repo acme/shop --github-allow collaborators` (or a list of GitHub logins).
+Teammates then run `ensemble login` in the clone, enter the code GitHub shows, and they're in.
+On a new machine, `ensemble login` again finds the same member; the token on the old machine stops
+working. For a private repo add `--private-repo`, so the server may check your access to it. The
+GitHub token is used once and never stored.
+
+On the first start in a team repo, Claude Code may ask you to trust the folder and to approve the
+project's `ensemble` MCP server (from the committed `.mcp.json`); approve both. Codex asks you to
+approve its hooks once, in `/hooks`.
+
+## Every day
+
+Mostly nothing: the agents coordinate by themselves. Each one is briefed on the team when it starts,
+warned before it edits a teammate's work, and told when someone changes what it depends on. When you
+want to look or steer:
+
+```bash
+ensemble status                              # who is working on what, right now
+ensemble plan "add CSV export" --to alex,sara  # split a task into parts that don't collide
+ensemble msg sara "I'll take the API side"   # a message her agent sees on its next step
+ensemble dashboard                           # the live dashboard
+ensemble help --all                          # everything else
 ```
 
 ## Why not just specs / AGENTS.md / git?
@@ -38,82 +114,6 @@ Ensemble combines the parts that work:
 * **Team decisions** form a living spec. They are injected into every new agent session.
 * **Live dashboard** for the humans.
 
-## Quick start
-
-Fresh agents given only these docs could set Ensemble up for every case below
-([docs/NEWCOMER_TRIAL.md](docs/NEWCOMER_TRIAL.md)).
-
-**Try it on one machine** (several agents in parallel, one per clone or worktree):
-
-```bash
-pipx install "ensemble-agents[all]"      # Python 3.10+; other ways to install: see below
-cd your-repo
-ensemble up                              # local server + project + Claude Code hooks, in one step
-ensemble doctor                          # every line should be ✓
-git worktree add ../your-repo-2 && cd ../your-repo-2 && ensemble up   # a second agent's checkout
-```
-
-<details><summary>Installing without pipx</summary>
-
-```bash
-uv tool install "ensemble-agents[all]"                 # uv
-# or a virtualenv:
-python3 -m venv ~/.ensemble && ~/.ensemble/bin/pip install "ensemble-agents[all]"
-export PATH="$HOME/.ensemble/bin:$PATH"                # for commands you type; add it to your shell profile
-```
-
-Hooks and the MCP server don't depend on `PATH`: each clone records which install to run. Extras:
-`[mcp]` gives Claude Code the `ensemble` tools (every member needs it), `[server]` runs a server
-(`ensemble up` or `serve`), `[all]` is both plus the optional semantic judge and GitHub App.
-</details>
-
-`ensemble up` is safe to run again (after a reboot, it starts the server again); `ensemble down`
-stops it. `ensemble up --service` installs the server as a login service (launchd on macOS, systemd
-on Linux), so it starts by itself after a reboot or a crash. The local server only listens on this machine, and a one-machine setup leaves nothing to
-commit. Any install method works, including `pip install` into a virtualenv: hooks find the install
-each clone recorded, so no `PATH` changes are needed.
-
-**For a team** (one server everyone can reach; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)):
-
-```bash
-# 1. Run the server (one per team). `ensemble deploy` writes the files and prints the steps:
-ensemble deploy compose --domain ensemble.example.com   # any host with Docker; HTTPS by Caddy
-#   or: ensemble deploy fly --name acme-ensemble          # Fly.io
-#   or: ensemble deploy render --name acme-ensemble       # Render
-
-# 2. Project lead, inside the repo (deploy printed this line with your server's URL)
-ensemble up --server https://ensemble.example.com --admin-token "$(cat ensemble-server/admin_token)" --as aref
-git add .ensemble/config.json .claude/settings.json .mcp.json && git commit -m "Join Ensemble"
-
-# 3. Every teammate: install once, then inside an up-to-date clone (the lead's `up` printed this line)
-pipx install "ensemble-agents[mcp]"   # [mcp]: the ensemble tools in Claude Code; no server needed
-#   no pipx? uv tool install "ensemble-agents[mcp]", or a virtualenv:
-#   python3 -m venv ~/.ensemble && ~/.ensemble/bin/pip install "ensemble-agents[mcp]"
-git pull
-ensemble join https://ensemble.example.com --project <id> --code <join-code> --name sara
-#   or, with GitHub login enabled on the server: ensemble login   (no join code)
-ensemble doctor             # verifies config, server, token, hooks, MCP
-```
-
-**Joining with GitHub instead of a code.** When the server has a GitHub OAuth App
-(`ENSEMBLE_GITHUB_CLIENT_ID`, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)), the lead runs
-`ensemble settings --github-repo acme/shop --github-allow collaborators` (or a list of GitHub logins).
-Teammates then run `ensemble login` in the clone, enter the code GitHub shows, and they're in.
-On a new machine, `ensemble login` again finds the same member; the token on the old machine stops
-working. For a private repo add `--private-repo`, so the server may check your access to it. The
-GitHub token is used once and never stored.
-
-That's all. Start `claude` as usual: the agent now sees the team, and the team sees it. On the
-first start in a team repo, Claude Code may ask you to trust the folder and to approve the project's
-`ensemble` MCP server (it comes from the committed `.mcp.json`); approve both.
-
-```bash
-ensemble status             # who is doing what
-ensemble dashboard          # open the live dashboard
-ensemble check --staged     # pre-commit / CI: fail if you touch someone's exclusive claim
-ensemble conflicts          # merge conflicts predicted between your branch and teammates' unmerged work
-```
-
 ## Live mode
 
 The first Claude Code session in a checkout starts a small background process, `ensemble daemon`
@@ -128,6 +128,7 @@ The first Claude Code session in a checkout starts a small background process, `
   changed (never the code). The server compares them with everyone's unmerged work and warns both
   people when a real `git merge` would conflict. Measured accuracy is in [docs/EVALS.md](docs/EVALS.md);
   a trial with five real coding agents, with and without Ensemble, is in [docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md).
+  To test it with people: [docs/USABILITY_TEST.md](docs/USABILITY_TEST.md).
 * **No waiting on the network.** Edits and heartbeats go through the daemon in the background.
 
 ```bash

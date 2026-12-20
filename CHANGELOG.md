@@ -39,6 +39,10 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 - `ensemble serve` suggests `ensemble up --server` to create a project, as the README does.
 
 ### Changed
+- The license is Apache-2.0 (it was MIT), matching the GitHub repository.
+- `ensemble` and `ensemble --help` show the eight commands people use every day, grouped by when you
+  need them. `ensemble help --all` lists every command; `ensemble help COMMAND` shows one.
+- The README starts with three lines to get going, then team setup and everyday commands.
 - A model judge (semantic overlap) runs in the background: declaring an intent no longer waits for it
   (a slow answer could exceed the client's 10-second timeout), and what it finds reaches both agents
   as notifications that quote its reason.
@@ -53,6 +57,13 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
   ("may duplicate or collide with your work").
 
 ### Added
+- A one-line install: `curl -fsSL https://raw.githubusercontent.com/A-Ghaderi/ensemble/main/install.sh | sh`.
+  It uses uv or pipx when present, otherwise a private virtualenv, and installs nothing system-wide.
+- `ensemble up` also sets up the other agents installed on the machine (Codex CLI, Gemini CLI,
+  Cursor). `--agents codex,gemini` picks them, `--agents none` sets up only Claude Code. On a team
+  server it never edits an agent file the repository already tracks; it says how to add Ensemble to it.
+- A "Deploy to Render" button (`render.yaml`) for a hosted team server with a persistent disk.
+- [docs/USABILITY_TEST.md](docs/USABILITY_TEST.md): how to run a usability test with developers.
 - PostgreSQL storage: `ENSEMBLE_DB=postgresql://…`, or `pgserver:FOLDER` for an embedded Postgres
   installed by pip (`pip install 'ensemble-agents[postgres]'`). The schema is generated from the SQLite
   migrations; the service test suite runs on both (`make test-postgres`, and in CI).

@@ -202,13 +202,8 @@ def install(a: argparse.Namespace) -> int:
     return 0
 
 
-AGENT_NAMES = {"codex": "Codex CLI", "gemini": "Gemini CLI", "cursor": "Cursor"}
-AGENT_NOTES = {
-    "codex": "Codex runs project hooks only once you trust them: open /hooks in Codex and approve Ensemble's.",
-    "gemini": "Gemini CLI asks you to trust new project hooks the first time it starts here.",
-    "cursor": "Cursor's hooks record prompts and edits and brief new sessions; team updates reach the agent "
-    "through the MCP tools (enable the `ensemble` server in Cursor's MCP settings).",
-}
+AGENT_NAMES = agent_installer.NAMES
+AGENT_NOTES = agent_installer.NOTES
 
 
 def _install_agent(root: str, agent: str) -> int:

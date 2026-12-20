@@ -11,6 +11,7 @@ import sys
 import pytest
 
 from ensemble import cli
+from ensemble.cli import app
 from ensemble.client import cred_key, load_config
 from ensemble.integrations.claude_code import installer
 from support.live_team import ENV_VARS, HAS_GIT, make_team, running_server
@@ -43,7 +44,7 @@ def test_parser_exposes_every_documented_command():
         "serve", "init", "join", "install", "uninstall", "doctor", "dashboard", "status", "who", "intents",
         "inbox", "decisions", "claim", "release", "intent", "intent-done", "msg", "decide", "check", "settings",
         "daemon", "statusline", "conflicts", "hook", "mcp", "token", "revoke", "join-code", "up", "down", "deploy",
-        "run", "login", "alerts", "plan", "repo",
+        "run", "login", "alerts", "plan", "repo", "help",
     }  # fmt: skip
 
 
@@ -266,8 +267,11 @@ def test_up_takes_a_plain_repo_to_a_working_project_and_is_idempotent(tmp_path, 
     monkeypatch.chdir(repo)
     port = _free_port()
     try:
-        assert cli.main(["up", "--port", str(port)]) == 0
+        assert cli.main(["up", "--port", str(port), "--agents", "codex"]) == 0
         first = capsys.readouterr().out
+        assert "Set up Codex CLI too" in first
+        assert "Start your agents (Claude Code, Codex CLI)" in first
+        assert (repo / ".codex" / "hooks.json").exists()
         assert "Started a local server" in first
         assert "Created project my-app as ada-lovelace (admin)" in first
         assert "--code " in first  # the join line for other clones
@@ -388,3 +392,54 @@ def test_up_remembers_a_local_model_judge(tmp_path, monkeypatch):
     }
     quickstart.set_judge("off")
     assert quickstart.server_env() == {"ENSEMBLE_SEMANTIC": "off"}
+
+
+def test_up_sets_up_the_agents_this_machine_has(tmp_path, monkeypatch, capsys, real_agent_detection):
+    from ensemble.cli.commands import quickstart
+    from ensemble.cli.context import CliError
+    from ensemble.integrations.agents import installer as agents
+
+    home = tmp_path / "home"
+    (home / ".gemini").mkdir(parents=True)
+    which = {"codex": "/bin/codex"}.get
+    apps = tmp_path / "Applications"
+    assert real_agent_detection(str(home), which=which, apps=str(apps)) == ["codex", "gemini"]
+    (apps / "Cursor.app").mkdir(parents=True)
+    assert real_agent_detection(str(home), which=which, apps=str(apps)) == ["codex", "gemini", "cursor"]
+    monkeypatch.setattr(agents, "detected", lambda *a, **k: ["cursor"])
+    assert quickstart.wanted_agents("auto") == ["cursor"]
+    assert quickstart.wanted_agents("none") == []
+    assert quickstart.wanted_agents("claude-code, codex") == ["codex"]
+    with pytest.raises(CliError, match="unknown agent"):
+        quickstart.wanted_agents("windsurf")
+
+    repo = tmp_path / "team-repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / ".gemini").mkdir()
+    (repo / ".gemini" / "settings.json").write_text("{}\n")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    assert quickstart.set_up_other_agents(str(repo), ["gemini", "cursor"], managed=True) == ["cursor"]
+    out = capsys.readouterr().out
+    assert ".gemini/settings.json is shared in git" in out  # a team's file: left alone
+    assert (repo / ".gemini" / "settings.json").read_text() == "{}\n"
+    status = subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True, check=True)
+    assert status.stdout.strip() == "A  .gemini/settings.json"  # cursor's new files are hidden from git
+    assert quickstart.set_up_other_agents(str(repo), ["cursor"], managed=True) == ["cursor"]  # already there
+    assert "Set up" not in capsys.readouterr().out
+
+
+def test_help_is_short_and_the_full_list_misses_nothing(capsys):
+    assert cli.main([]) == 0  # bare `ensemble`: the overview, not an error
+    short = capsys.readouterr().out
+    assert "ensemble help --all" in short
+    assert len([line for line in short.splitlines() if line.startswith("  ")]) <= 10
+    parser = cli.build_parser()
+    choices = set(next(a for a in parser._actions if a.dest == "command").choices)
+    grouped = [name for _, names in app.GROUPS for name in names]
+    assert sorted(grouped) == sorted(choices)  # every command listed exactly once
+    assert {name for _, commands in app.OVERVIEW for name, _ in commands} <= choices
+    assert cli.main(["help", "--all"]) == 0
+    assert "Run by agents and hooks" in capsys.readouterr().out
+    assert cli.main(["help", "plan"]) == 0
+    assert "--send" in capsys.readouterr().out

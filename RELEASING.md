@@ -25,3 +25,8 @@ token. Make the package public under *Packages* if others should be able to pull
 4. Commit, then tag and push: `git tag vx.y.z && git push origin main vx.y.z`.
 
 The workflow refuses a tag that doesn't match `__version__`, or a version without a CHANGELOG section.
+
+After the **first** release reaches PyPI, make it the default source of the one-line install: in
+`install.sh`, change `SOURCE="${ENSEMBLE_SOURCE:-github}"` to `pypi`, and in the README replace the
+`git+https://…` install lines with `uv tool install "ensemble-agents[server,mcp]"`. Until then, both
+install straight from this repository's `main` branch.

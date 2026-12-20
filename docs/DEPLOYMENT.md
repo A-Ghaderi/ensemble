@@ -26,11 +26,14 @@ claude-code|auto|off` sets the semantic judge and remembers it for later restart
 ## Single host (recommended for teams up to ~200 agents)
 
 ```bash
-pip install "ensemble-agents[all]"
+pip install "ensemble-agents[all] @ git+https://github.com/A-Ghaderi/ensemble"
 export ENSEMBLE_ADMIN_TOKEN=...            # keep secret; needed only to create projects
 export ENSEMBLE_DB=/var/lib/ensemble/ensemble.db
 ensemble serve --host 127.0.0.1 --port 8787
 ```
+
+Until the first release reaches PyPI, install from the repository as above; the shorter
+`pip install "ensemble-agents[…]"` lines on this page work once it does.
 
 Put it behind a TLS-terminating reverse proxy. SSE (`/api/v1/p/*/stream`) needs buffering
 disabled. The server already sends `X-Accel-Buffering: no` for nginx.
