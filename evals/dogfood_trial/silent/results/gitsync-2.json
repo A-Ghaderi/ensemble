@@ -1,0 +1,87 @@
+{
+  "arm": "gitsync",
+  "run": 2,
+  "wall_minutes": 4.7,
+  "final": {
+    "commits": {
+      "alice": 3,
+      "bob": 1
+    },
+    "hidden_tests": {
+      "A": true,
+      "B": true
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "879 passed, 1 skipped in 75.85s (0:01:15)"
+    ]
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.258,
+      "input_tokens": 599235,
+      "output_tokens": 9219,
+      "turns": 43,
+      "minutes": 4.6,
+      "error": false,
+      "start": 0.0,
+      "end": 278.6,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "edit",
+            "severity": "medium",
+            "about": "bob",
+            "path": "src/ensemble/cli/commands/noise.py"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      }
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.149,
+      "input_tokens": 225929,
+      "output_tokens": 3009,
+      "turns": 11,
+      "minutes": 2.2,
+      "error": false,
+      "start": 20.1,
+      "end": 154.4,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 3
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      }
+    }
+  },
+  "totals": {
+    "cost_usd": 0.41,
+    "input_tokens": 825164,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "tasks_passing": 2,
+    "tasks": 2,
+    "test_runs_broken_by_teammate": 1
+  }
+}

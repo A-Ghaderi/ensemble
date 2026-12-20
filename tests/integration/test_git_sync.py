@@ -399,3 +399,95 @@ def test_hostile_text_in_a_snapshot_arrives_quoted_and_flagged(machines):
     shown = " ".join(c["message"] for c in check["conflicts"])
     assert "flagged as a possible attempt to instruct agents" in shown
     assert "«" in shown  # quoted as someone else's words
+
+
+def test_a_changed_function_reaches_the_teammate_who_calls_it(machines):
+    alice, bob = machines
+    alice.run("up", "--git-sync", "--port", str(alice.port), "--agents", "none")
+    bob.run("up", "--git-sync", "--port", str(bob.port), "--agents", "none")
+    alice.syncer().round(force_publish=True)
+    bob.syncer().round(force_publish=True)
+    # bob's new code calls into alice's file: his edit carries its imports to her machine
+    b = bob.client()
+    bsid = b.upsert_session(external_id="claude-b", agent="claude-code")["id"]
+    b.record_edit(session_id=bsid, path="shop/checkout.py", symbols=["pay"], tool="Edit", imports=["shop/cart.py"])
+    bob.syncer().round()
+    alice.syncer().round()
+    # so before she edits cart.py, alice is told that bob's work depends on it
+    check = alice.client().check("shop/cart.py", ["total"], notify=False)
+    assert [c["member"] for c in check["conflicts"] if c["kind"] == "dependency"] == ["bob-test"]
+
+    # alice removes total(): bob's machine tells bob, since git would merge the two sides silently
+    a = alice.client()
+    asid = a.upsert_session(external_id="claude-a", agent="claude-code")["id"]
+    removed = [{"symbol": "total", "before": "def total(items)", "after": None}]
+    a.record_edit(session_id=asid, path="shop/cart.py", symbols=["total"], tool="Edit", interface=removed)
+    alice.syncer().round()
+    bob.syncer().round()
+    notes = [n for n in bob.client().notifications(include_delivered=True) if "interface" in (n.get("ref") or {})]
+    assert [n["title"] for n in notes] == ["alice-test is changing the interface of `total` in `shop/cart.py`"]
+    assert notes[0]["severity"] == "high"
+
+
+def _sign_as_stranger(tmp: Path, snapshot: dict) -> tuple[dict, bytes]:
+    """A snapshot signed with a key of someone else's making (a real, valid signature)."""
+    key = tmp / "stranger"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    snapshot = {**snapshot, "key": " ".join(key.with_suffix(".pub").read_text().split()[:2])}
+    payload = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()
+    signed = subprocess.run(
+        ["ssh-keygen", "-Y", "sign", "-f", str(key), "-n", "ensemble-sync"],
+        input=payload,
+        capture_output=True,
+        check=True,
+    )
+    return snapshot, signed.stdout
+
+
+def test_keys_committed_to_the_repo_decide_whose_work_counts(machines, remote, tmp_path, capsys):
+    alice, bob = machines
+    assert alice.run("up", "--git-sync", "--port", str(alice.port), "--agents", "none") == 0
+    assert alice.run("sync", "--key") == 0
+    assert "Added this machine's key to .ensemble/keys/alice-test.pub" in capsys.readouterr().out
+    _git(alice.repo, "add", ".ensemble")
+    _git(alice.repo, "commit", "-qm", "git sync, and alice's key")
+    _git(alice.repo, "push", "-q", "origin", "main")
+    alice.syncer().round(force_publish=True)
+    real = _alices_snapshot_from(remote)
+
+    # before bob ever sees alice's work, someone signs a snapshot in her name with their own key: on
+    # first use it would be trusted, but the committed key says no
+    _git(bob.repo, "pull", "-q")
+    fake, signature = _sign_as_stranger(tmp_path, {**real, "at": time.time() + 5, "intents": []})
+    _forge(bob.repo, "refs/ensemble/v1/members/alice-test", fake, signature)
+    assert bob.run("up", "--port", str(bob.port), "--agents", "none") == 0
+    report = bob.syncer().round()
+    assert report.teammates["alice-test"].startswith("failed: a snapshot on alice-test's ref isn't signed by a key in")
+
+    alice.syncer().round(force_publish=True)
+    assert bob.syncer().round().teammates == {"alice-test": "mirrored"}
+    capsys.readouterr()
+    bob.run("sync", "--status")
+    assert "(key committed)" in capsys.readouterr().out
+
+    # alice moves to a new machine: her work is ignored until the new key is merged; no --trust needed
+    alice.use()
+    key = Path(gitsync.data_home()) / "sync" / "signing_key"
+    key.unlink()
+    key.with_suffix(".pub").unlink()
+    report = alice.syncer().round(force_publish=True)
+    assert any("this machine's key isn't in .ensemble/keys/alice-test.pub" in p for p in report.problems)
+    assert bob.syncer().round().teammates["alice-test"].startswith("failed")
+    assert alice.run("sync", "--key") == 0
+    assert len((alice.repo / ".ensemble" / "keys" / "alice-test.pub").read_text().splitlines()) == 2
+    _git(alice.repo, "commit", "-qam", "alice's new machine")
+    _git(alice.repo, "push", "-q", "origin", "main")
+    _git(bob.repo, "pull", "-q")
+    alice.syncer().round(force_publish=True)
+    assert bob.syncer().round().teammates == {"alice-test": "mirrored"}
+    state = gitsync.load_state(load_config(str(bob.repo)).project_id)
+    assert state["mirrors"]["alice-test"]["key_source"] == "committed"
+
+
+def _alices_snapshot_from(remote: Path) -> dict:
+    return json.loads(_git(remote, "show", "refs/ensemble/v1/members/alice-test:snapshot.json"))

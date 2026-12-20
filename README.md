@@ -65,8 +65,10 @@ unmerged changes, messages; never code) is pushed to a hidden ref of their own,
 so a teammate's work arrives in about half a minute. Pushing uses your usual git credentials. Anyone
 who can push to the repository can write these refs, so each snapshot is signed with a key made on your
 machine (`ssh-keygen -Y sign`, as git signs commits); teammates remember that key the first time they see
-your name and ignore snapshots on your ref it didn't sign. After moving to a new machine, ask teammates to
-run `ensemble sync --trust NAME` once. Anyone who can read the repository can read the refs, so `up --git-sync` refuses a remote anyone can read (a public repository)
+your name and ignore snapshots on your ref it didn't sign. To have teammates trust only your committed keys,
+run `ensemble sync --key` and commit `.ensemble/keys/NAME.pub`: from then on only work signed by a key in
+it counts, and moving to a new machine is a reviewed one-line change. Without that file, a name's key is
+remembered the first time it's seen, and after moving machines teammates run `ensemble sync --trust NAME`. Anyone who can read the repository can read the refs, so `up --git-sync` refuses a remote anyone can read (a public repository)
 unless you pass `--allow-public`. `ensemble sync` runs a round by hand and `ensemble sync --status`
 lists who was seen. Pick unique names (`ensemble up --as NAME`; the default comes from
 `git config user.name`).
@@ -137,7 +139,9 @@ Ensemble combines the parts that work:
 * **Symbol-level awareness.** Two agents editing different functions of one file is fine. The same
   function is a real conflict.
 * **Dependency impact.** If you change `billing/money.py`, the agent working on a file that *imports* it
-  hears about it.
+  hears about it. When an edit removes a public function or changes its header line (`def total(items)`
+  becomes `def total(items, tax)`), that agent is told exactly what changed, and so is anyone who starts
+  importing the file within a day. Git merges such changes without a conflict; the calls break anyway.
 * **Intents = shared plans.** Agents declare what they're about to do. Overlaps are found by
   scope, by symbol and by meaning (an optional Claude-powered semantic judge).
 * **Leases, not locks.** Every claim has a TTL and is renewed by activity. Sessions that stop responding expire on their own.

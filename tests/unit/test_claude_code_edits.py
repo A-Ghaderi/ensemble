@@ -95,3 +95,22 @@ def test_target_path():
     assert target_path({"file_path": "/r/a.py"}) == "/r/a.py"
     assert target_path({"notebook_path": "/r/n.ipynb"}) == "/r/n.ipynb"
     assert target_path({}) == ""
+
+
+def test_an_edit_that_deletes_a_function_reports_it():
+    after = "def describe(m):\n    return m\n"
+    old = "def minutes(text: str) -> float:\n    return 1.0\n\n\n"
+    change = applied("noise.py", after, "Edit", {"old_string": old + "def describe", "new_string": "def describe"})
+    assert change.interface == [
+        {"symbol": "minutes", "kind": "removed", "before": "def minutes(text: str) -> float", "after": None}
+    ]
+
+
+def test_a_write_compares_against_what_it_replaced():
+    before = "def total(items):\n    return sum(items)\n"
+    after = "def total(items, tax):\n    return sum(items) * tax\n"
+    change = applied("cart.py", after, "Write", {"content": after}, before)
+    assert change.interface == [
+        {"symbol": "total", "kind": "changed", "before": "def total(items)", "after": "def total(items, tax)"}
+    ]
+    assert applied("cart.py", after, "Write", {"content": after}).interface == []

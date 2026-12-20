@@ -10,6 +10,9 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
 
 ### Fixed
+- The daemon no longer records files a `git pull`, rebase or merge brought in as the puller's edits
+  (teammates were warned that you had changed their own files). It waits while a rebase or merge is
+  under way, and skips a change when the file reads as its last commit and that commit is someone else's.
 - Git sync: a new agent session runs one sync round before its briefing, so it sees teammates who
   started just before it. It used to be told "Nobody else is active" until its daemon's first round
   (found by the dogfood trial, [docs/DOGFOOD_TRIAL.md](docs/DOGFOOD_TRIAL.md)).
@@ -71,6 +74,14 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
   ("may duplicate or collide with your work").
 
 ### Added
+- When an agent's edit removes a public function or changes its header line, teammates working on files
+  that import it are told what changed (`def minutes(text) -> float` was removed), and so is anyone who
+  starts importing the file within a day. Git merges such changes silently. Works over git sync, which
+  now also carries each edit's imports, so the pre-edit "a teammate's file imports this" warning works
+  between machines too.
+- `ensemble sync --key` adds this machine's signing key to `.ensemble/keys/NAME.pub`. Once that file is
+  committed, teammates accept work under NAME only when one of its keys signed it, which closes the
+  trust-on-first-use gap and makes a new machine a reviewed change instead of `--trust`.
 - Git sync snapshots are signed (`ssh-keygen -Y sign`, with a key made on each machine). Teammates pin a
   name's key the first time they see it and ignore snapshots on that name's ref it didn't sign, or old
   ones pushed again, so someone who can push to the repository can no longer pose as a teammate.

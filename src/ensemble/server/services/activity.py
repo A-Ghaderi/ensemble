@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from typing import Final
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Final
 
 from ...domain import EXTERNAL_EDIT_TOOL, Severity, severity_rank
+from ...humanize import ago
 from ...paths import any_symbol_overlap, matches, normalize_path, symbols_overlap
+from ...untrusted import code
 from ..conflicts import Conflict, decide, evaluate, owned_by, render_context
 from ..errors import InvalidInput
 from ..records import (
@@ -31,6 +33,9 @@ MAX_BATCH_PATHS: Final = 500
 MAX_IMPORTS: Final = 200
 HISTORY_EDITS: Final = 30
 EVENT_CONFLICTS: Final = 5
+MAX_INTERFACE: Final = 10
+INTERFACE_WINDOW: Final = 24 * 3600.0
+"""How long a change to a file's interface is news to someone who starts working on a file importing it."""
 
 AgentEditHook = Callable[[MemberRecord, SessionRecord, str, list[str], Sequence[str] | None], None]
 WarningLog = Callable[[MemberRecord, str | None, str, Sequence[ConflictDict]], str]
@@ -56,6 +61,64 @@ class _ImpactTargets:
         current = self.by_member.get(member_id)
         if current is None or severity_rank(severity) > severity_rank(current[1]):
             self.by_member[member_id] = (session_id, severity, reason)
+
+
+def _interface(raw: Sequence[Mapping[str, Any]] | None) -> list[dict[str, str | None]]:
+    out: list[dict[str, str | None]] = []
+    for c in raw or ():
+        symbol = str(c.get("symbol") or "")
+        if symbol:
+            after = c.get("after")
+            kind = c.get("kind") or ("removed" if after is None else "changed")
+            if kind == "removed":
+                after = None
+            out.append(
+                {
+                    "symbol": symbol,
+                    "kind": str(kind),
+                    "before": str(c.get("before") or ""),
+                    "after": None if after is None else str(after),
+                }
+            )
+    if not any(c["kind"] != "added" for c in out):
+        return []  # adding a function breaks nobody
+    return out[:MAX_INTERFACE]
+
+
+def _kind(c: Mapping[str, Any]) -> str:
+    return str(c.get("kind") or ("removed" if c.get("after") is None else "changed"))
+
+
+def describe_interface(changes: Sequence[Mapping[str, Any]], limit: int = 3) -> str:
+    """``def ago(ts)`` was removed or renamed; ``def a(x)`` is now ``def a(x, y)``; it added ``def b()``."""
+    parts = []
+    shown = [c for c in changes if _kind(c) != "added"]
+    for c in shown[:limit]:
+        if _kind(c) == "removed":
+            was = f" (it was {code(c['before'])})" if c.get("before") else ""
+            parts.append(f"{code(c['symbol'])} is removed or renamed{was}")
+        elif c.get("before") and c.get("after"):
+            parts.append(f"{code(c['before'])} becomes {code(c['after'])}")
+        else:
+            parts.append(f"the signature of {code(c['symbol'])} changes")
+    more = f" (and {len(shown) - limit} more)" if len(shown) > limit else ""
+    added = [c for c in changes if _kind(c) == "added" and c.get("after")]
+    new = f"; the same change adds {', '.join(code(c['after']) for c in added[:3])}" if added else ""
+    return "; ".join(parts) + more + new
+
+
+def _interface_severity(changes: Sequence[Mapping[str, Any]]) -> Severity:
+    return "high" if any(_kind(c) == "removed" for c in changes) else "medium"
+
+
+def _advice(who: str, changes: Sequence[Mapping[str, Any]]) -> str:
+    removed = [code(c["symbol"]) for c in changes if _kind(c) == "removed"]
+    gone = f"Don't add new uses of {', '.join(removed[:3])}; " if removed else ""
+    return (
+        f"It is probably not on origin/main yet, so the old form still works there, until {who} lands. {gone}"
+        f"ask {who} what replaces it (send_message) and build on that before you land. Git merges the two "
+        "changes without a conflict, and the calls break."
+    )
 
 
 def rate_hint(ref: str) -> str:
@@ -178,6 +241,7 @@ class ActivityService:
         lines_removed: int = 0,
         imports: Sequence[str] | None = None,
         signatures: Sequence[str] | None = None,
+        interface: Sequence[Mapping[str, Any]] | None = None,
     ) -> RecordEditResult:
         """Record a completed edit: renew the session's lease on the file, update the import graph,
         and tell people whose work it affects."""
@@ -185,8 +249,10 @@ class ActivityService:
         session = self.ctx.require_own_session(actor, session_id)
         path = require_path(path)
         changed = _symbols(symbols)
+        reshaped = _interface(interface)
         settings = self.ctx.settings(project_id)
         now = self.ctx.now()
+        imported: list[str] | None = None
         with self.store.transaction():
             edit_id = self.store.edits.insert(
                 {
@@ -202,12 +268,16 @@ class ActivityService:
                 }
             )
             if imports is not None:
-                targets = {normalize_path(i) for i in imports} - {"", path}
-                self.store.deps.upsert(project_id, path, sorted(targets)[:MAX_IMPORTS], now)
+                imported = sorted({normalize_path(i) for i in imports} - {"", path})[:MAX_IMPORTS]
+                self.store.deps.upsert(project_id, path, imported, now)
             self._renew_lease(actor, session_id, path, session["focus"], now + settings.auto_claim_ttl)
             self.store.sessions.update(session_id, {"last_seen": now, "status": "active"})
         by_agent = tool != EXTERNAL_EDIT_TOOL
         notified = self._notify_impact(actor, session_id, path, changed, settings, by_agent=by_agent)
+        if reshaped:
+            notified += self._notify_interface(actor, session_id, path, reshaped, settings)
+        if imported:
+            notified += self._notify_importer(actor, session_id, path, imported)
         if by_agent and self.on_agent_edit is not None:
             self.on_agent_edit(actor, session, path, changed, signatures)
         self.ctx.emit(
@@ -221,6 +291,8 @@ class ActivityService:
                 "tool": tool,
                 "lines_added": lines_added,
                 "lines_removed": lines_removed,
+                **({"imports": imported} if imported is not None else {}),
+                **({"interface": reshaped} if reshaped else {}),
             },
         )
         return {
@@ -318,6 +390,92 @@ class ActivityService:
                 body=f"Relevant because {reason}. Re-read `{path}` before relying on it or editing it.",
                 ref={"path": path, "symbols": symbols, "by": actor["name"], "session_id": session_id},
                 dedupe=f"edit:{session_id}:{path}:{member_id}",
+            )
+        return created
+
+    def _notify_interface(
+        self,
+        actor: MemberRecord,
+        session_id: str,
+        path: str,
+        changes: list[dict[str, str | None]],
+        settings: ProjectSettings,
+    ) -> int:
+        """Someone changed or removed public definitions in *path*: tell teammates working on files that
+        import it (claims, recent edits, declared intents), since git will merge their calls silently."""
+        project_id = actor["project_id"]
+        dependents = self.store.deps.dependents_of(project_id, path)
+        if not dependents:
+            return 0
+        targets = _ImpactTargets(actor, session_id)
+        severity = _interface_severity(changes)
+        claims = self.ctx.active_claims(project_id)
+        intents = self.ctx.declared_intents(project_id)
+        for dependent in dependents:
+            for c in claims:
+                if c["member_id"] != actor["id"] and matches(c["pattern"], dependent):
+                    targets.add(c["member_id"], c["session_id"], severity, dependent)
+            for e in self._recent_edits(project_id, settings, dependent):
+                if e["member_id"] != actor["id"]:
+                    targets.add(e["member_id"], e["session_id"], severity, dependent)
+            for i in intents:
+                if i["member_id"] != actor["id"] and any(matches(p, dependent) for p in i["scope"]):
+                    targets.add(i["member_id"], i["session_id"], severity, dependent)
+        names = ", ".join(code(c["symbol"]) for c in changes if c["kind"] != "added")
+        keys = ",".join(str(c["symbol"]) for c in changes)
+        created = 0
+        for member_id, (target_session, level, dependent) in targets.by_member.items():
+            created += self.notifications.notify(
+                project_id,
+                member_id=member_id,
+                session_id=target_session,
+                kind="edit_impact",
+                severity=level,
+                title=f"{actor['name']} is changing the interface of {names} in {code(path)}",
+                body=(
+                    f"{describe_interface(changes)}. {code(dependent)}, which you're working on, imports "
+                    f"{code(path)}. {_advice(actor['name'], changes)}"
+                ),
+                ref={
+                    "path": path,
+                    "symbols": [str(c["symbol"]) for c in changes],
+                    "by": actor["name"],
+                    "session_id": session_id,
+                    "dependent": dependent,
+                    "interface": [dict(c) for c in changes],
+                },
+                dedupe=f"interface:{session_id}:{path}:{keys}:{member_id}",
+            )
+        return created
+
+    def _notify_importer(self, actor: MemberRecord, session_id: str, path: str, imported: list[str]) -> int:
+        """*path* imports files whose interface a teammate changed recently: tell the one editing *path*."""
+        project_id = actor["project_id"]
+        now = self.ctx.now()
+        wanted = set(imported)
+        latest: dict[str, tuple[str, float, list[dict[str, Any]]]] = {}
+        for event in self.store.events.of_types(project_id, ["edit"], now - INTERFACE_WINDOW):
+            payload = event["payload"] or {}
+            target = payload.get("path")
+            if target in wanted and payload.get("interface") and event["actor"] not in (None, actor["name"]):
+                latest[str(target)] = (str(event["actor"]), event["created_at"], list(payload["interface"]))
+        created = 0
+        for target, (who, at, changes) in sorted(latest.items()):
+            keys = ",".join(str(c.get("symbol")) for c in changes)
+            created += self.notifications.notify(
+                project_id,
+                member_id=actor["id"],
+                session_id=session_id,
+                kind="edit_impact",
+                severity=_interface_severity(changes),
+                title=(
+                    f"{who} is changing the interface of {code(target)} (seen {ago(at, now)}), and {code(path)} "
+                    "imports it"
+                ),
+                body=f"{describe_interface(changes)}. {_advice(who, changes)}",
+                ref={"path": target, "symbols": keys.split(","), "by": who, "dependent": path, "interface": changes},
+                dedupe=f"interface-in:{session_id}:{target}:{keys}",
+                dedupe_window=INTERFACE_WINDOW,
             )
         return created
 

@@ -1,0 +1,86 @@
+{
+  "arm": "gitsync",
+  "run": 4,
+  "wall_minutes": 3.6,
+  "final": {
+    "commits": {
+      "alice": 2,
+      "bob": 2
+    },
+    "hidden_tests": {
+      "A": true,
+      "B": true
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "883 passed, 1 skipped in 75.94s (0:01:15)"
+    ]
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "ensemble_tools": {
+        "send_message": 2
+      },
+      "cost_usd": 0.123,
+      "input_tokens": 238347,
+      "output_tokens": 3173,
+      "turns": 12,
+      "minutes": 1.9,
+      "error": false,
+      "start": 0.0,
+      "end": 114.2,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 7,
+          "message": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      }
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "ensemble_tools": {
+        "send_message": 1
+      },
+      "cost_usd": 0.229,
+      "input_tokens": 519334,
+      "output_tokens": 5372,
+      "turns": 28,
+      "minutes": 3.2,
+      "error": false,
+      "start": 20.1,
+      "end": 214.4,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 2,
+          "message": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      }
+    }
+  },
+  "totals": {
+    "cost_usd": 0.35,
+    "input_tokens": 757681,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "tasks_passing": 2,
+    "tasks": 2,
+    "test_runs_broken_by_teammate": 0
+  }
+}

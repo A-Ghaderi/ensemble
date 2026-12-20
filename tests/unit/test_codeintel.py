@@ -412,3 +412,33 @@ def test_signatures_are_headers_without_bodies():
     assert signatures(go, "s.go") == ["func (s *Server) Handle(w http.ResponseWriter, r *http.Request)"]
     long = "def g(" + ", ".join(f"arg{i}" for i in range(60)) + "):\n    pass\n"
     assert len(signatures(long, "g.py")[0]) == 160
+
+
+def test_interface_changes_finds_removed_and_reshaped_public_definitions():
+    from ensemble.codeintel import interface_changes
+
+    before = "def minutes(text: str) -> float:\n    return 1.0\n\n\ndef _private(x):\n    return x\n"
+    assert interface_changes("noise.py", [before], "def _private(x, y):\n    return x\n") == [
+        {"symbol": "minutes", "kind": "removed", "before": "def minutes(text: str) -> float", "after": None}
+    ]
+    widened = "def minutes(text: str, flag: str = '--for') -> float:\n    return 1.0\n"
+    assert interface_changes("noise.py", [before], widened)[0]["after"] == widened.splitlines()[0][:-1]
+    assert interface_changes("noise.py", [before], before.replace("1.0", "2.0")) == []  # bodies don't count
+    # a snippet cut out of a class names the method without its class
+    method = "    def total(self, items):\n        return sum(items)\n"
+    after = "class Cart:\n    def total(self, items):\n        return 0\n"
+    assert interface_changes("cart.py", [method], after) == []
+    assert interface_changes("cart.py", [method], "class Cart:\n    pass\n")[0]["symbol"] == "total"
+
+
+def test_a_rename_reports_what_replaces_the_old_name():
+    from ensemble.codeintel import interface_changes
+
+    old = "def ago(ts, now=None):\n    return ''\n"
+    new = "def relative(ts, now=None):\n    return ''\n\n\ndef helper():\n    pass\n"
+    assert interface_changes("h.py", [old], new, [new]) == [
+        {"symbol": "ago", "kind": "removed", "before": "def ago(ts, now=None)", "after": None},
+        {"symbol": "relative", "kind": "added", "before": "", "after": "def relative(ts, now=None)"},
+        {"symbol": "helper", "kind": "added", "before": "", "after": "def helper()"},
+    ]
+    assert interface_changes("h.py", [""], new) == []  # only additions: nothing for anyone to fix

@@ -7,6 +7,7 @@ on with ``ensemble up --git-sync``, which commits nothing but ``.ensemble/team.j
 from __future__ import annotations
 
 import argparse
+import os
 import time
 
 from ...client import git, load_config
@@ -19,6 +20,11 @@ from . import Registry
 def register(r: Registry) -> None:
     p = r.add("sync", sync, "share your work with teammates through git now (git sync, no server)")
     p.add_argument("--status", action="store_true", help="show the last round and each teammate seen")
+    p.add_argument(
+        "--key",
+        action="store_true",
+        help="add this machine's signing key to .ensemble/keys/NAME.pub, to commit (teammates then trust only it)",
+    )
     p.add_argument(
         "--trust", metavar="NAME", help="accept NAME's new signing key (they moved to another machine or reinstalled)"
     )
@@ -49,6 +55,23 @@ def sync(a: argparse.Namespace) -> int:
     if team is None:
         raise CliError(f"git sync is off in this repo; turn it on with `{me()} up --git-sync`")
     cfg = load_config(root)
+    if a.key:
+        if not cfg.member:
+            raise CliError(f"this checkout isn't set up yet: `{me()} up`")
+        try:
+            path, changed = gitsync.publish_key(root, cfg.member)
+        except gitsync.SyncError as error:
+            raise CliError(str(error)) from None
+        rel = os.path.relpath(path, root)
+        if changed:
+            done(f"Added this machine's key to {rel}")
+        else:
+            out(f"This machine's key is already in {rel}")
+        out(
+            f"  Commit {rel} and merge it the way you merge code. From then on teammates accept work under "
+            f"your name only when one of the keys in it signed it."
+        )
+        return 0
     if a.trust:
         if not cfg.project_id:
             raise CliError(f"this checkout isn't set up yet: `{me()} up`")

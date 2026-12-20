@@ -64,7 +64,7 @@ Coding agents are single-player tools. On a team:
 | **Intent** | A declared unit of work: title, description, scope (path globs), symbols, status (`active`,`blocked`,`paused`,`done`,`abandoned`), handoff note. The "shared plan". |
 | **Claim** | A lease on a path glob (optionally a symbol) with mode `exclusive` or `soft`, source `manual`/`intent`/`auto`, TTL. |
 | **Edit** | A recorded change: path, symbols touched, line deltas, tool. |
-| **Dep** | Per-file import list, uploaded by clients after edits → reverse-dependency graph. |
+| **Dep** | Per-file import list, uploaded by clients after edits → reverse-dependency graph. Git sync carries it in shared edits. |
 | **Notification** | Targeted message for a member/session (conflict alert, direct message, handoff request, dependency impact). Delivered once into agent context. |
 | **Decision** | Shared project memory (ADR-lite): "All money is Decimal", "API v2 freezes /orders". Injected at session start. |
 | **Event** | Append-only activity log; powers the feed + dashboard SSE. |
@@ -285,9 +285,23 @@ mirrored (a replay). It reports both as problems naming `ensemble sync --trust N
 pinned key so the next snapshot pins a new one (someone moved machines or reinstalled). A machine that
 finds a snapshot on its own ref that it didn't publish reports that too, and its next round replaces
 it. Without `ssh-keygen` (OpenSSH 8.1+) snapshots go out unsigned, with a warning; a name that never
-signed is mirrored as before and shown as "(unsigned)" by `ensemble sync --status`. First contact is
-not protected: someone who writes a name's ref before its owner ever syncs gets their key pinned, and
-the owner's real snapshots are then refused, visibly, until teammates run `--trust`.
+signed is mirrored as before and shown as "(unsigned)" by `ensemble sync --status`. Trust on
+first use leaves first contact unprotected: someone who writes a name's ref before its owner ever syncs
+gets their key pinned. Committed keys close that gap: `ensemble sync --key` appends this machine's public
+key to `.ensemble/keys/<name>.pub`, and when that file exists in the checkout's `HEAD` (committed and
+merged, so reviewed like code; an uncommitted edit doesn't count) only snapshots signed by a key listed
+there are mirrored for that name, whatever was pinned before. A machine whose own key isn't in its
+name's file is told so.
+
+**Interface changes.** After an `Edit`, the hook compares the header lines of the public definitions
+(no leading underscore) in the text the edit replaced with the file as it is now; after a `Write`, the
+committed version stands for the old file. Each definition removed or renamed, or whose header changed,
+goes with the edit as `interface: [{symbol, before, after}]` (`after` `null` when gone; headers left
+empty when `share_signatures` is off). The server keeps it on the `edit` event and notifies (kind
+`edit_impact`; `high` when something was removed, `medium` otherwise) teammates with claims, recent edits
+or declared intents on files that import the changed file. When someone records an edit to a file that
+imports one whose interface a teammate changed in the last 24 hours, they get the same news. Git sync
+carries `imports` and `interface` with each shared edit, so both work between machines.
 
 A snapshot older than 15 minutes ends that teammate's sessions here (their machine stopped). A file
 lock makes one round at a time per project on a machine (several worktrees share a project). Two

@@ -640,7 +640,12 @@ def up(a: argparse.Namespace) -> int:
                     f"{style.cyan('ensemble up')} in their clone (no server, no join code)")  # fmt: skip
             else:
                 out(f"  teammates:  each runs {style.cyan('ensemble up')} in their clone; work syncs through {remote}")
-            out(style.dim(f"  you sync as {cfg.member or default_member(root)}; `{cli} sync --status` shows teammates"))
+            name = cfg.member or default_member(root)
+            out(style.dim(f"  you sync as {name}; `{cli} sync --status` shows teammates"))
+            if not os.path.exists(gitsync.key_path(root, name)):
+                out(
+                    style.dim(f"  so nobody can pose as you: `{cli} sync --key`, then commit .ensemble/keys/{name}.pub")
+                )
         elif join_line:
             out(f"  a separate clone, as another member:  {style.cyan(join_line.replace('ensemble ', cli + ' ', 1))}")
         else:

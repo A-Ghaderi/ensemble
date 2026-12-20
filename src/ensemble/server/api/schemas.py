@@ -123,6 +123,15 @@ class CheckBatch(Body):
     paths: list[Ident] = Field(max_length=500)
 
 
+class InterfaceChange(Body):
+    symbol: Ident = Field(min_length=1, max_length=200)
+    kind: Literal["removed", "changed", "added"] | None = None
+    """``None`` (older clients): ``removed`` when ``after`` is ``None``, else ``changed``."""
+    before: Prose = Field(default="", max_length=400)
+    after: Prose | None = Field(default=None, max_length=400)
+    """``None``: the definition was removed or renamed."""
+
+
 class RecordEdit(Body):
     session_id: str
     path: Ident = Field(min_length=1, max_length=2000)
@@ -132,6 +141,7 @@ class RecordEdit(Body):
     lines_removed: int = 0
     imports: list[Ident] | None = Field(default=None, max_length=500)
     signatures: list[Prose] = Field(default_factory=list, max_length=50)
+    interface: list[InterfaceChange] = Field(default_factory=list, max_length=10)
 
 
 class FileChangeBody(Body):

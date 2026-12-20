@@ -441,3 +441,58 @@ def test_watcher_notices_commits_that_change_no_file(watched):
     clock.advance(1)
     watcher.scan()
     assert watcher.changed
+
+
+@needs_git
+def test_watcher_reports_functions_a_script_removed_or_reshaped(watched):
+    watcher, clock, repo = watched
+    _touch(repo / "mod.py", MODULE.replace("def beta():", "def beta(x):").replace("def gamma():\n    return 3\n", ""))
+    watcher.scan()
+    clock.advance(DEBOUNCE)
+    (edit,) = watcher.scan()
+    assert edit.interface == [
+        {"symbol": "beta", "kind": "changed", "before": "def beta()", "after": "def beta(x)"},
+        {"symbol": "gamma", "kind": "removed", "before": "def gamma()", "after": None},
+    ]
+    _touch(repo / "mod.py", "")
+    watcher.scan()
+    clock.advance(DEBOUNCE)
+    assert [c["symbol"] for c in watcher.scan()[0].interface] == ["alpha", "beta"]  # only what was still there
+
+
+def _commit_as(repo: Path, email: str, message: str) -> None:
+    env = {**os.environ, **GIT_ENV, "GIT_AUTHOR_EMAIL": email}
+    subprocess.run(["git", "commit", "-qam", message], cwd=repo, check=True, capture_output=True, env=env)
+
+
+@needs_git
+def test_changes_git_brings_in_are_not_edits_but_a_quick_own_commit_is(watched):
+    watcher, clock, repo = watched
+    sh(repo, "config", "user.email", "me@team")
+    # a pull or rebase lands a teammate's change: the file reads as their commit once git is done
+    _touch(repo / "mod.py", MODULE.replace("return 2", "return 20"))
+    watcher.scan()
+    _commit_as(repo, "teammate@team", "their change")
+    watcher.scan()
+    clock.advance(DEBOUNCE)
+    assert watcher.scan() == []
+    # this checkout's own script edits, and commits before the edit settles: still an edit
+    _touch(repo / "mod.py", MODULE.replace("return 2", "return 20").replace("return 3", "return 30"))
+    watcher.scan()
+    _commit_as(repo, "me@team", "my change")
+    watcher.scan()
+    clock.advance(DEBOUNCE)
+    assert [e.symbols for e in watcher.scan()] == [["gamma"]]
+
+
+@needs_git
+def test_nothing_is_reported_while_a_rebase_is_under_way(watched):
+    watcher, clock, repo = watched
+    _touch(repo / "mod.py", MODULE.replace("return 1", "return 10"))
+    watcher.scan()
+    clock.advance(DEBOUNCE)
+    git_dir = Path(sh(repo, "rev-parse", "--absolute-git-dir").strip())
+    (git_dir / "rebase-merge").mkdir()
+    assert watcher.scan() == []
+    (git_dir / "rebase-merge").rmdir()
+    assert [e.path for e in watcher.scan()] == ["mod.py"]  # reported once git is done

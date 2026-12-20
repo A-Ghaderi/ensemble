@@ -294,3 +294,65 @@ def _header(lines: list[str], d: Definition) -> str:
     header = re.sub(r"\s+", " ", " ".join(parts))
     header = re.sub(r"\s*(?::|\{)\s*$", "", header)
     return header if len(header) <= MAX_SIGNATURE_CHARS else header[: MAX_SIGNATURE_CHARS - 1] + "…"
+
+
+MAX_INTERFACE_CHANGES = 10
+
+
+def _public_headers(source: str, path: str) -> dict[str, str]:
+    """Header line of each definition others could call (names without a leading underscore)."""
+    lines = source.splitlines()
+    python = suffix(path) in (".py", ".pyi")
+    found: dict[str, str] = {}
+    for d in definitions(source, path):
+        if any(part.startswith("_") for part in d.name.split(".")):
+            continue
+        header = _header(lines, d)
+        if header and _header_complete(lines, d) and not (python and not _PY_HEADER.match(header)):
+            found.setdefault(d.name, header)
+    return found
+
+
+def _header_complete(lines: list[str], d: Definition) -> bool:
+    """Whether the definition's header ends inside *lines* (a snippet can stop in the middle of one)."""
+    return any(_HEADER_END.search(lines[i].strip()) for i in range(d.start - 1, min(d.end, d.start + 5, len(lines))))
+
+
+def interface_changes(
+    path: str, before: Iterable[str], after: str, added_in: Iterable[str] | None = None
+) -> list[dict[str, str | None]]:
+    """Public definitions in *before* (the old file, or the snippets an edit replaced) whose header line
+    differs in *after* (``kind`` ``changed``), or that are gone from it (``removed``, ``after`` ``None``).
+    When something was removed, public definitions that are new in *added_in* (the text the edit wrote;
+    default: all of *after*) come too (``added``, ``before`` empty): what likely replaces it. Header lines
+    only, never bodies: ``{"symbol", "kind", "before", "after"}``."""
+    now = _public_headers(after, path)
+    by_last: dict[str, list[str]] = {}
+    for name, header in now.items():
+        by_last.setdefault(name.rsplit(".", 1)[-1], []).append(header)
+    out: list[dict[str, str | None]] = []
+    seen: set[str] = set()
+    for chunk in before:
+        for name, header in _public_headers(chunk, path).items():
+            if name in seen:
+                continue
+            seen.add(name)
+            if name in now:
+                current: str | None = now[name]
+            else:  # a snippet cut out of a class names a method without its class
+                same = by_last.get(name.rsplit(".", 1)[-1], [])
+                current = header if header in same else (same[0] if len(same) == 1 else None)
+            if current != header:
+                kind = "removed" if current is None else "changed"
+                out.append({"symbol": name, "kind": kind, "before": header, "after": current})
+    if any(c["kind"] == "removed" for c in out):
+        known = {n.rsplit(".", 1)[-1] for n in seen}
+        sources = [after] if added_in is None else list(added_in)
+        for chunk in sources:
+            for name, header in _public_headers(chunk, path).items():
+                last = name.rsplit(".", 1)[-1]
+                if last not in known and header in by_last.get(last, []):
+                    known.add(last)
+                    out.append({"symbol": name, "kind": "added", "before": "", "after": header})
+    changed = [c for c in out if c["kind"] != "added"]
+    return (changed[:MAX_INTERFACE_CHANGES] + [c for c in out if c["kind"] == "added"][:3]) if changed else []

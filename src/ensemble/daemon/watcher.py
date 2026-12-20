@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Final
 
-from ..codeintel import extract_imports, line_delta, signatures, symbols_of_rewrite
+from ..codeintel import extract_imports, interface_changes, line_delta, signatures, symbols_of_rewrite
 from .gitstate import Git, GitError
 
 DEBOUNCE: Final = 2.0
@@ -46,6 +46,8 @@ class ExternalEdit:
     deleted: bool = False
     signatures: list[str] = field(default_factory=list)
     """Header lines of the definitions it wrote or changed (no bodies)."""
+    interface: list[dict[str, str | None]] = field(default_factory=list)
+    """Public definitions whose header line it changed or that it removed."""
 
 
 @dataclass
@@ -127,10 +129,16 @@ class Watcher:
             else:
                 entry.last_seen = now
         settled = [p for p, e in self._pending.items() if now - e.last_seen >= DEBOUNCE]
+        if settled and self.git.busy():  # mid-rebase or merge: wait until git is done moving files
+            self.marks.prune(now)
+            return []
         edits: list[ExternalEdit] = []
         for path in settled:
             entry = self._pending.pop(path)
             if self.marks.covers(path, entry.first_seen) or self.marks.covers(path, entry.last_seen):
+                self._remember(path)
+                continue
+            if self._as_committed(path):  # a pull, rebase or checkout brought it: nobody edited it here
                 self._remember(path)
                 continue
             edits.append(self._describe(path))
@@ -180,13 +188,36 @@ class Watcher:
         except GitError:
             return ""
 
+    def _as_committed(self, path: str) -> bool:
+        """Whether *path* now reads exactly as in ``HEAD`` and the last commit to it is someone else's: a
+        pull, rebase or checkout brought the change, nobody edited it here. (A quick edit-then-commit by
+        this checkout's own author still counts as an edit.)"""
+        current = self._read(path)
+        try:
+            committed: str | None = self.git.run("show", f"HEAD:{path}").decode("utf-8", errors="replace")
+        except GitError:
+            committed = None
+        if current is None:
+            same = committed is None and not os.path.exists(self._absolute(path))
+        else:
+            same = committed == current
+        if not same:
+            return False
+        try:
+            author = self.git.text("log", "-1", "--format=%ae", "HEAD", "--", path).strip()
+            mine = self.git.text("config", "user.email").strip()
+        except GitError:
+            return False
+        return bool(author) and author != mine
+
     def _describe(self, path: str) -> ExternalEdit:
         old = self._before(path)
         new = self._read(path)
         if new is None:
             self._content.pop(path, None)
             deleted = not os.path.exists(self._absolute(path))
-            return ExternalEdit(path, [], 0, old.count("\n") if deleted else 0, None, deleted=deleted)
+            gone = interface_changes(path, [old], "") if deleted and old else []
+            return ExternalEdit(path, [], 0, old.count("\n") if deleted else 0, None, deleted=deleted, interface=gone)
         self._remember(path)
         added, removed = line_delta(old, new)
         symbols = symbols_of_rewrite(path, old, new)
@@ -197,6 +228,7 @@ class Watcher:
             lines_removed=removed,
             imports=extract_imports(self.git.root, path, new),
             signatures=signatures(new, path, symbols if old else None),
+            interface=interface_changes(path, [old], new) if old else [],
         )
 
 

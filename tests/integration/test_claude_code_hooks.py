@@ -322,3 +322,12 @@ def test_credentials_in_a_prompt_never_leave_the_machine(team, monkeypatch):
     assert sent, "the prompt hook sent no heartbeat"
     assert key not in sent[-1]["focus"]
     assert "[redacted]" in sent[-1]["focus"]
+
+
+def test_changing_a_function_a_teammate_calls_tells_them(team):
+    alice, bob, _ = team
+    bob.edit("src/core.py", "def run():", "from .billing import compute_tax\n\n\ndef run():")
+    alice.edit("src/billing.py", "def compute_tax(amount):", "def compute_tax(amount, rate=0.2):")
+    notes = [n for n in bob.client().notifications(include_delivered=True) if "interface" in (n.get("ref") or {})]
+    assert [n["title"] for n in notes] == ["alice is changing the interface of `compute_tax` in `src/billing.py`"]
+    assert "`def compute_tax(amount)` becomes `def compute_tax(amount, rate=0.2)`" in notes[0]["body"]

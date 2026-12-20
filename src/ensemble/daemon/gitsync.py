@@ -53,6 +53,8 @@ REF_PREFIX: Final = "refs/ensemble/v1/members/"
 FETCHED_PREFIX: Final = "refs/ensemble-sync/v1/members/"
 SNAPSHOT: Final = "snapshot.json"
 SIGNATURE: Final = "snapshot.sig"
+KEYS_DIR: Final = f"{REPO_CONFIG_DIR}/keys"
+"""``.ensemble/keys/<name>.pub``, committed: the keys whose snapshots count as *name*'s (reviewed like code)."""
 MAX_SNAPSHOT_BYTES: Final = 2_000_000
 EDIT_WINDOW: Final = 30 * 60.0
 """Edits shared for this long (and imported only if this recent): what counts as someone's recent work."""
@@ -388,6 +390,10 @@ def _recent_activity(
                         "lines_added": int(payload.get("lines_added") or 0),
                         "lines_removed": int(payload.get("lines_removed") or 0),
                         "at": float(event.get("created_at") or now),
+                        # what the file imports and which of its definitions changed shape: how teammates
+                        # learn that a function they call is changing, which git merges silently
+                        **({"imports": payload["imports"]} if isinstance(payload.get("imports"), list) else {}),
+                        **({"interface": payload["interface"]} if payload.get("interface") else {}),
                     }
                 )
             elif event.get("type") == "message":
@@ -433,6 +439,8 @@ class Mirror:
     seen_at: float = 0.0
     key: str = ""
     """The public key their snapshots are signed with, pinned the first time (``""``: unsigned so far)."""
+    key_source: str = ""
+    """``committed`` (listed in ``.ensemble/keys/<name>.pub``) or ``first use``."""
     error: str = ""
 
     @classmethod
@@ -558,6 +566,11 @@ def mirror(client: Client, me: str, mirror: Mirror, snap: Mapping[str, Any], now
         if taken - float(e.get("at") or 0) > EDIT_WINDOW:
             continue
         session = mirror.sessions.get(str(e.get("session_id") or "")) or _edit_session(client, mirror)
+        extra: dict[str, Any] = {}
+        if isinstance(e.get("imports"), list):
+            extra["imports"] = [str(i) for i in e["imports"]][:200]
+        if isinstance(e.get("interface"), list):
+            extra["interface"] = list(e["interface"])[:10]
         client.record_edit(
             session_id=session,
             path=e["path"],
@@ -565,6 +578,7 @@ def mirror(client: Client, me: str, mirror: Mirror, snap: Mapping[str, Any], now
             tool=e.get("tool"),
             lines_added=int(e.get("lines_added") or 0),
             lines_removed=int(e.get("lines_removed") or 0),
+            **extra,
         )
 
     # messages to this member (or everyone)
@@ -672,6 +686,13 @@ class Syncer:
                     report.problems.append(
                         f"someone else also syncs as {name!r}: pick another name here with `ensemble up --as NAME`"
                     )
+                elif (mine_keys := committed_keys(self.transport, name)) is not None and (
+                    signing.public_key() not in mine_keys
+                ):
+                    report.problems.append(
+                        f"this machine's key isn't in {KEYS_DIR}/{name}.pub, so teammates ignore your work: "
+                        "run `ensemble sync --key`, then commit the file and merge it"
+                    )
                 elif state.get("mine", {}).get("commit") not in (None, commit):
                     report.problems.append(
                         f"the snapshot on your ref ({REF_PREFIX}{name}) was not written by this machine; your "
@@ -704,7 +725,7 @@ class Syncer:
             raise SyncError(f"{name} uses a newer Ensemble ({snap.get('ensemble')}): run `ensemble update`")
         if snap.get("member") != name:
             raise SyncError(f"the snapshot on {name}'s ref names {snap.get('member')!r}")
-        authenticate(name, m, snap, raw, signature)
+        authenticate(name, m, snap, raw, signature, committed_keys(self.transport, name))
         client = self._teammate(name, m)
         mirror(client, self.me, m, snap, now)
         m.commit, m.error = commit, ""
@@ -728,29 +749,90 @@ class Syncer:
         return Client(self.cfg.server, self.cfg.project_id, m.token)
 
 
-def authenticate(name: str, m: Mirror, snap: Mapping[str, Any], raw: bytes, signature: bytes | None) -> None:
-    """Raise :class:`Untrusted` unless the snapshot comes from the machine *name* synced from before.
+def key_path(root: str, name: str) -> str:
+    return os.path.join(root, KEYS_DIR, f"{name}.pub")
 
-    The first signed snapshot seen for a name pins its key (trust on first use). Once pinned, a snapshot
-    must be signed by that key and be newer than the last one mirrored (an old one pushed again is a
-    replay). Unsigned snapshots are taken only from a name that never signed (an older Ensemble, or a
-    machine without ssh-keygen)."""
+
+def parse_keys(text: str) -> list[str]:
+    """``ssh-ed25519 AAAA…`` keys in a ``.pub`` file (comments dropped), in order."""
+    keys = []
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[0] == "ssh-ed25519" and " ".join(fields[:2]) not in keys:
+            keys.append(" ".join(fields[:2]))
+    return keys
+
+
+def committed_keys(transport: Transport, name: str) -> list[str] | None:
+    """The keys committed for *name* in this checkout's HEAD; ``None`` when there is no such file (an
+    uncommitted edit doesn't count: keys are trusted once reviewed and merged, like code)."""
+    try:
+        text = transport.git("show", f"HEAD:{KEYS_DIR}/{name}.pub").decode(errors="replace")
+    except SyncError:
+        return None
+    return parse_keys(text)
+
+
+def authenticate(
+    name: str,
+    m: Mirror,
+    snap: Mapping[str, Any],
+    raw: bytes,
+    signature: bytes | None,
+    committed: list[str] | None = None,
+) -> None:
+    """Raise :class:`Untrusted` unless the snapshot comes from a machine allowed to write *name*'s ref.
+
+    With keys committed for *name* (``.ensemble/keys/<name>.pub``), only those count. Without, the first
+    signed snapshot seen for a name pins its key (trust on first use), and from then on a snapshot must
+    be signed by it. Either way, a snapshot older than the last one mirrored is a replay. Unsigned
+    snapshots are taken only from a name that never signed and has no committed key (an older Ensemble,
+    or a machine without ssh-keygen)."""
     key = str(snap.get("key") or "")
-    if m.key:
+    if committed is not None:
+        if not (signature and key in committed and signing.verify(raw, signature, key) is not False):
+            raise Untrusted(
+                f"a snapshot on {name}'s ref isn't signed by a key in {KEYS_DIR}/{name}.pub, so it was ignored. "
+                f"If {name} has a new machine, they add its key there (`ensemble sync --key`) and the change "
+                "is merged; if not, someone who can push to the repository may be posing as them"
+            )
+    elif m.key:
         valid = bool(signature) and key == m.key and signing.verify(raw, signature or b"", m.key) is not False
         if not valid:
             raise Untrusted(
                 f"a snapshot on {name}'s ref was not signed by the machine {name} synced from before, so it "
                 f"was ignored. If {name} moved to another machine or reinstalled, run `ensemble sync --trust "
-                f"{name}`; if not, someone who can push to the repository may be posing as them"
+                f"{name}` (or have them commit their key: `ensemble sync --key`); if not, someone who can push "
+                "to the repository may be posing as them"
             )
-        if float(snap.get("at") or 0) < m.seen_at:
-            raise Untrusted(f"an older snapshot of {name}'s was pushed again (a replay?), so it was ignored")
-        return
+    elif signature and key and signing.verify(raw, signature, key) is False:
+        raise Untrusted(f"the snapshot on {name}'s ref has a signature that doesn't match it, so it was ignored")
+    if m.key and float(snap.get("at") or 0) < m.seen_at:
+        raise Untrusted(f"an older snapshot of {name}'s was pushed again (a replay?), so it was ignored")
     if signature and key:
-        if signing.verify(raw, signature, key) is False:
-            raise Untrusted(f"the snapshot on {name}'s ref has a signature that doesn't match it, so it was ignored")
-        m.key = key
+        m.key, m.key_source = key, "committed" if committed is not None else "first use"
+
+
+def publish_key(root: str, name: str) -> tuple[str, bool]:
+    """Add this machine's key to ``.ensemble/keys/<name>.pub`` (to be committed); returns the file and
+    whether it changed."""
+    key = signing.public_key()
+    if key is None:
+        raise SyncError("can't make a signing key: install OpenSSH's ssh-keygen (8.1 or newer)")
+    path = key_path(root, name)
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        text = ""
+    if key in parse_keys(text):
+        return path, False
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        if text and not text.endswith("\n"):
+            f.write("\n")
+        f.write(f"{key} {name}@{machine_id()}\n")
+    return path, True
 
 
 def trust(project_id: str, name: str) -> bool:
@@ -762,7 +844,7 @@ def trust(project_id: str, name: str) -> bool:
         raw = (state.get("mirrors") or {}).get(name)
         if not isinstance(raw, dict):
             return False
-        raw.update(key="", commit="", error="")
+        raw.update(key="", key_source="", commit="", error="")
         _write_private(state_path(project_id), state)
         return True
 
@@ -823,6 +905,8 @@ def describe(state: Mapping[str, Any], now: float) -> list[str]:
         m = Mirror.load(raw)
         seen = f"work from {_ago(now - m.seen_at)} ago" if m.seen_at else "nothing yet"
         unsigned = " (unsigned)" if m.seen_at and not m.key else ""
+        if m.key:
+            unsigned = " (key committed)" if m.key_source == "committed" else " (key pinned on first use)"
         lines.append(f"  {name}: {seen}{unsigned}" + (f" (error: {m.error})" if m.error else ""))
     lines += [f"  problem: {p}" for p in state.get("problems") or []]
     return lines

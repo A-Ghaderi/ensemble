@@ -208,6 +208,16 @@ class Git:
             found.append((path, st.st_mtime_ns, st.st_size))
         return tuple(found)
 
+    def busy(self) -> bool:
+        """Whether a rebase, merge, cherry-pick or revert is under way: files then change because git is
+        moving the checkout, not because anyone edited them."""
+        if self._dirs is None:
+            self.ref_signature()
+        if self._dirs is None:
+            return False
+        markers = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
+        return any(os.path.exists(os.path.join(self._dirs[0], m)) for m in markers)
+
     def status_paths(self) -> list[str]:
         """Paths git reports as changed or untracked (``git status``), respecting ``.gitignore``."""
         out = self.text("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")

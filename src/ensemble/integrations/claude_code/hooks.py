@@ -27,7 +27,7 @@ from ...codeintel import extract_imports
 from ...daemon import gitsync
 from ...domain import HOOKED_AGENT, Agent, severity_rank
 from ...paths import repo_relative
-from ...redact import redact, shared_focus
+from ...redact import redact, shared_focus, shared_interface
 from . import edits, local
 from .entry import HookPayload, debug, main, parse_payload
 from .events import HookEvent, is_hook_event
@@ -279,7 +279,9 @@ def on_post_tool_use(ctx: HookContext) -> HookOutput | None:
         change = edits.AppliedEdit([], 0, 0)
         imports = None
     else:
-        change = edits.applied(target.path, content, target.tool, target.tool_input)
+        # a Write replaces the whole file: what it replaced is the committed version, if any
+        before = git.run("show", f"HEAD:{target.path}", cwd=ctx.root) if target.tool == "Write" else None
+        change = edits.applied(target.path, content, target.tool, target.tool_input, before)
         imports = extract_imports(ctx.root, target.path, content)
     record: dict[str, Any] = {
         "path": target.path,
@@ -291,6 +293,8 @@ def on_post_tool_use(ctx: HookContext) -> HookOutput | None:
     }
     if change.signatures and ctx.cfg.pref("share_signatures", True):
         record["signatures"] = [redact(s) for s in change.signatures]
+    if change.interface:  # which public definitions changed shape; headers only when they are shared
+        record["interface"] = shared_interface(change.interface, ctx.cfg.pref("share_signatures", True))
     quick = ctx.via_daemon("record_edit", record)
     if quick is not None:
         return context_output(ctx.event, quick)

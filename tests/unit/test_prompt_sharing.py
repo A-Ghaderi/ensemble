@@ -52,3 +52,12 @@ def test_task_level_masks_personal_details_and_secrets(prompt, hidden):
     focus = shared_focus(prompt, "task")
     assert focus is not None
     assert hidden not in focus
+
+
+def test_interface_changes_leave_without_headers_when_signatures_are_off():
+    from ensemble.redact import shared_interface
+
+    changes = [{"symbol": "f", "before": "def f(token='sk-ant-abcdefghijklmnopqrstuv')", "after": None}]
+    assert shared_interface(changes, headers=False) == [{"symbol": "f", "kind": "removed", "before": "", "after": None}]
+    [shared] = shared_interface(changes, headers=True)
+    assert "sk-ant-abcdefghijklmnopqrstuv" not in str(shared["before"])

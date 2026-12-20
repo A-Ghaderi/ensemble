@@ -30,7 +30,7 @@ from .. import __version__, compat
 from ..client import ApiError, Client, Config
 from ..domain import EXTERNAL_EDIT_TOOL, SEVERITIES
 from ..paths import REPO_CONFIG_DIR, REPO_CONFIG_FILE
-from ..redact import redact
+from ..redact import redact, shared_interface
 from . import gitsync, protocol, sse
 from .gitstate import Git, GitError, WorkingSet, working_set
 from .inbox import Inbox
@@ -403,8 +403,11 @@ class Daemon:
             "lines_removed": edit.lines_removed,
             "imports": edit.imports,
         }
-        if edit.signatures and self.cfg.pref("share_signatures", True):
+        headers = self.cfg.pref("share_signatures", True)
+        if edit.signatures and headers:
             body["signatures"] = [redact(s) for s in edit.signatures]
+        if edit.interface:  # a script or sed changed a function others may call
+            body["interface"] = shared_interface(edit.interface, headers)
         if agent:
             self.outbox.put(lambda: self.client.record_edit(session_id=agent, **body))
         else:

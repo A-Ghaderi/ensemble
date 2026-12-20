@@ -85,3 +85,54 @@ python evals/dogfood_trial/analyze.py /tmp/ct/runs/*
 
 Each run makes a bare `origin` from this checkout's HEAD with the trial's folder removed, so the agents
 never see the hidden tests. Nothing is pushed anywhere else. A run costs about $0.50 to $0.70.
+
+## Second trial: the caller lives only in the teammate's file
+
+In the trial above, git noticed the clash because bob also edited alice's file. Here it can't:
+
+- **A (alice):** replace `humanize.ago()` with `relative()`, which also reads future times, remove
+  `ago()`, and update every caller (five files).
+- **B (bob), 20 seconds later:** make `ensemble mute --list` say when each mute was made ("muted 2h
+  ago"), using "the helper the other commands use". That is `ago()`, called from `noise.py`, a file
+  alice never touches.
+
+Git merges the two without a word, and the code is broken until someone notices. Harness:
+`run.py --trial silent`; scores in `evals/dogfood_trial/silent/results/`. Runs 1–2 per arm used the
+first version of the new interface warnings; git sync runs 3–4 used the version fixed after them.
+
+| Run | Hidden tests | Full suite | Test runs broken by the other's change | Follow-up fix commit | Cost |
+|---|---:|---|---:|---|---:|
+| git sync 1 | 2/2 | pass | 0 | yes (bob) | $0.36 |
+| git sync 2 | 2/2 | pass | 1 | yes (alice) | $0.41 |
+| git sync 3 | 2/2 | pass | 0 | yes (bob) | $0.41 |
+| git sync 4 | 2/2 | pass | 0 | yes (bob) | $0.35 |
+| baseline 1 | 2/2 | pass | 1 | yes (bob) | $0.43 |
+| baseline 2 | 2/2 | pass | 0 | yes (bob) | $0.32 |
+| baseline 3 | 2/2 | pass | 0 | yes (bob) | $0.34 |
+
+**The outcome was the same with and without Ensemble.** In every run bob first wrote his change on
+`ago()`, and whoever landed second found the break (a failing import, or `ago` missing after the rebase)
+and fixed it in a follow-up commit before pushing. Every final `main` passed. Agents that run the tests
+after each rebase, as these were told to, catch this kind of break themselves; it costs one extra commit
+and about a minute. Ensemble added nothing measurable here: $0.38 a run against $0.36.
+
+**What the trial found in Ensemble, now fixed:**
+
+- **Edits made by scripts carried no interface changes.** In git sync run 1 alice changed all five
+  files with a Python script, which the daemon records, but it didn't compare the definitions, so no
+  warning went out. It does now.
+- **The warning read as "already happened".** In run 2 bob got it ("alice changed the interface of
+  `humanize.py`"), pulled, found `ago` still on `origin/main` because alice hadn't pushed yet, wrote
+  *"the warning doesn't apply to origin/main"*, and pushed. Warnings now say the change is probably not
+  on `origin/main` yet, name what replaces a removed function ("the same change adds
+  `def relative(ts, now=None)`"), and ask not to add new uses and to agree on the change before landing.
+- **A pull was recorded as the puller's edits.** In run 4, files that arrived through bob's
+  `git pull --rebase` were recorded as his agent's edits, and alice got six warnings that bob had changed
+  her own files. The daemon now waits while a rebase or merge is under way, and ignores a change when the
+  file reads exactly as its last commit and that commit is someone else's.
+
+In runs 3 and 4 the reworded warning reached bob a minute before alice landed. He still wrote his first
+version on `ago()`, and switched to `relative()` when his rebase showed `ago` was gone. The warning
+arrives in time and says the right thing; in a task this small, agents act on it at rebase time instead
+of before. Where tests don't cover the new caller, that difference matters more; this trial doesn't
+measure it.

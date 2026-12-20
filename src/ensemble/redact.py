@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import functools
 import re
+from collections.abc import Iterable, Mapping
 from typing import Final
 
 MARK: Final = "[redacted]"
@@ -142,3 +143,21 @@ def shared_focus(prompt: str, pref: object) -> str | None:
         text = " ".join(redact(prompt).split())
         return text[:FULL_CHARS]
     return mask_personal(redact(task_of(prompt))) or None
+
+
+def shared_interface(changes: Iterable[Mapping[str, str | None]], headers: bool) -> list[dict[str, str | None]]:
+    """Interface changes as they leave this machine: the symbol always, header lines redacted, and
+    left empty when *headers* (``share_signatures``) is off. ``after`` stays ``None`` for a removal."""
+    out: list[dict[str, str | None]] = []
+    for c in changes:
+        after = c.get("after")
+        kind = c.get("kind") or ("removed" if after is None else "changed")
+        out.append(
+            {
+                "symbol": c.get("symbol") or "",
+                "kind": kind,
+                "before": redact(c.get("before") or "") if headers else "",
+                "after": None if after is None else (redact(after) if headers else ""),
+            }
+        )
+    return out
