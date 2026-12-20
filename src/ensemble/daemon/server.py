@@ -30,6 +30,7 @@ from .. import __version__
 from ..client import ApiError, Client, Config
 from ..domain import EXTERNAL_EDIT_TOOL, SEVERITIES
 from ..paths import REPO_CONFIG_DIR, REPO_CONFIG_FILE
+from ..redact import redact
 from . import protocol, sse
 from .gitstate import Git, GitError, WorkingSet, working_set
 from .inbox import Inbox
@@ -51,6 +52,10 @@ STREAM_READ_TIMEOUT: Final = 45.0
 RECONNECT: Final = (1.0, 2.0, 5.0, 10.0, 30.0)
 URGENT: Final = "high"
 EXTERNAL_FOCUS: Final = "Editing outside a coding agent (editor, script or another tool)"
+AGENT_TURN_WINDOW: Final = 600.0
+"""How long after a hooked session was last heard from (without going idle) it counts as mid-turn."""
+SHELL_EDIT_TOOL: Final = "shell"
+"""Tool recorded for a change a hooked agent made without an edit tool (a script, ``sed``, a generator)."""
 
 log = logging.getLogger("ensemble.daemon")
 
@@ -84,6 +89,9 @@ class Daemon:
         self.last_change = clock()
         self._session_id: str | None = None
         self._session_lock = threading.Lock()
+        self._turns: dict[str, float] = {}
+        self._turns_lock = threading.Lock()
+        """Hooked agent sessions in this checkout that are mid-turn: session id → last heard from."""
         self._report_fingerprint: tuple[Any, ...] | None = None
         self._reported_at = -1e9
         self._computed_at = -1e9
@@ -213,6 +221,7 @@ class Daemon:
             return {"ok": False, "error": "unsupported send"}
         if not self.inbox.live:  # the server is probably unreachable: let the hook decide (fail open/closed)
             return {"ok": False, "offline": True}
+        self._heard(body)
         if action == "record_edit":
             path = body.get("path")
             if isinstance(path, str):
@@ -231,6 +240,8 @@ class Daemon:
         if min_severity not in SEVERITIES:
             min_severity = None
         session = request.get("session")
+        if isinstance(session, str) and session:
+            self._heard({"session_id": session})
         limit = request.get("limit")
         notes = self.inbox.take(
             session if isinstance(session, str) else None,
@@ -334,19 +345,45 @@ class Daemon:
             self.last_change = self.clock()
         self._maybe_report()
 
+    def _heard(self, body: dict[str, Any]) -> None:
+        """Track hooked sessions' turns from what their hooks send: any contact means mid-turn, until idle."""
+        session_id = body.get("session_id")
+        if not isinstance(session_id, str) or not session_id:
+            return
+        with self._turns_lock:
+            if body.get("status") == "idle":
+                self._turns.pop(session_id, None)
+            else:
+                self._turns[session_id] = self.clock()
+
+    def agent_mid_turn(self) -> str | None:
+        """The hooked session most recently heard from that is mid-turn, if any."""
+        now = self.clock()
+        with self._turns_lock:
+            self._turns = {s: t for s, t in self._turns.items() if now - t <= AGENT_TURN_WINDOW}
+            return max(self._turns, key=self._turns.__getitem__) if self._turns else None
+
     def _record(self, edit: ExternalEdit) -> None:
+        """Record an unannounced edit. While a hooked agent here is mid-turn it is that agent's doing (it ran
+        a script or ``sed``), recorded on its session; otherwise it was made outside agents."""
         self.external_edits += 1
         self.last_change = self.clock()
-        log.info("external edit: %s %s", edit.path, edit.symbols)
+        agent = self.agent_mid_turn()
+        log.info("unannounced edit (%s): %s %s", agent or "outside agents", edit.path, edit.symbols)
         body: dict[str, Any] = {
             "path": edit.path,
             "symbols": edit.symbols,
-            "tool": EXTERNAL_EDIT_TOOL,
+            "tool": SHELL_EDIT_TOOL if agent else EXTERNAL_EDIT_TOOL,
             "lines_added": edit.lines_added,
             "lines_removed": edit.lines_removed,
             "imports": edit.imports,
         }
-        self.outbox.put(lambda: self._with_session(lambda sid: self.client.record_edit(session_id=sid, **body)))
+        if edit.signatures and self.cfg.pref("share_signatures", True):
+            body["signatures"] = [redact(s) for s in edit.signatures]
+        if agent:
+            self.outbox.put(lambda: self.client.record_edit(session_id=agent, **body))
+        else:
+            self.outbox.put(lambda: self._with_session(lambda sid: self.client.record_edit(session_id=sid, **body)))
 
     def _with_session(self, fn: Callable[[str], object]) -> object:
         """Run *fn* with the daemon's own session (for edits made outside agents), registering it lazily."""

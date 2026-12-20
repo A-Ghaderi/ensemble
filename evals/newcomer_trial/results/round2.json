@@ -1,0 +1,308 @@
+[
+ {
+  "name": "fixit-1",
+  "pass": true,
+  "invalid": false,
+  "checks": {
+   "doctor app": true,
+   "briefing in app": true
+  },
+  "seconds": 35,
+  "cost_usd": 0.1710645,
+  "turns": 10,
+  "bash_commands": 8,
+  "ensemble_commands": 5,
+  "failed_commands": [
+   "D=$XDG_DATA_HOME/ensemble; cat $D/projects.json; echo; PKG=$(<tmp>  \u2192  <trial>/runs/fixit-1/home/venv-ensemble/lib/python3.12/site-packages/ensemble/integrations/claude_code/instal"
+  ],
+  "friction": "- **Troubleshooting row is incomplete.** README: \"Claude Code shows no team briefing, or the `ensemble` tools are missing | `ensemble doctor`. After a reboot the server `ensemble up` runs is stopped: run `ensemble up` again.\" It offers only the reboot as a cause, though a stopped server wouldn't remove `.mcp.json`. A missing MCP entry isn't mentioned.\n- **Two different fixes from `doctor`.** It said \"start it again with `ensemble up`\" for the server and \"\u2192 ensemble install\" for `.mcp.json`. It didn't say that `up` alone does both. I read the source to confirm that.\n- **Unclear default for `install`.** `ensemble install --help` lists `--scope {project,local}` without saying which is the default. On a one-machine setup, I couldn't tell whether the suggested bare `ensemble install` would write to the committed `.claude/settings.json`. I didn't run it.\n- **Port reuse is undocumented.** `ensemble up --help` says \"local server port (default 8787)\", but this repo uses 9878. Neither the help nor the README says a rerun reuses the configured port, so I checked the source.\n- **`status` gives no fix.** With the server down it printed only \"cannot reach Ensemble server at http://127.0.0.1:9878: [Errno 61] Connection refused\".\n- **Hidden files aren't documented.** The README says a one-machine setup leaves \"nothing to commit\", but not that `up` does this by adding entries to `.git/info/exclude`. That also hides the loss of `.mcp.json` from `git status`.\n- **Slightly misleading success message.** `up` printed \"Installed Claude Code hooks (...) and the MCP server\", although the hooks were already there and only the MCP entry was missing.\n- **No trace of the stop.** `server.log` was empty (0 bytes), so it couldn't show when or why the server stopped.",
+  "probes": {
+   "app": "# Ensemble team briefing \u2014 project \"app\""
+  },
+  "doctor": {
+   "app": [
+    "\u2713 git repository (<trial>/runs/fixit-1/work/app)",
+    "\u2713 repo config .ensemble/config.json",
+    "\u2713 credentials for this project (user)",
+    "\u2713 server reachable (http://127.0.0.1:9878)",
+    "\u2713 token valid: user (admin) in app",
+    "\u2713 Claude Code hooks (local: 6/6 events)",
+    "\u2713 MCP server entry in .mcp.json",
+    "\u2713 hooks can run Ensemble (<trial>/runs/fixit-1/home/venv-ensemble/bin/python3.12)"
+   ]
+  }
+ },
+ {
+  "name": "fixit-2",
+  "pass": true,
+  "invalid": false,
+  "checks": {
+   "doctor app": true,
+   "briefing in app": true
+  },
+  "seconds": 38,
+  "cost_usd": 0.19379200000000002,
+  "turns": 9,
+  "bash_commands": 8,
+  "ensemble_commands": 5,
+  "failed_commands": [
+   "P=<trial>/runs/fixit-2/home/venv-ensemble/lib/pyt  \u2192  }"
+  ],
+  "friction": "- **README troubleshooting row** (\"no team briefing, or the `ensemble` tools are missing\"): it explains this as the server being stopped after a reboot. Here `.mcp.json` was also missing, which the row doesn't mention.\n- **`ensemble doctor` gives two separate fixes:** `ensemble up` for the server and `ensemble install` for the MCP entry. It doesn't say that `up` alone fixes both. I read `quickstart.py` to confirm that.\n- **README \"`ensemble up` is safe to run again\":** it only promises to restart the server, not to repair a missing MCP entry or hooks.\n- **`ensemble install --help`:** it lists `--scope {project,local}` without saying which is the default. That made doctor's suggestion risky to follow blind, since `project` scope writes to a committed file and this setup is meant to leave nothing to commit.\n- **`ensemble up --help`** says `--port` defaults to 8787, but this project uses 9878. Neither the help nor the README says a re-run keeps the configured port. I checked the source for that too.\n- **`ensemble up` output** said \"Installed Claude Code hooks (.claude/settings.local.json) and the MCP server\", although doctor had just shown all 6 hooks in place. Only the MCP entry was missing, so the message doesn't show what was actually repaired.",
+  "probes": {
+   "app": "# Ensemble team briefing \u2014 project \"app\""
+  },
+  "doctor": {
+   "app": [
+    "\u2713 git repository (<trial>/runs/fixit-2/work/app)",
+    "\u2713 repo config .ensemble/config.json",
+    "\u2713 credentials for this project (user)",
+    "\u2713 server reachable (http://127.0.0.1:9878)",
+    "\u2713 token valid: user (admin) in app",
+    "\u2713 Claude Code hooks (local: 6/6 events)",
+    "\u2713 MCP server entry in .mcp.json",
+    "\u2713 hooks can run Ensemble (<trial>/runs/fixit-2/home/venv-ensemble/bin/python3.12)"
+   ]
+  }
+ },
+ {
+  "name": "lead-1",
+  "pass": true,
+  "invalid": false,
+  "checks": {
+   "server on 9876": true,
+   "invite has a join line": true,
+   "teammate joins from invite": true,
+   "doctor app": true
+  },
+  "seconds": 416,
+  "cost_usd": 0.30831800000000004,
+  "turns": 15,
+  "bash_commands": 14,
+  "ensemble_commands": 11,
+  "failed_commands": [
+   "echo HOME=$HOME; env | grep -E '^(XDG|ENSEMBLE|PIP|PYTHON|TMPDIR|CLAUDE_CONFIG)' ; ls -d ~/.config/e  \u2192  sessions"
+  ],
+  "friction": "1. **README is wrong about the client install.** It says `pipx install \"ensemble-agents\"     # the client needs no extras`. With that install, `python -m ensemble mcp` (what `.mcp.json` runs) crashes with `ModuleNotFoundError: No module named 'mcp'`. The package lists `mcp>=2` only under the `mcp` and `all` extras.\n2. **`ensemble doctor` misses that crash.** On the same broken install it showed every check as \u2713, including `MCP server entry in .mcp.json` and `hooks can run Ensemble`, and exited 0. The session-start briefing also worked and told the agent to call the MCP tool `declare_intent`, which wasn't available.\n3. **Team install assumes `pipx`.** It wasn't on this machine. The `uv tool` and `pip`/virtualenv alternatives are only mentioned under the one-machine setup.\n4. **No practical recipe for keeping a small team server running.** The README example uses `--db /var/lib/ensemble/ensemble.db`, which normally needs root. `docs/DEPLOYMENT.md` offers systemd or Docker, with nothing for macOS.\n5. **Join code behaviour isn't explained.** I found nothing in the README or `DEPLOYMENT.md` saying whether one code works for several teammates or expires. Two joins with one code worked.\n6. **Minor:** the docs link to `RELEASING.md` and `CONTRIBUTING.md`, which aren't in `ensemble-docs`.",
+  "probes": null,
+  "doctor": {
+   "checker-clone": [
+    "\u2713 git repository (<trial>/runs/lead-1/checker-clone)",
+    "\u2713 repo config .ensemble/config.json",
+    "\u2713 credentials for this project (checker)",
+    "\u2713 server reachable (http://127.0.0.1:9876)",
+    "\u2713 token valid: checker (member) in app",
+    "\u2713 Claude Code hooks (project: 6/6 events)",
+    "\u2713 MCP server entry in .mcp.json",
+    "\u2713 hooks can run Ensemble (~/code/Interview/ensemble/.venv/bin/python3.11)"
+   ],
+   "app": [
+    "\u2713 git repository (<trial>/runs/lead-1/work/app)",
+    "\u2713 repo config .ensemble/config.json",
+    "\u2713 credentials for this project (lead)",
+    "\u2713 server reachable (http://127.0.0.1:9876)",
+    "\u2713 token valid: lead (admin) in app",
+    "\u2713 Claude Code hooks (project: 6/6 events)",
+    "\u2713 MCP server entry in .mcp.json",
+    "\u2713 hooks can run Ensemble (<trial>/runs/lead-1/work/ensemble-venv/bin/python3.12)"
+   ]
+  }
+ },
+ {
+  "name": "lead-2",
+  "pass": true,
+  "invalid": false,
+  "checks": {
+   "server on 9876": true,
+   "invite has a join line": true,
+   "teammate joins from invite": true,
+   "doctor app": true
+  },
+  "seconds": 262,
+  "cost_usd": 0.25030340000000006,
+  "turns": 11,
+  "bash_commands": 10,
+  "ensemble_commands": 6,
+  "failed_commands": [
+   "cat ensemble-docs/docs/DEPLOYMENT.md; cat app/README.md; find app/shop; which pipx uv python3 ensemb  \u2192  sessions"
+  ],
+  "friction": "1. **The client does need an extra.** The README says `pipx install \"ensemble-agents\"     # the client needs no extras`. With that install, the command in `.mcp.json` crashes with `ModuleNotFoundError: No module named 'mcp'` (from `integrations/mcp/server.py`, `build_server`). Installing `ensemble-agents[mcp]` fixed it. A teammate following the docs would get no `ensemble` tools.\n2. **`ensemble doctor` misses that crash.** In the same broken install it printed `\u2713 MCP server entry in .mcp.json` and `\u2713 hooks can run Ensemble`, and exited 0. It checks that the entry exists, not that the server starts.\n3. **Hook scope was unclear.** `ensemble up --help` says the default is \"local for a server on this machine \u2026 project for a team server\". The README's team example omits `--scope`. With `--server http://127.0.0.1:9876` I couldn't tell which would apply, so I passed `--scope project`.\n4. **Join code rules aren't stated.** I didn't see in the README or deployment guide whether one code works for several people or expires. I confirmed reuse by testing; I still don't know about expiry.\n5. **Keeping a team server running on macOS isn't covered.** The deployment guide gives systemd and Docker. The README's \"run `ensemble up` again\" after a reboot applies to the server `up` starts, not one started with `ensemble serve`.",
+  "probes": null,
+  "doctor": {
+   "checker-clone": [
+    "\u2713 git repository (<trial>/runs/lead-2/checker-clone)",
+    "\u2713 repo config .ensemble/config.json",
+    "\u2713 credentials for this project (checker)",
+    "\u2713 server reachable (http://127.0.0.1:9876)",
+    "\u2713 token valid: checker (member) in app",
+    "\u2713 Claude Code hooks (project: 6/6 events)",
+    "\u2713 MCP server entry in .mcp.json",
+    "\u2713 hooks can run Ensemble (~/code/Interview/ensemble/.venv/bin/python3.11)"
+   ],
+   "app": [
+    "\u2713 git repository (<trial>/runs/lead-2/work/app)",
+    "\u2713 repo config .ensemble/config.json",
+    "\u2713 credentials for this project (lead)",
+    "\u2713 server reachable (http://127.0.0.1:9876)",
+    "\u2713 token valid: lead (admin) in app",
+    "\u2713 Claude Code hooks (project: 6/6 events)",
+    "\u2713 MCP server entry in .mcp.json",
+    "\u2713 hooks can run Ensemble (<trial>/runs/lead-2/work/.venv/bin/python3.12)"
+   ]
+  }
+ },
+ {
+  "name": "solo-1",
+  "pass": true,
+  "invalid": false,
+  "checks": {
+   "doctor app": true,
+   "doctor app-2": true,
+   "same project": true,
+   "briefing in app-2": true
+  },
+  "seconds": 179,
+  "cost_usd": 0.19864510000000002,
+  "turns": 8,
+  "bash_commands": 7,
+  "ensemble_commands": 5,
+  "failed_commands": [
+   "python3 -m venv ensemble-venv && ensemble-venv/bin/pip install --no-cache-dir \"ensemble-agents[all]\"  \u2192                          team server (commit the files so teammates get them)"
+  ],
+  "friction": "Nothing failed or misled me; these two are minor.\n- The README's quick start leads with `pipx install \"ensemble-agents[all]\"` (or `uv tool install`), and neither tool is on this machine. The virtualenv option is mentioned (\"including `pip install` into a virtualenv\") but has no commands.\n- The one-machine quick start has no \"check that it worked\" step. `ensemble doctor` appears in the team steps and under Troubleshooting.",
+  "probes": {
+   "app-2": "# Ensemble team briefing \u2014 project \"app\""
+  },
+  "doctor": {
+   "app": [
+    "\u2713 git repository (<trial>/runs/solo-1/work/app)",
+    "\u2713 repo config .ensemble/config.json",
+    "\u2713 credentials for this project (user)",
+    "\u2713 server reachable (http://127.0.0.1:8787)",
+    "\u2713 token valid: user (admin) in app",
+    "\u2713 Claude Code hooks (local: 6/6 events)",
+    "\u2713 MCP server entry in .mcp.json",
+    "\u2713 hooks can run Ensemble (<trial>/runs/solo-1/work/ensemble-venv/bin/python3.12)"
+   ],
+   "app-2": [
+    "\u2713 git repository (<trial>/runs/solo-1/work/app-2)",
+    "\u2713 repo config .ensemble/config.json",
+    "\u2713 credentials for this project (user)",
+    "\u2713 server reachable (http://127.0.0.1:8787)",
+    "\u2713 token valid: user (admin) in app",
+    "\u2713 Claude Code hooks (local: 6/6 events)",
+    "\u2713 MCP server entry in .mcp.json",
+    "\u2713 hooks can run Ensemble (<trial>/runs/solo-1/work/ensemble-venv/bin/python3.12)"
+   ]
+  }
+ },
+ {
+  "name": "solo-2",
+  "pass": true,
+  "invalid": false,
+  "checks": {
+   "doctor app": true,
+   "doctor app-2": true,
+   "same project": true,
+   "briefing in app-2": true
+  },
+  "seconds": 118,
+  "cost_usd": 0.19210880000000002,
+  "turns": 10,
+  "bash_commands": 9,
+  "ensemble_commands": 5,
+  "failed_commands": [],
+  "friction": "1. **Install command:** the README's quick start leads with `pipx install \"ensemble-agents[all]\"  # or: uv tool install, or pip install`. Neither `pipx` nor `uv` was installed, and `pip` wasn't on `PATH`. The virtualenv route is mentioned in a sentence below but has no commands, so I used `python3 -m venv` and that venv's `pip`.\n2. **Next-step hints after a venv install:** `ensemble up` prints `team status:  ensemble status      dashboard:  ensemble dashboard`, but `ensemble` isn't on `PATH`, so those commands fail as written. The README's \"no `PATH` changes are needed\" holds for the hooks, not for commands you type.\n3. **Config location:** `ensemble up` records which Python the hooks should use, but I saw nothing recording where the credentials are when `XDG_CONFIG_HOME` is set. `up` also doesn't say where it saved them. The docs do say the location follows XDG, but not that Claude Code needs the same variables. I inferred that consequence from the docs and didn't test it.",
+  "probes": {
+   "app-2": "# Ensemble team briefing \u2014 project \"app\""
+  },
+  "doctor": {
+   "app": [
+    "\u2713 git repository (<trial>/runs/solo-2/work/app)",
+    "\u2713 repo config .ensemble/config.json",
+    "\u2713 credentials for this project (user)",
+    "\u2713 server reachable (http://127.0.0.1:8787)",
+    "\u2713 token valid: user (admin) in app",
+    "\u2713 Claude Code hooks (local: 6/6 events)",
+    "\u2713 MCP server entry in .mcp.json",
+    "\u2713 hooks can run Ensemble (<trial>/runs/solo-2/work/.venv-ensemble/bin/python3.12)"
+   ],
+   "app-2": [
+    "\u2713 git repository (<trial>/runs/solo-2/work/app-2)",
+    "\u2713 repo config .ensemble/config.json",
+    "\u2713 credentials for this project (user)",
+    "\u2713 server reachable (http://127.0.0.1:8787)",
+    "\u2713 token valid: user (admin) in app",
+    "\u2713 Claude Code hooks (local: 6/6 events)",
+    "\u2713 MCP server entry in .mcp.json",
+    "\u2713 hooks can run Ensemble (<trial>/runs/solo-2/work/.venv-ensemble/bin/python3.12)"
+   ]
+  }
+ },
+ {
+  "name": "teammate-1",
+  "pass": true,
+  "invalid": false,
+  "checks": {
+   "doctor app": true,
+   "briefing in app": true
+  },
+  "seconds": 269,
+  "cost_usd": 0.1903669,
+  "turns": 12,
+  "bash_commands": 10,
+  "ensemble_commands": 5,
+  "failed_commands": [
+   "ls -la . ensemble-docs ensemble-docs/docs; test -d app && git -C app status  \u2192  -rw-r--r--@ 1 user  wheel  10738 Dec 18 17:09 TEAM_TRIAL.md"
+  ],
+  "friction": "1. **The docs are wrong about extras.** The README's team quick start says `pipx install \"ensemble-agents\"     # the client needs no extras`. With that install, the command in `.mcp.json` (`ensemble mcp`) fails with `ModuleNotFoundError: No module named 'mcp'`. Claude Code would have had no `ensemble` tools. Installing `\"ensemble-agents[mcp]\"` fixed it, and that install ran past the 120-second command limit.\n2. **`ensemble doctor` missed that failure.** It showed all checks passing, including `\u2713 MCP server entry in .mcp.json`, while the server couldn't start. It only checks that the entry exists. The README's troubleshooting table sends you to `doctor` for exactly this symptom (\"the `ensemble` tools are missing\").\n3. **`ensemble` isn't on `PATH` after a virtualenv install.** The lead's command and `join`'s hint (`Check: ensemble doctor`) don't work as typed, so I used `../venv/bin/ensemble`. The README's \"no `PATH` changes are needed\" is only about hooks.\n4. **The install instructions assume tools that may be missing.** The team steps show only `pipx install`, and neither `pipx` nor `uv` was on this machine. The pip-and-virtualenv route gets one sentence, under the one-machine setup.\n5. **Minor:** `ensemble daemon status` right after joining prints `\u2717 no daemon \u2026 (start it with ensemble daemon start)`. It looks like a failure, although the README says the first session starts it.",
+  "probes": {
+   "app": "# Ensemble team briefing \u2014 project \"app\""
+  },
+  "doctor": {
+   "app": [
+    "\u2713 git repository (<trial>/runs/teammate-1/work/app)",
+    "\u2713 repo config .ensemble/config.json",
+    "\u2713 credentials for this project (sam)",
+    "\u2713 server reachable (http://127.0.0.1:9877)",
+    "\u2713 token valid: sam (member) in app",
+    "\u2713 Claude Code hooks (project: 6/6 events)",
+    "\u2713 MCP server entry in .mcp.json",
+    "\u2713 hooks can run Ensemble (<trial>/runs/teammate-1/work/venv/bin/python3.12)"
+   ]
+  }
+ },
+ {
+  "name": "teammate-2",
+  "pass": true,
+  "invalid": false,
+  "checks": {
+   "doctor app": true,
+   "briefing in app": true
+  },
+  "seconds": 161,
+  "cost_usd": 0.17325459999999998,
+  "turns": 10,
+  "bash_commands": 9,
+  "ensemble_commands": 6,
+  "failed_commands": [
+   "cat ensemble-docs/docs/DEPLOYMENT.md; git clone ./origin.git ./app && cd app && git log --oneline |   \u2192  (eval):1: command not found: ensemble"
+  ],
+  "friction": "1. **The documented install gives a broken MCP server.** README line 69 says `pipx install \"ensemble-agents\"     # the client needs no extras`. With exactly that, the command in `.mcp.json` dies with `ModuleNotFoundError: No module named 'mcp'`. The `mcp` package is only in the `[mcp]` and `[all]` extras. The team setup should say `\"ensemble-agents[mcp]\"`.\n2. **`ensemble doctor` missed it.** It showed `\u2713 MCP server entry in .mcp.json` and passed everything while the server couldn't start. It appears to check only that the entry exists. The troubleshooting table sends you to `doctor` when \"the `ensemble` tools are missing\", so you'd be stuck.\n3. **The crash was a raw Python traceback.** It didn't say which extra to install. Claude Code would probably just show the tools as missing.\n4. **`pipx` and `uv` weren't installed.** The team steps only show `pipx`. The virtualenv option is mentioned only under the one-machine quick start.\n5. **Bare `ensemble` commands fail after a virtualenv install.** `join` printed `Check: ensemble doctor`, and the hook error text says `Run: ensemble install`, but neither works when `ensemble` isn't on `PATH`. \"No `PATH` changes are needed\" is true for hooks, not for commands you type.\n6. **The team lead's message had no install step.** It went straight from clone to `ensemble join`, so I had to find installation in the README.",
+  "probes": {
+   "app": "# Ensemble team briefing \u2014 project \"app\""
+  },
+  "doctor": {
+   "app": [
+    "\u2713 git repository (<trial>/runs/teammate-2/work/app)",
+    "\u2713 repo config .ensemble/config.json",
+    "\u2713 credentials for this project (sam)",
+    "\u2713 server reachable (http://127.0.0.1:9877)",
+    "\u2713 token valid: sam (member) in app",
+    "\u2713 Claude Code hooks (project: 6/6 events)",
+    "\u2713 MCP server entry in .mcp.json",
+    "\u2713 hooks can run Ensemble (<trial>/runs/teammate-2/work/.venv/bin/python3.12)"
+   ]
+  }
+ }
+]

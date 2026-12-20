@@ -7,9 +7,11 @@ from collections.abc import Mapping
 from typing import Final
 
 from ...domain import BROADCAST_RECIPIENT, POLICIES, Policy, Role
-from ..errors import Conflict, InvalidInput, NotFound, PermissionDenied, Unauthorized
+from ..errors import Conflict, InvalidInput, NotFound, PermissionDenied, Unauthorized, Unavailable
+from ..github import GitHubError
+from ..github_users import GitHubUsers
 from ..records import CreateProjectResult, JoinResult, MemberRecord, ProjectRecord, RevokeResult
-from ..settings import ProjectSettings
+from ..settings import ProjectSettings, allowed_logins
 from ..tokens import hash_secret, new_id, new_join_code, new_token, secret_matches
 from .context import ServiceContext
 
@@ -18,9 +20,10 @@ _NAME_RULE: Final = "member name must be 1-39 chars of letters, digits, '_', '.'
 
 
 class ProjectService:
-    def __init__(self, ctx: ServiceContext) -> None:
+    def __init__(self, ctx: ServiceContext, github_users: GitHubUsers | None = None) -> None:
         self.ctx = ctx
         self.store = ctx.store
+        self.github_users = github_users
 
     # ------------------------------------------------------------------ projects
 
@@ -81,6 +84,52 @@ class ProjectService:
         with self.store.transaction():
             member, token = self._add_member(project_id, name, "member")
         self.ctx.emit(project_id, "member.joined", member["name"], {})
+        return {"member": member, "token": token, "project": self.get(project_id)}
+
+    def github_join(self, project_id: str, access_token: str, name: str | None = None) -> JoinResult:
+        """Join (or come back) with a GitHub user token from ``ensemble login``, if the project lets that
+        account in (setting ``github_allow``). Coming back on another machine issues a new token, and the
+        old one stops working (one token per member)."""
+        if self.github_users is None:
+            raise NotFound("this server has no GitHub login (ENSEMBLE_GITHUB_CLIENT_ID is not set)")
+        settings = self.ctx.settings(project_id)
+        if not settings.github_allow:
+            raise PermissionDenied(
+                "this project takes join codes only; an admin can allow GitHub logins with "
+                "`ensemble settings --github-allow collaborators` (or a list of GitHub logins)"
+            )
+        try:
+            user = self.github_users.user(access_token)
+        except GitHubError as error:
+            raise Unauthorized(f"GitHub did not accept the login ({error.status})") from None
+        known = self.store.github_identities.member_id(project_id, user.id)
+        if known is not None and not self.store.members.is_revoked(known):
+            token = new_token()
+            with self.store.transaction():
+                self.store.members.set_token_hash(known, hash_secret(token))
+                self.store.github_identities.update_login(project_id, user.id, user.login)
+            member = self._member(known)
+            self.ctx.emit(project_id, "member.token_rotated", member["name"], {"via": "github"})
+            return {"member": member, "token": token, "project": self.get(project_id)}
+        if known is not None:
+            raise PermissionDenied("this GitHub account's member was revoked; ask an admin")
+        logins, collaborators = allowed_logins(settings.github_allow)
+        allowed = user.login.lower() in logins
+        repos = [name for name, _ in settings.repos.values()]
+        for repo in repos if collaborators else []:
+            if allowed:
+                break
+            try:
+                allowed = self.github_users.can_push(access_token, repo)
+            except GitHubError as error:
+                raise Unavailable(f"could not ask GitHub about {repo} ({error.status})") from None
+        if not allowed:
+            where = f" or a collaborator on {' or '.join(repos)}" if collaborators and repos else ""
+            raise PermissionDenied(f"GitHub user {user.login} is not on this project's list{where}")
+        with self.store.transaction():
+            member, token = self._add_member(project_id, (name or user.login).strip(), "member")
+            self.store.github_identities.link(project_id, user.id, user.login, member["id"], self.ctx.now())
+        self.ctx.emit(project_id, "member.joined", member["name"], {"via": "github", "login": user.login})
         return {"member": member, "token": token, "project": self.get(project_id)}
 
     def authenticate(self, project_id: str, token: str) -> MemberRecord:

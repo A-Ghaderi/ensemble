@@ -205,7 +205,13 @@ class Tools:
     def declare_intent(
         self,
         title: Annotated[str, Doc("Short imperative title, e.g. 'Switch invoice totals to Decimal'.")],
-        description: Annotated[str, Doc("What you will change and why; mention interfaces you will touch.")] = "",
+        description: Annotated[
+            str,
+            Doc(
+                "What you will change and why. Name any helper or utility you will write (e.g. 'a byte-size "
+                "formatter') and interfaces you will touch: teammates about to write the same are told."
+            ),
+        ] = "",
         files: Annotated[Sequence[str], Doc("Files/globs you expect to change (repo-relative).")] = (),
         symbols: Annotated[Sequence[str], Doc("Functions/classes you will change, as `Name` or `Class.method`.")] = (),
         claim: Annotated[

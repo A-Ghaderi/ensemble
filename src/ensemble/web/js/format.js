@@ -2,7 +2,7 @@
 
 import { serverNow } from './clock.js';
 
-const AGENT_LABEL = { 'claude-code': 'Claude Code', codex: 'Codex', cursor: 'Cursor', mcp: 'MCP', cli: 'CLI', other: 'Agent' };
+const AGENT_LABEL = { 'claude-code': 'Claude Code', codex: 'Codex', cursor: 'Cursor', gemini: 'Gemini CLI', aider: 'Aider', mcp: 'MCP', cli: 'CLI', other: 'Agent' };
 
 /**
  * "just now", "5m ago", "3d ago", or a date for anything older than 30 days.

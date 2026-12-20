@@ -38,7 +38,7 @@ _SESSION_SELECT = (
 )
 _INTENT_SELECT = (
     "SELECT i.id, i.project_id, i.member_id, m.name AS member_name, i.session_id, i.title, i.description, "
-    "i.scope, i.symbols, i.status, i.handoff_note, i.created_at, i.updated_at "
+    "i.scope, i.symbols, i.status, i.handoff_note, i.created_at, i.updated_at, i.implicit, i.signatures "
     "FROM intents i JOIN members m ON m.id = i.member_id"
 )
 _CLAIM_SELECT = (
@@ -228,13 +228,18 @@ class Sessions(_Repo):
 # --------------------------------------------------------------------------- intents & claims
 
 
+def _intent(row: Row) -> IntentRecord:
+    row["implicit"] = bool(row.get("implicit"))
+    return cast(IntentRecord, row)
+
+
 class Intents(_Repo):
     def insert(self, values: Mapping[str, Any]) -> None:
         self.db.insert("intents", values)
 
     def get(self, project_id: str, intent_id: str) -> IntentRecord | None:
         row = self.db.one(f"{_INTENT_SELECT} WHERE i.id = ? AND i.project_id = ?", (intent_id, project_id))
-        return cast("IntentRecord | None", row)
+        return _intent(row) if row else None
 
     def with_status(self, project_id: str, statuses: Sequence[IntentStatus]) -> list[IntentRecord]:
         rows = self.db.all(
@@ -242,16 +247,20 @@ class Intents(_Repo):
             "ORDER BY i.updated_at DESC",
             (project_id, *statuses),
         )
-        return cast(list[IntentRecord], rows)
+        return [_intent(r) for r in rows]
 
     def recent(self, project_id: str, limit: int) -> list[IntentRecord]:
         rows = self.db.all(
             f"{_INTENT_SELECT} WHERE i.project_id = ? ORDER BY i.updated_at DESC LIMIT ?", (project_id, limit)
         )
-        return cast(list[IntentRecord], rows)
+        return [_intent(r) for r in rows]
 
     def update(self, intent_id: str, values: Mapping[str, Any]) -> None:
         self.db.update("intents", "id", intent_id, values)
+
+    def delete_implicit(self, session_id: str) -> int:
+        """Drop a session's inferred intents (they never hold claims)."""
+        return self.db.execute("DELETE FROM intents WHERE session_id = ? AND implicit = 1", (session_id,))
 
     def pause_active_for_member(self, member_id: str, at: float) -> int:
         return self.db.execute(
@@ -611,7 +620,8 @@ class Workspaces(_Repo):
 class GitHubPulls(_Repo):
     _SELECT = (
         "SELECT project_id, repo, number, installation_id, title, author, head_ref, head_sha, base_ref, state, "
-        "check_run_id, check_sha, comment_id, conclusion, findings, evaluated_event, updated_at FROM github_pulls"
+        "check_run_id, check_sha, comment_id, conclusion, findings, evaluated_event, updated_at, body, changes, "
+        "signatures FROM github_pulls"
     )
 
     def get(self, project_id: str, repo: str, number: int) -> PullRecord | None:
@@ -640,6 +650,57 @@ class GitHubPulls(_Repo):
         ]
 
 
+class GitHubIdentities(_Repo):
+    def member_id(self, project_id: str, github_id: int) -> str | None:
+        row = self.db.one(
+            "SELECT member_id FROM github_identities WHERE project_id = ? AND github_id = ?", (project_id, github_id)
+        )
+        return str(row["member_id"]) if row else None
+
+    def member_by_login(self, project_id: str, login: str) -> str | None:
+        row = self.db.one(
+            "SELECT member_id FROM github_identities WHERE project_id = ? AND lower(login) = lower(?)",
+            (project_id, login),
+        )
+        return str(row["member_id"]) if row else None
+
+    def link(self, project_id: str, github_id: int, login: str, member_id: str, at: float) -> None:
+        self.db.insert(
+            "github_identities",
+            {
+                "project_id": project_id,
+                "github_id": github_id,
+                "login": login,
+                "member_id": member_id,
+                "created_at": at,
+            },
+        )
+
+    def update_login(self, project_id: str, github_id: int, login: str) -> None:
+        self.db.execute(
+            "UPDATE github_identities SET login = ? WHERE project_id = ? AND github_id = ?",
+            (login, project_id, github_id),
+        )
+
+
+class Webhooks(_Repo):
+    def upsert(self, project_id: str, channel: str, url: str, min_severity: str, at: float) -> None:
+        self.db.execute(
+            "INSERT INTO webhooks (project_id, channel, url, min_severity, created_at) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT (project_id, channel) DO UPDATE SET url = excluded.url, min_severity = excluded.min_severity",
+            (project_id, channel, url, min_severity, at),
+        )
+
+    def get(self, project_id: str, channel: str) -> Row | None:
+        return self.db.one("SELECT * FROM webhooks WHERE project_id = ? AND channel = ?", (project_id, channel))
+
+    def in_project(self, project_id: str) -> list[Row]:
+        return self.db.all("SELECT * FROM webhooks WHERE project_id = ? ORDER BY channel", (project_id,))
+
+    def delete(self, project_id: str, channel: str) -> int:
+        return self.db.execute("DELETE FROM webhooks WHERE project_id = ? AND channel = ?", (project_id, channel))
+
+
 class Store:
     """All repositories over one database, plus its transaction boundary."""
 
@@ -657,6 +718,8 @@ class Store:
         self.events = Events(db)
         self.workspaces = Workspaces(db)
         self.github_pulls = GitHubPulls(db)
+        self.github_identities = GitHubIdentities(db)
+        self.webhooks = Webhooks(db)
 
     @contextmanager
     def transaction(self) -> Iterator[None]:

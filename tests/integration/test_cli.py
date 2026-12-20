@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -41,7 +42,8 @@ def test_parser_exposes_every_documented_command():
     assert set(choices) == {
         "serve", "init", "join", "install", "uninstall", "doctor", "dashboard", "status", "who", "intents",
         "inbox", "decisions", "claim", "release", "intent", "intent-done", "msg", "decide", "check", "settings",
-        "daemon", "statusline", "conflicts", "hook", "mcp", "token", "revoke", "join-code",
+        "daemon", "statusline", "conflicts", "hook", "mcp", "token", "revoke", "join-code", "up", "down", "deploy",
+        "run", "login", "alerts", "plan", "repo",
     }  # fmt: skip
 
 
@@ -80,6 +82,9 @@ def test_init_and_join_write_config_and_credentials(team, server):
 def test_join_refuses_to_repoint_existing_config(team, server, capsys):
     alice, _, _ = team
     assert alice.cli("join", server, "--project", "prj_other", "--code", "x", "--name", "zed") == 2
+    # refused before reaching the server, so a mismatch can never use up the name (newcomer trial)
+    assert "points at" in capsys.readouterr().err
+    assert alice.cli("join", server, "--project", "prj_other", "--code", "x", "--name", "zed", "--force") == 2
     assert "invalid project or join code" in capsys.readouterr().err
 
 
@@ -107,21 +112,21 @@ def test_install_is_idempotent_and_preserves_foreign_hooks(tmp_path, monkeypatch
     for spec in installer.HOOK_SPECS:
         groups = settings["hooks"][spec.claude_event]
         ours = [h for g in groups for h in g["hooks"] if "ensemble hook" in h["command"]]
-        assert ours == [{"type": "command", "command": f"ensemble hook {spec.event}", "timeout": spec.timeout}]
+        assert ours == [
+            {"type": "command", "command": installer.launcher(f"hook {spec.event}"), "timeout": spec.timeout}
+        ]
     pre = [g for g in settings["hooks"]["PreToolUse"] if g is not foreign and g.get("matcher") != "Bash"]
     assert pre[0]["matcher"] == "Edit|Write|MultiEdit|NotebookEdit"
     mcp = json.loads((tmp_path / ".mcp.json").read_text())["mcpServers"]
-    assert mcp == {"other": {"command": "x"}, "ensemble": {"command": "ensemble", "args": ["mcp"]}}
+    assert mcp == {"other": {"command": "x"}, "ensemble": installer.mcp_entry("project")}
 
-    # switching to local scope moves our hooks, never duplicating them
+    # a local install next to committed hooks leaves the committed files alone
     assert cli.main(["install", "--scope", "local"]) == 0
-    assert "Removed Ensemble hooks from .claude/settings.json" in capsys.readouterr().out
-    local = json.loads((claude / "settings.local.json").read_text())
-    assert sys.executable in local["hooks"]["SessionStart"][0]["hooks"][0]["command"]
-    assert json.loads((claude / "settings.json").read_text()) == {"model": "opus", "hooks": {"PreToolUse": [foreign]}}
+    assert (claude / "settings.json").read_text() == first
+    assert not (claude / "settings.local.json").exists()
 
     assert cli.main(["uninstall"]) == 0
-    assert "hooks" not in json.loads((claude / "settings.local.json").read_text())
+    assert json.loads((claude / "settings.json").read_text()) == {"model": "opus", "hooks": {"PreToolUse": [foreign]}}
     assert json.loads((tmp_path / ".mcp.json").read_text()) == {"mcpServers": {"other": {"command": "x"}}}
     capsys.readouterr()
     assert cli.main(["uninstall"]) == 0
@@ -237,3 +242,149 @@ def test_token_rotation_saves_the_new_token_and_revoke_locks_a_member_out(team, 
     assert bob.cli("status") == 2  # token rejected
     assert alice.cli("join-code", "rotate") == 0
     assert "new join code" in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------- up / down
+
+
+def _free_port() -> int:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+@pytest.mark.skipif(not HAS_GIT, reason="git not installed")
+def test_up_takes_a_plain_repo_to_a_working_project_and_is_idempotent(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    repo = tmp_path / "my-app"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Ada Lovelace"], cwd=repo, check=True)
+    monkeypatch.chdir(repo)
+    port = _free_port()
+    try:
+        assert cli.main(["up", "--port", str(port)]) == 0
+        first = capsys.readouterr().out
+        assert "Started a local server" in first
+        assert "Created project my-app as ada-lovelace (admin)" in first
+        assert "--code " in first  # the join line for other clones
+        cfg = load_config(str(repo))
+        assert cfg.complete
+        assert cfg.member == "ada-lovelace"
+        assert installer.inspect(str(repo)).mcp_registered
+        assert installer.inspect(str(repo)).hook_events.keys() == {"local"}  # one machine: nothing to commit
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True, check=True)
+        assert status.stdout == ""  # and nothing for git to show
+        assert cli.main(["status"]) == 0
+
+        assert cli.main(["up", "--port", str(port)]) == 0  # again: nothing new, same project
+        again = capsys.readouterr().out
+        assert "Already on Ensemble" in again
+        assert "already installed" in again
+        assert "--code " not in again  # a repair run doesn't spill the join code into logs again
+        assert cli.main(["up", "--port", str(port), "--judge", "off"]) == 0  # restarts the server with it
+        assert "Semantic judge: off" in capsys.readouterr().out
+        assert json.loads((tmp_path / "data" / "ensemble" / "local.json").read_text())["semantic"] == "off"
+        assert cli.main(["status"]) == 0  # the restarted server kept the project
+        capsys.readouterr()
+        assert "--show-join" in again
+        assert cli.main(["up", "--port", str(port), "--show-join"]) == 0
+        assert "--code " in capsys.readouterr().out
+        assert load_config(str(repo)).project_id == cfg.project_id
+        token = (tmp_path / "data" / "ensemble" / "admin_token").stat()
+        assert token.st_mode & 0o077 == 0  # the admin token is private
+
+        # a second worktree of the same repo (where parallel agents usually run) joins the same project
+        subprocess.run(
+            ["git", "commit", "-q", "--allow-empty", "-m", "start"],
+            cwd=repo,
+            check=True,
+            env={**os.environ, "GIT_AUTHOR_EMAIL": "a@x", "GIT_COMMITTER_EMAIL": "a@x"},
+        )
+        other = tmp_path / "my-app-2"
+        subprocess.run(["git", "worktree", "add", "-q", str(other)], cwd=repo, check=True)
+        monkeypatch.chdir(other)
+        assert cli.main(["up", "--port", str(port)]) == 0
+        joined = capsys.readouterr().out
+        assert "Using the project of worktree" in joined
+        assert "Already on Ensemble" not in joined
+        assert load_config(str(other)).project_id == cfg.project_id
+    finally:
+        assert cli.main(["down"]) == 0
+    assert "Stopped the local server" in capsys.readouterr().out
+    assert cli.main(["down"]) == 0
+    assert "No local server" in capsys.readouterr().out
+
+
+def test_up_outside_a_repo_says_what_to_do(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["up"]) == 2
+    assert "inside a git repository" in capsys.readouterr().err
+
+
+def test_a_missing_mcp_extra_is_reported_not_a_traceback(tmp_path, monkeypatch, capsys):
+    """From the newcomer trial: the documented client install lacked the `mcp` extra, so the MCP server
+    crashed with a traceback while `doctor` reported everything fine."""
+    import importlib.util
+
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: None if name == "mcp" else real(name, *a))
+    assert cli.main(["mcp"]) == 2
+    assert "ensemble-agents[mcp]" in capsys.readouterr().err
+    assert not installer.mcp_importable()
+
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["install"]) == 0
+    assert "won't get the ensemble tools" in capsys.readouterr().out
+    assert cli.main(["doctor"]) == 1
+    assert "✗ MCP server can start" in capsys.readouterr().out
+
+
+def test_printed_commands_work_without_ensemble_on_path(monkeypatch, tmp_path):
+    """From the newcomer trial: `up` told venv users to run `ensemble status`, which their shell can't find."""
+    from ensemble.cli import output
+
+    script = tmp_path / "venv" / "bin" / "ensemble"
+    script.parent.mkdir(parents=True)
+    script.write_text("#!/bin/sh\n")
+    monkeypatch.setattr(output.sys, "argv", [str(script)])
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    assert output.me() == str(script)
+    monkeypatch.setenv("PATH", str(script.parent))
+    script.chmod(0o755)
+    assert output.me() == "ensemble"
+    monkeypatch.setattr(output.sys, "argv", ["/x/ensemble/__main__.py"])
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    assert output.me().endswith(" -m ensemble")
+
+
+def test_doctor_says_why_the_mcp_entry_is_missing(tmp_path, monkeypatch, capsys):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    monkeypatch.chdir(tmp_path)
+    cli.main(["doctor"])
+    assert "MCP server entry in .mcp.json (the file is missing)" in capsys.readouterr().out
+    (tmp_path / ".mcp.json").write_text('{"mcpServers": {}}')
+    cli.main(["doctor"])
+    assert "(no `ensemble` server in it)" in capsys.readouterr().out
+
+
+def test_up_remembers_a_local_model_judge(tmp_path, monkeypatch):
+    from ensemble.cli.commands import quickstart
+    from ensemble.cli.context import CliError
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    for var in ("ENSEMBLE_SEMANTIC", "ENSEMBLE_JUDGE_URL", "ENSEMBLE_JUDGE_MODEL", "ENSEMBLE_CLAUDE_BIN"):
+        monkeypatch.delenv(var, raising=False)
+    with pytest.raises(CliError, match="--judge-url"):
+        quickstart.set_judge("openai", "", "qwen3:8b")
+    quickstart.set_judge("openai", "http://localhost:11434/v1", "qwen3:8b")
+    assert quickstart.server_env() == {
+        "ENSEMBLE_SEMANTIC": "openai",
+        "ENSEMBLE_JUDGE_URL": "http://localhost:11434/v1",
+        "ENSEMBLE_JUDGE_MODEL": "qwen3:8b",
+    }
+    quickstart.set_judge("off")
+    assert quickstart.server_env() == {"ENSEMBLE_SEMANTIC": "off"}

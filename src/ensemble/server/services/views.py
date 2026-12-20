@@ -21,7 +21,8 @@ BRIEFING_LIMIT: Final = 6000
 
 PROTOCOL: Final = (
     "## Protocol\n"
-    "- Before multi-file work, call the ensemble MCP tool `declare_intent` (title, files/globs, symbols). "
+    "- Before multi-file work, call the ensemble MCP tool `declare_intent` (title, files/globs, symbols; "
+    "in the description, name any helper you will write so teammates writing the same are told). "
     "Use `claim_mode: exclusive` only for risky refactors/migrations.\n"
     "- Edits are checked automatically; if an edit is blocked, do not work around it — coordinate via "
     "`request_handoff` / `send_message`, or ask the user.\n"
@@ -98,12 +99,11 @@ class ViewService:
 
         intents = [i for i in status["intents"] if i["session_id"] != session_id]
         if intents:
-            lines.append("\n## Declared work (intents)")
+            lines.append("\n## Work in progress (intents; inferred = from the agent's prompt and edits)")
             for intent in intents[:15]:
                 scope = f" — scope: {', '.join(f'`{p}`' for p in intent['scope'][:5])}" if intent["scope"] else ""
-                lines.append(
-                    f"- [{intent['status']}] **{intent['member_name']}**: {quote(intent['title'], 160)}{scope}"
-                )
+                state = f"{intent['status']}, inferred" if intent["implicit"] else intent["status"]
+                lines.append(f"- [{state}] **{intent['member_name']}**: {quote(intent['title'], 160)}{scope}")
 
         theirs = [c for c in status["claims"] if c["session_id"] != session_id]
         explicit = [c for c in theirs if c["source"] != "auto"]

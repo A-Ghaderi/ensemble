@@ -57,11 +57,23 @@ def to_repo_path(raw: str, project: Project) -> str:
     return rel if rel is not None else to_repo_pattern(raw, project.root)
 
 
-def write_repo_config(root: str, server: str, project_id: str, *, force: bool) -> str:
+def check_repo_config(root: str, server: str, project_id: str, *, force: bool) -> None:
+    """Raise the error :func:`write_repo_config` would, without writing (check before changing the server)."""
+    current = _read_object(os.path.join(root, REPO_CONFIG_DIR, REPO_CONFIG_FILE))
+    wanted = {"server": server.rstrip("/"), "project_id": project_id}
+    if current and {k: current.get(k) for k in wanted} != wanted and not force:
+        raise CliError(
+            f"this repo's .ensemble/config.json points at {current.get('server')} / {current.get('project_id')}, "
+            f"not {wanted['server']} / {project_id}. If that config is your team's, use its server URL exactly; "
+            "to switch this clone to another project, pass --force"
+        )
+
+
+def write_repo_config(root: str, server: str, project_id: str, *, force: bool, repo: str | None = None) -> str:
     """Point ``<root>/.ensemble/config.json`` at *server*/*project_id*; returns its path.
 
     Refuses to re-point a config at a different project unless *force* is set, and keeps any other
-    keys in the file.
+    keys in the file. *repo* names this repository in a multi-repo project (``""`` removes the name).
     """
     path = os.path.join(root, REPO_CONFIG_DIR, REPO_CONFIG_FILE)
     current = _read_object(path)
@@ -72,8 +84,13 @@ def write_repo_config(root: str, server: str, project_id: str, *, force: bool) -
         )
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
+    data: dict[str, Any] = {**current, **wanted}
+    if repo is not None:
+        data.pop("repo", None)
+        if repo:
+            data["repo"] = repo
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({**current, **wanted}, f, indent=2)
+        json.dump(data, f, indent=2)
         f.write("\n")
     os.replace(tmp, path)
     return path

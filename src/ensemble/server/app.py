@@ -27,9 +27,10 @@ from .api.feed import ChangeFeed
 from .api.limits import RateLimiter, request_rate
 from .api.stream import StreamTickets
 from .github import GitHubApp, GitHubGateway
+from .github_users import GitHubUsers
 from .semantic import default_judge
 from .services import Ensemble
-from .storage import Database
+from .storage import open_database
 
 log = logging.getLogger("ensemble.server")
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -53,7 +54,10 @@ def create_app(
     if service is None and github is None:
         github = GitHubApp.from_env()
     ensemble = service or Ensemble(
-        Database(db_path or os.environ.get("ENSEMBLE_DB", "ensemble.db")), judge=default_judge(), github=github
+        open_database(db_path or os.environ.get("ENSEMBLE_DB", "ensemble.db")),
+        judge=default_judge(),
+        github=github,
+        github_users=GitHubUsers.from_env(),
     )
 
     app = FastAPI(
@@ -64,6 +68,7 @@ def create_app(
         lifespan=_lifespan,
     )
     app.state.ensemble = ensemble
+    app.state.owns_database = service is None  # opened here, so closed here (an embedded Postgres stops)
     app.state.admin_token = admin_token
     app.state.github_webhook_secret = github_webhook_secret or os.environ.get("ENSEMBLE_GITHUB_WEBHOOK_SECRET", "")
     app.state.feed = feed = ChangeFeed()
@@ -93,6 +98,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         stop.set()
+        if app.state.owns_database:
+            # explicitly: uvicorn re-raises SIGTERM after shutdown, so exit handlers may never run
+            ensemble.db.close()
 
 
 def _refresh_pulls(ensemble: Ensemble, stop: threading.Event, interval: float) -> None:

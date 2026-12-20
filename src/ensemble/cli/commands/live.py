@@ -55,7 +55,8 @@ def daemon(a: argparse.Namespace) -> int:
         dump_json(reply or {"running": False})
         return 0 if reply else 1
     if not reply:
-        out(f"{BAD} no daemon for {runtime.root} (start it with `ensemble daemon start`)")
+        out(f"- no daemon running for {runtime.root}")
+        out("  (normal until the first Claude Code session starts it; or run `ensemble daemon start`)")
         return 1
     out(f"{OK} daemon running for {runtime.root}  (uptime {reply.get('uptime')}s)")
     out(f"  inbox:  {'live' if reply.get('inbox_live') else 'offline'}, {reply.get('pending')} pending")

@@ -17,10 +17,15 @@ from ..settings import ProjectSettings
 from ..storage import Store
 
 Clock = Callable[[], float]
+Runner = Callable[[Callable[[], None]], None]
+Scheduler = Callable[[float, Callable[[], None]], None]
+"""Runs a task off the request path (a thread pool on the server; inline in tests)."""
 
 MAX_SYMBOLS_PER_CHECK = 20
 MAX_PATTERNS = 50
 MAX_SYMBOLS = 50
+MAX_SIGNATURES = 30
+SIGNATURE_LIMIT = 200
 TITLE_LIMIT = 200
 TEXT_LIMIT = 4000
 
@@ -32,6 +37,9 @@ class ServiceContext:
     store: Store
     clock: Clock
     judge: Judge
+    background: Runner
+    later: Scheduler
+    """Run a task in the background after a delay (seconds)."""
 
     def now(self) -> float:
         return self.clock()
@@ -69,6 +77,11 @@ class ServiceContext:
         self, project_id: str, statuses: Sequence[IntentStatus] = LIVE_INTENT_STATUSES
     ) -> list[IntentRecord]:
         return self.store.intents.with_status(project_id, statuses)
+
+    def declared_intents(self, project_id: str) -> list[IntentRecord]:
+        """Live intents someone declared. Inferred ones add nothing to file-level checks: the edits they
+        come from already count there."""
+        return [i for i in self.intents_with_status(project_id) if not i["implicit"]]
 
     # ------------------------------------------------------------------ events
 
@@ -121,6 +134,10 @@ def clean_symbols(raw: Sequence[str] | None, limit: int = MAX_SYMBOLS) -> list[s
 # --------------------------------------------------------------------------- event payloads
 
 
+def clean_signatures(raw: Sequence[str] | None, limit: int = MAX_SIGNATURES) -> list[str]:
+    return [" ".join(s.split())[:SIGNATURE_LIMIT] for s in raw or () if s and s.strip()][:limit]
+
+
 def intent_summary(intent: IntentRecord) -> JSONObject:
     return {
         "id": intent["id"],
@@ -129,6 +146,7 @@ def intent_summary(intent: IntentRecord) -> JSONObject:
         "scope": intent["scope"][:10],
         "member": intent["member_name"],
         "session_id": intent["session_id"],
+        "implicit": intent.get("implicit", False),
     }
 
 

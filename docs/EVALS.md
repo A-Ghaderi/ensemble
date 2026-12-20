@@ -3,6 +3,12 @@
 Two scripts measure the live-mode features against reality rather than against our own unit tests.
 `make eval` runs both. CI runs a smaller merge-prediction eval and fails below F1 0.95.
 
+For an end-to-end test with real coding agents (five headless Claude Code teammates on Click, with and
+without Ensemble, plus a red team), see [TEAM_TRIAL.md](TEAM_TRIAL.md). In that trial, real rebase
+conflicts were predicted with 94% recall and 61% precision per (teammate, file). Whether newcomers can
+set Ensemble up from the docs alone is tested in [NEWCOMER_TRIAL.md](NEWCOMER_TRIAL.md); work that
+collides without sharing files, in [SEMANTIC_TRIAL.md](SEMANTIC_TRIAL.md).
+
 ## Merge-conflict prediction vs real `git merge`
 
 `scripts/eval_merge_prediction.py`

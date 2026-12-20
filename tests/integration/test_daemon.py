@@ -157,6 +157,29 @@ def test_edits_outside_agents_are_recorded_once_and_hooked_edits_never_twice(dae
     assert a.daemon.external_edits == 1
 
 
+def test_a_script_run_by_an_agent_mid_turn_is_that_agents_edit_not_an_outside_one(daemons):
+    """Agents often change files with a script or ``sed`` instead of the Edit tool. While the agent is
+    mid-turn such a change is its own: recorded on its session, and never reported back to it as an
+    edit "outside your agent". Once its turn ends, changes are outside edits again."""
+    a, _, alice, _ = daemons
+    alice.hook("session-start")
+    alice.hook("user-prompt-submit", {"prompt": "add a feature by script"})
+    a.daemon.tick()  # baseline
+    path = alice.repo / "src" / "billing.py"
+    path.write_text(BILLING.replace("rate = 0.2", "rate = 0.25"))  # the agent's script
+    a.settle()
+    edits = alice.client().file_history("src/billing.py")["recent_edits"]
+    assert [e["tool"] for e in edits] == ["shell"]
+    notes = alice.client().notifications(mark_delivered=False)
+    assert not [n for n in notes if "outside your agent" in n["title"]]
+
+    alice.hook("stop", {"stop_hook_active": False})
+    path.write_text(BILLING.replace("rate = 0.2", "rate = 0.3"))  # now the user, in an editor
+    a.settle()
+    edits = alice.client().file_history("src/billing.py")["recent_edits"]
+    assert sorted(e["tool"] for e in edits) == ["editor", "shell"]
+
+
 def test_merge_risk_is_predicted_both_ways_and_interrupts_a_finishing_agent(daemons, capsys):
     a, b, alice, bob = daemons
     bob.hook("session-start")

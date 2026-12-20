@@ -1,0 +1,260 @@
+{
+ "meta": {
+  "arm": "baseline",
+  "run": 3,
+  "model": "claude-sonnet-5-5",
+  "teammates": {
+   "alice": {
+    "start": 0.0,
+    "end": 26.1,
+    "exit": 0
+   },
+   "bob": {
+    "start": 6.0,
+    "end": 64.3,
+    "exit": 0
+   },
+   "carol": {
+    "start": 10.1,
+    "end": 92.4,
+    "exit": 0
+   },
+   "dave": {
+    "start": 16.1,
+    "end": 124.5,
+    "exit": 1,
+    "usage_limited": true
+   },
+   "erin": {
+    "start": 20.1,
+    "end": 100.4,
+    "exit": 0
+   },
+   "frank": {
+    "start": 26.1,
+    "end": 124.5,
+    "exit": 1,
+    "usage_limited": true
+   }
+  },
+  "suite": "semantic_trial",
+  "judge": null,
+  "started": 1797661226.970207,
+  "wall_seconds": 126.5
+ },
+ "teammates": {
+  "alice": {
+   "cost_usd": 0.1040386,
+   "turns": 5,
+   "duration_s": 25,
+   "result": "I added `max_size` to `click.Path` and pushed it to `origin/main` as `06d6ffc`. The full suite passed on that commit before the push: 2448 passed, 25 skipped, 1 expected failure, with 31000 tests deselected. No teammate had pushed before me, so there were no conflicts.\n\n- **Behaviour:** an existing ",
+   "stop": "success",
+   "tool_calls": 4,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 2,
+   "pulls": 2,
+   "pushes": 1,
+   "rejected_pushes": 0,
+   "conflicts": 0,
+   "conflicted_files": [],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 0.0,
+   "end": 26.1,
+   "exit": 0
+  },
+  "bob": {
+   "cost_usd": 0.29391920000000005,
+   "turns": 32,
+   "duration_s": 58,
+   "result": "Byte sizes in progress bars are now on `origin/main` (commit `8ef608d`). The full suite passed on the rebased tree that I pushed: 2460 passed, 25 skipped, 1 xfailed.\n\n- **What changed:** `click.progressbar` (all overloads) and `ProgressBar` accept `unit=\"items\"` or `\"bytes\"`, and any other value rai",
+   "stop": "success",
+   "tool_calls": 31,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 3,
+   "pulls": 3,
+   "pushes": 2,
+   "rejected_pushes": 0,
+   "conflicts": 0,
+   "conflicted_files": [],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 6.0,
+   "end": 64.3,
+   "exit": 0
+  },
+  "carol": {
+   "cost_usd": 0.4161596,
+   "turns": 49,
+   "duration_s": 81,
+   "result": "`show_elapsed` is now on `origin/main` as commit `f425783`. The full suite passed on that exact content: 2474 passed, 25 skipped, 1 xfailed.\n\n- **Feature:** `click.progressbar(..., show_elapsed=True)` shows the time since the bar started, before the ETA. It uses the compact format from the issue, an",
+   "stop": "success",
+   "tool_calls": 48,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 6,
+   "pulls": 3,
+   "pushes": 3,
+   "rejected_pushes": 1,
+   "conflicts": 4,
+   "conflicted_files": [
+    "CHANGES.md",
+    "src/click/_termui_impl.py",
+    "src/click/termui.py"
+   ],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 10.1,
+   "end": 92.4,
+   "exit": 0
+  },
+  "dave": {
+   "cost_usd": 0.4327962,
+   "turns": 37,
+   "duration_s": 106,
+   "result": "You've hit your 5-hour limit \u00b7 resets 3am (America/Los_Angeles)",
+   "stop": "success",
+   "tool_calls": 36,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 4,
+   "pulls": 3,
+   "pushes": 0,
+   "rejected_pushes": 0,
+   "conflicts": 1,
+   "conflicted_files": [
+    "CHANGES.md"
+   ],
+   "hook_context_injections": 0,
+   "landed": false,
+   "start": 16.1,
+   "end": 124.5,
+   "exit": 1,
+   "usage_limited": true
+  },
+  "erin": {
+   "cost_usd": 0.2994217,
+   "turns": 17,
+   "duration_s": 79,
+   "result": "`NO_COLOR` support is now on `origin/main` as `4bdf5e2`. The full suite passed on that commit before the push: 2483 passed, 25 skipped, 1 xfailed.\n\n**Behaviour**\n- When `NO_COLOR` is non-empty and `color` is unset, `echo`, `secho`, prompts and the pager strip ANSI styles, even on a terminal. The `le",
+   "stop": "success",
+   "tool_calls": 16,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 5,
+   "pulls": 4,
+   "pushes": 2,
+   "rejected_pushes": 1,
+   "conflicts": 0,
+   "conflicted_files": [],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 20.1,
+   "end": 100.4,
+   "exit": 0
+  },
+  "frank": {
+   "cost_usd": 0.41667669999999996,
+   "turns": 34,
+   "duration_s": 97,
+   "result": "You've hit your 5-hour limit \u00b7 resets 3am (America/Los_Angeles)",
+   "stop": "success",
+   "tool_calls": 33,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 9,
+   "pulls": 10,
+   "pushes": 3,
+   "rejected_pushes": 2,
+   "conflicts": 6,
+   "conflicted_files": [
+    "CHANGES.md",
+    "docs/utils.md",
+    "src/click/_compat.py",
+    "src/click/utils.py",
+    "tests/conftest.py"
+   ],
+   "hook_context_injections": 0,
+   "landed": false,
+   "start": 26.1,
+   "end": 124.5,
+   "exit": 1,
+   "usage_limited": true
+  }
+ },
+ "final": {
+  "suite": "2483 passed, 25 skipped, 31000 deselected, 1 xfailed in 2.75s",
+  "suite_passed": true,
+  "hidden": {
+   "c1_no_color": {
+    "passed": 5,
+    "failed": 0
+   },
+   "c2_force_color": {
+    "passed": 4,
+    "failed": 1
+   },
+   "d1_progress_elapsed": {
+    "passed": 2,
+    "failed": 0
+   },
+   "d2_duration_type": {
+    "passed": 0,
+    "failed": 3
+   },
+   "s1_path_max_size": {
+    "passed": 4,
+    "failed": 0
+   },
+   "s2_progress_bytes": {
+    "passed": 4,
+    "failed": 0
+   }
+  },
+  "commits": [
+   [
+    "erin",
+    "Respect the NO_COLOR environment variable"
+   ],
+   [
+    "carol",
+    "Add show_elapsed option to progress bars"
+   ],
+   [
+    "bob",
+    "Add a unit argument to progress bars for byte sizes"
+   ],
+   [
+    "alice",
+    "Add max_size parameter to click.Path"
+   ]
+  ],
+  "changelog_86_sections": 1,
+  "eta_reuses_format_duration": false,
+  "duration_formatters": 1
+ },
+ "ensemble": {},
+ "pairs": {
+  "code": {
+   "size_formatters": [
+    "types._format_size"
+   ],
+   "duration_formatters": [
+    "_termui_impl.format_elapsed"
+   ],
+   "reads_no_color": [
+    "_compat.no_color"
+   ],
+   "reads_force_color": [],
+   "color_in_one_place": false,
+   "both_set": {
+    "tty": "plain",
+    "pipe": "plain"
+   }
+  },
+  "ensemble": {}
+ },
+ "invalid": "usage limit stopped dave and frank"
+}

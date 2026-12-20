@@ -46,6 +46,8 @@
  * @property {string} description
  * @property {string[]} scope
  * @property {string[]} symbols
+ * @property {boolean} [implicit]       inferred from the agent's prompt and edits (it declared nothing)
+ * @property {string[]} [signatures]   header lines of the definitions its session wrote
  * @property {IntentStatus} status
  * @property {string | null} handoff_note
  * @property {number} created_at

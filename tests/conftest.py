@@ -5,6 +5,9 @@ Kept deliberately small and collision-free: other test modules may define their 
 
 from __future__ import annotations
 
+import itertools
+import os
+
 import pytest
 
 from ensemble.server.semantic import lexical_judge
@@ -19,6 +22,8 @@ def _no_network_judge(monkeypatch):
     monkeypatch.setenv("ENSEMBLE_SEMANTIC", "off")
     monkeypatch.setenv("ENSEMBLE_DAEMON", "off")  # hooks must not spawn background daemons from tests
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    # `ensemble down` removes a login service: never the developer's real one
+    monkeypatch.setattr("ensemble.cli.service.supported", lambda: None)
 
 
 @pytest.fixture
@@ -26,11 +31,35 @@ def clock() -> FakeClock:
     return FakeClock()
 
 
+@pytest.fixture(scope="session")
+def postgres_server(tmp_path_factory):
+    """One embedded Postgres for the run (``ENSEMBLE_TEST_POSTGRES=1``): `db` gets a fresh database in it."""
+    pgserver = pytest.importorskip("pgserver")
+    server = pgserver.get_server(tmp_path_factory.mktemp("pg"), cleanup_mode="stop")
+    yield server
+    server.cleanup()
+
+
 @pytest.fixture
-def db():
-    d = Database(":memory:")
+def db(request):
+    """An empty database: SQLite in memory, or with ``ENSEMBLE_TEST_POSTGRES=1`` a new Postgres database."""
+    if os.environ.get("ENSEMBLE_TEST_POSTGRES") != "1":
+        d = Database(":memory:")
+        yield d
+        d.close()
+        return
+    from ensemble.server.storage.postgres import PostgresDatabase
+
+    server = request.getfixturevalue("postgres_server")
+    name = f"t{next(_DATABASES)}"
+    server.psql(f"CREATE DATABASE {name};")
+    d = PostgresDatabase(server.get_uri(name))
     yield d
     d.close()
+    server.psql(f"DROP DATABASE {name};")
+
+
+_DATABASES = itertools.count(1)
 
 
 @pytest.fixture

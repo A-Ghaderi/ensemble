@@ -1,0 +1,4 @@
+# Secrets for the Ensemble server: keep this file private (mode 0600), never commit it.
+ENSEMBLE_ADMIN_TOKEN={{admin_token}}
+# The semantic judge (duplicate and collision detection) needs an Anthropic API key:
+# ANTHROPIC_API_KEY=

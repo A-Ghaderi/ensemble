@@ -21,6 +21,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         from ..integrations.claude_code.entry import main as hook_main  # noqa: PLC0415 (the fast path)
 
         return hook_main(args[1])
+    if len(args) == 4 and args[0] == "hook" and args[1] == "--agent":
+        from ..integrations.agents.entry import main as agent_hook_main  # noqa: PLC0415 (the fast path)
+
+        return agent_hook_main(args[2], args[3])
     from .app import main as app_main  # noqa: PLC0415
 
     return app_main(args)

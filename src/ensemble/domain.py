@@ -70,7 +70,7 @@ changed from different base versions; ``possible``: same file changed, too littl
 
 Role = Literal["admin", "member"]
 
-Agent = Literal["claude-code", "codex", "cursor", "mcp", "cli", "other"]
+Agent = Literal["claude-code", "codex", "cursor", "gemini", "aider", "mcp", "cli", "other"]
 AGENTS: Final[tuple[Agent, ...]] = get_args(Agent)
 HOOKED_AGENT: Final[Agent] = "claude-code"
 EXTERNAL_EDIT_TOOL: Final = "editor"

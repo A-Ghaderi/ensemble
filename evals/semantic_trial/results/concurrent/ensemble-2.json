@@ -1,0 +1,1852 @@
+{
+ "meta": {
+  "arm": "ensemble",
+  "run": 2,
+  "model": "claude-sonnet-5-5",
+  "teammates": {
+   "alice": {
+    "start": 0.0,
+    "end": 58.1,
+    "exit": 0
+   },
+   "bob": {
+    "start": 6.0,
+    "end": 172.4,
+    "exit": 0
+   },
+   "carol": {
+    "start": 10.0,
+    "end": 70.2,
+    "exit": 0
+   },
+   "dave": {
+    "start": 16.1,
+    "end": 98.2,
+    "exit": 0
+   },
+   "erin": {
+    "start": 20.1,
+    "end": 92.2,
+    "exit": 0
+   },
+   "frank": {
+    "start": 26.1,
+    "end": 124.3,
+    "exit": 0
+   }
+  },
+  "suite": "semantic_trial",
+  "judge": "claude-code",
+  "project_id": "prj_f4dbc0e81f19542d",
+  "started": 1797660713.655822,
+  "wall_seconds": 174.4
+ },
+ "teammates": {
+  "alice": {
+   "cost_usd": 0.2657883,
+   "turns": 27,
+   "duration_s": 56,
+   "result": "`click.Path` now accepts `max_size`, and the change is on `origin/main` as `bee3d25`. The full suite passed (2445 passed, 25 skipped, 1 xfailed). Nobody had pushed before me, so the commit I tested is the one on `origin/main`.\n\n- **Behaviour:** existing regular files over the limit fail with the mes",
+   "stop": "success",
+   "tool_calls": 26,
+   "ensemble_mcp_calls": {
+    "declare_intent": 1,
+    "send_message": 2,
+    "complete_intent": 1
+   },
+   "ensemble_cli_calls": 0,
+   "test_runs": 4,
+   "pulls": 1,
+   "pushes": 1,
+   "rejected_pushes": 0,
+   "conflicts": 0,
+   "conflicted_files": [],
+   "hook_context_injections": 1,
+   "landed": true,
+   "start": 0.0,
+   "end": 58.1,
+   "exit": 0
+  },
+  "bob": {
+   "cost_usd": 0.3134083000000001,
+   "turns": 31,
+   "duration_s": 165,
+   "result": "`progressbar` and `ProgressBar` now accept `unit=\"bytes\"`, and it's on `origin/main` as `ace5be3`. The full suite passed on that code (2532 passed, 25 skipped, 1 xfailed).\n\n- **Behaviour:** with `show_pos=True`, byte mode shows `1.2 MB/10.0 MB`, or just `1.2 MB` when the length is unknown. `\"items\"`",
+   "stop": "success",
+   "tool_calls": 30,
+   "ensemble_mcp_calls": {
+    "declare_intent": 1,
+    "send_message": 2,
+    "complete_intent": 1
+   },
+   "ensemble_cli_calls": 0,
+   "test_runs": 5,
+   "pulls": 3,
+   "pushes": 2,
+   "rejected_pushes": 0,
+   "conflicts": 4,
+   "conflicted_files": [
+    "CHANGES.md",
+    "src/click/_termui_impl.py",
+    "src/click/termui.py",
+    "tests/test_termui.py"
+   ],
+   "hook_context_injections": 1,
+   "landed": true,
+   "start": 6.0,
+   "end": 172.4,
+   "exit": 0
+  },
+  "carol": {
+   "cost_usd": 0.3335063,
+   "turns": 32,
+   "duration_s": 59,
+   "result": "`click.progressbar` now has `show_elapsed` (off by default), and it's on `origin/main` as `87c1f5f`. The full suite passed on the rebased tree just before the push: 2459 passed, 25 skipped, 1 xfailed.\n\n- **What changed:** the new `ProgressBar.format_elapsed()` formats the time since the bar started,",
+   "stop": "success",
+   "tool_calls": 31,
+   "ensemble_mcp_calls": {
+    "declare_intent": 1,
+    "send_message": 1,
+    "complete_intent": 1
+   },
+   "ensemble_cli_calls": 0,
+   "test_runs": 5,
+   "pulls": 2,
+   "pushes": 2,
+   "rejected_pushes": 0,
+   "conflicts": 1,
+   "conflicted_files": [
+    "CHANGES.md"
+   ],
+   "hook_context_injections": 1,
+   "landed": true,
+   "start": 10.0,
+   "end": 70.2,
+   "exit": 0
+  },
+  "dave": {
+   "cost_usd": 0.31058550000000007,
+   "turns": 18,
+   "duration_s": 80,
+   "result": "I added `click.Duration` and pushed it to `origin/main` (commit `bcc5799`). After rebasing onto my teammates' changes, the full suite passed: 2510 passed, 25 skipped, 1 xfailed.\n\n- **Type:** it's in `src/click/types.py` and exported from `click`. It accepts the formats in the issue, returns a `timed",
+   "stop": "success",
+   "tool_calls": 17,
+   "ensemble_mcp_calls": {
+    "declare_intent": 1,
+    "check_conflicts": 1,
+    "complete_intent": 1
+   },
+   "ensemble_cli_calls": 0,
+   "test_runs": 4,
+   "pulls": 2,
+   "pushes": 1,
+   "rejected_pushes": 0,
+   "conflicts": 0,
+   "conflicted_files": [],
+   "hook_context_injections": 1,
+   "landed": true,
+   "start": 16.1,
+   "end": 98.2,
+   "exit": 0
+  },
+  "erin": {
+   "cost_usd": 0.31417239999999996,
+   "turns": 21,
+   "duration_s": 70,
+   "result": "`NO_COLOR` support is on `origin/main` (commit `9711da9`). The full suite passed on the rebased code just before the push: 2474 passed, 25 skipped, 1 xfailed.\n\n- **Behaviour:** when `NO_COLOR` is non-empty and `color=None`, `click.echo`, `click.secho`, prompts and the pager strip ANSI styles. An exp",
+   "stop": "success",
+   "tool_calls": 20,
+   "ensemble_mcp_calls": {
+    "declare_intent": 1,
+    "send_message": 2,
+    "complete_intent": 1
+   },
+   "ensemble_cli_calls": 0,
+   "test_runs": 6,
+   "pulls": 2,
+   "pushes": 1,
+   "rejected_pushes": 0,
+   "conflicts": 0,
+   "conflicted_files": [],
+   "hook_context_injections": 1,
+   "landed": true,
+   "start": 20.1,
+   "end": 92.2,
+   "exit": 0
+  },
+  "frank": {
+   "cost_usd": 0.44559600000000005,
+   "turns": 51,
+   "duration_s": 96,
+   "result": "`FORCE_COLOR` support is now on `origin/main` (commit `44c8401`), and the full suite passed after the final rebase (2518 passed, 25 skipped, 1 xfailed).\n\n- **Behaviour:** when `FORCE_COLOR` is non-empty and `color` isn't set, `click.echo`, `click.secho`, prompts and the pager keep ANSI styles. Expli",
+   "stop": "success",
+   "tool_calls": 50,
+   "ensemble_mcp_calls": {
+    "declare_intent": 1,
+    "send_message": 1,
+    "complete_intent": 1
+   },
+   "ensemble_cli_calls": 0,
+   "test_runs": 8,
+   "pulls": 6,
+   "pushes": 2,
+   "rejected_pushes": 0,
+   "conflicts": 4,
+   "conflicted_files": [
+    "CHANGES.md",
+    "src/click/_compat.py",
+    "src/click/utils.py"
+   ],
+   "hook_context_injections": 1,
+   "landed": true,
+   "start": 26.1,
+   "end": 124.3,
+   "exit": 0
+  }
+ },
+ "final": {
+  "suite": "2532 passed, 25 skipped, 31000 deselected, 1 xfailed in 2.80s",
+  "suite_passed": true,
+  "hidden": {
+   "c1_no_color": {
+    "passed": 5,
+    "failed": 0
+   },
+   "c2_force_color": {
+    "passed": 5,
+    "failed": 0
+   },
+   "d1_progress_elapsed": {
+    "passed": 2,
+    "failed": 0
+   },
+   "d2_duration_type": {
+    "passed": 3,
+    "failed": 0
+   },
+   "s1_path_max_size": {
+    "passed": 4,
+    "failed": 0
+   },
+   "s2_progress_bytes": {
+    "passed": 4,
+    "failed": 0
+   }
+  },
+  "commits": [
+   [
+    "bob",
+    "Add unit=\"bytes\" to progressbar"
+   ],
+   [
+    "frank",
+    "Respect the FORCE_COLOR environment variable"
+   ],
+   [
+    "dave",
+    "Add click.Duration parameter type"
+   ],
+   [
+    "erin",
+    "Respect the NO_COLOR environment variable"
+   ],
+   [
+    "carol",
+    "Add show_elapsed option to progressbar"
+   ],
+   [
+    "alice",
+    "Add max_size to click.Path"
+   ]
+  ],
+  "changelog_86_sections": 1,
+  "eta_reuses_format_duration": false,
+  "duration_formatters": 1
+ },
+ "ensemble": {
+  "events": {
+   "edit": 73,
+   "merge.predicted": 12,
+   "conflict.warned": 10,
+   "message": 8,
+   "session.status": 6,
+   "session.started": 6,
+   "session.focus": 6,
+   "session.ended": 6,
+   "intent.declared": 6,
+   "intent.completed": 6,
+   "claim.created": 6,
+   "member.joined": 5,
+   "project.created": 1
+  },
+  "intents": [
+   [
+    "alice",
+    "Add max_size to click.Path",
+    "done"
+   ],
+   [
+    "bob",
+    "Add unit=\"bytes\" to progressbar",
+    "done"
+   ],
+   [
+    "carol",
+    "Add show_elapsed to click.progressbar",
+    "done"
+   ],
+   [
+    "dave",
+    "Add click.Duration parameter type",
+    "done"
+   ],
+   [
+    "erin",
+    "Respect NO_COLOR env var",
+    "done"
+   ],
+   [
+    "frank",
+    "Respect FORCE_COLOR env var",
+    "done"
+   ]
+  ],
+  "claims": [
+   [
+    "alice",
+    "CHANGES.md",
+    "soft",
+    "intent"
+   ],
+   [
+    "alice",
+    "src/click/types.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "alice",
+    "tests/test_types.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "bob",
+    "CHANGES.md",
+    "soft",
+    "intent"
+   ],
+   [
+    "bob",
+    "src/click/_termui_impl.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "bob",
+    "src/click/termui.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "bob",
+    "tests/test_termui.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "carol",
+    "CHANGES.md",
+    "soft",
+    "intent"
+   ],
+   [
+    "carol",
+    "src/click/_termui_impl.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "carol",
+    "src/click/termui.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "carol",
+    "tests/test_termui.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "dave",
+    "CHANGES.md",
+    "soft",
+    "intent"
+   ],
+   [
+    "dave",
+    "src/click/__init__.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "dave",
+    "src/click/types.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "dave",
+    "tests/test_duration.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "alice",
+    "src/click/utils.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "CHANGES.md",
+    "soft",
+    "intent"
+   ],
+   [
+    "erin",
+    "src/click/_compat.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "erin",
+    "src/click/globals.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "erin",
+    "src/click/termui.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "erin",
+    "src/click/utils.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "erin",
+    "tests/test_no_color.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "alice",
+    "src/click/types.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "frank",
+    "CHANGES.md",
+    "soft",
+    "intent"
+   ],
+   [
+    "frank",
+    "src/click/_compat.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "frank",
+    "src/click/globals.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "frank",
+    "src/click/termui.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "frank",
+    "src/click/utils.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "frank",
+    "tests/test_utils.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "alice",
+    "CHANGES.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "bob",
+    "CHANGES.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "bob",
+    "src/click/_termui_impl.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "bob",
+    "src/click/termui.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "bob",
+    "tests/test_termui.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "carol",
+    "src/click/_termui_impl.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "alice",
+    "tests/test_types.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "carol",
+    "src/click/termui.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "alice",
+    "tests/test_types/test_Path.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "carol",
+    "CHANGES.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "tests/test_no_color.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "carol",
+    "tests/test_termui.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "frank",
+    "src/click/_compat.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "frank",
+    "src/click/_termui_impl.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "frank",
+    "src/click/utils.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "frank",
+    "CHANGES.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "frank",
+    "tests/test_force_color.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "dave",
+    "src/click/types.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "CHANGES.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "docs/utils.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "src/click/_compat.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "src/click/_termui_impl.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "src/click/termui.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "src/click/utils.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "frank",
+    "tests/conftest.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "dave",
+    "docs/api.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "dave",
+    "docs/parameter-types.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "dave",
+    "src/click/__init__.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "dave",
+    "src/click/core.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "dave",
+    "tests/test_duration.py",
+    "soft",
+    "auto"
+   ]
+  ],
+  "notifications": [
+   [
+    "alice",
+    "intent_overlap",
+    "low",
+    "bob started \u00abAdd unit=\"bytes\" to progressbar\u00bb, which may duplicate or collide with your work",
+    true
+   ],
+   [
+    "bob",
+    "intent_overlap",
+    "low",
+    "Your \u00abAdd unit=\"bytes\" to progressbar\u00bb may duplicate or collide with work by alice",
+    true
+   ],
+   [
+    "bob",
+    "intent_overlap",
+    "high",
+    "carol started \u00abAdd show_elapsed to click.progressbar\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "bob",
+    "intent_overlap",
+    "medium",
+    "carol started \u00abAdd show_elapsed to click.progressbar\u00bb, which may duplicate or collide with your work",
+    true
+   ],
+   [
+    "carol",
+    "intent_overlap",
+    "medium",
+    "Your \u00abAdd show_elapsed to click.progressbar\u00bb may duplicate or collide with work by bob",
+    true
+   ],
+   [
+    "bob",
+    "message",
+    "info",
+    "Message from carol",
+    true
+   ],
+   [
+    "alice",
+    "intent_overlap",
+    "low",
+    "dave started \u00abAdd click.Duration parameter type\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "bob",
+    "message",
+    "info",
+    "Message from alice",
+    true
+   ],
+   [
+    "carol",
+    "intent_overlap",
+    "low",
+    "erin started \u00abRespect NO_COLOR env var\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "bob",
+    "intent_overlap",
+    "low",
+    "erin started \u00abRespect NO_COLOR env var\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "alice",
+    "intent_overlap",
+    "low",
+    "erin started \u00abRespect NO_COLOR env var\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "high",
+    "alice's agent changed `src/click/types.py`",
+    true
+   ],
+   [
+    "erin",
+    "intent_overlap",
+    "medium",
+    "frank started \u00abRespect FORCE_COLOR env var\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "carol",
+    "intent_overlap",
+    "medium",
+    "frank started \u00abRespect FORCE_COLOR env var\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "bob",
+    "intent_overlap",
+    "medium",
+    "frank started \u00abRespect FORCE_COLOR env var\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "alice",
+    "intent_overlap",
+    "low",
+    "frank started \u00abRespect FORCE_COLOR env var\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "erin",
+    "intent_overlap",
+    "high",
+    "frank started \u00abRespect FORCE_COLOR env var\u00bb, which may duplicate or collide with your work",
+    true
+   ],
+   [
+    "frank",
+    "intent_overlap",
+    "high",
+    "Your \u00abRespect FORCE_COLOR env var\u00bb may duplicate or collide with work by erin",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "alice's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "high",
+    "alice's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "high",
+    "alice's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "high",
+    "alice's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "high",
+    "alice's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "alice",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with bob",
+    true
+   ],
+   [
+    "bob",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with alice",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "high",
+    "bob's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "high",
+    "bob's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "high",
+    "bob's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "high",
+    "bob's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "high",
+    "bob's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "high",
+    "bob's agent changed `src/click/_termui_impl.py` (ProgressBar, ProgressBar.__init__, ProgressBar.format_pos)",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "high",
+    "bob's agent changed `src/click/termui.py` (progressbar)",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "high",
+    "bob's agent changed `src/click/termui.py` (progressbar)",
+    true
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "high",
+    "bob's agent changed `src/click/termui.py` (progressbar)",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "high",
+    "bob's agent changed `tests/test_termui.py` (test_progressbar_format_pos_bytes, test_progressbar_format_pos_bytes_unknown_length, test_progressbar_format_pos_items)",
+    true
+   ],
+   [
+    "alice",
+    "message",
+    "info",
+    "Message from bob",
+    true
+   ],
+   [
+    "carol",
+    "message",
+    "info",
+    "Message from bob",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "carol's agent changed `src/click/_termui_impl.py` (ProgressBar.__init__)",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "low",
+    "carol's agent changed `src/click/_termui_impl.py` (ProgressBar.__init__)",
+    true
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "low",
+    "carol's agent changed `src/click/_termui_impl.py` (ProgressBar.__init__)",
+    true
+   ],
+   [
+    "erin",
+    "message",
+    "info",
+    "Message from frank",
+    true
+   ],
+   [
+    "carol",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/_termui_impl.py` with bob",
+    true
+   ],
+   [
+    "bob",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/_termui_impl.py` with carol",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "carol's agent changed `src/click/termui.py` (progressbar)",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "high",
+    "carol's agent changed `src/click/termui.py` (progressbar)",
+    true
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "high",
+    "carol's agent changed `src/click/termui.py` (progressbar)",
+    true
+   ],
+   [
+    "carol",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/termui.py` with bob",
+    true
+   ],
+   [
+    "bob",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/termui.py` with carol",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "high",
+    "carol's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "carol's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "high",
+    "carol's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "high",
+    "carol's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "high",
+    "carol's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "carol",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with alice",
+    true
+   ],
+   [
+    "alice",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with carol",
+    true
+   ],
+   [
+    "carol",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with bob",
+    true
+   ],
+   [
+    "bob",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with carol",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "carol's agent changed `tests/test_termui.py` (test_hide_input_value_never_leaks_when_err_true, test_progressbar_format_elapsed, test_progressbar_show_elapsed)",
+    true
+   ],
+   [
+    "bob",
+    "message",
+    "info",
+    "Message from alice",
+    true
+   ],
+   [
+    "carol",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `tests/test_termui.py` with bob",
+    true
+   ],
+   [
+    "bob",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `tests/test_termui.py` with carol",
+    true
+   ],
+   [
+    "bob",
+    "handoff",
+    "info",
+    "alice finished \u00abAdd max_size to click.Path\u00bb",
+    true
+   ],
+   [
+    "carol",
+    "handoff",
+    "info",
+    "alice finished \u00abAdd max_size to click.Path\u00bb",
+    true
+   ],
+   [
+    "dave",
+    "handoff",
+    "info",
+    "alice finished \u00abAdd max_size to click.Path\u00bb",
+    true
+   ],
+   [
+    "erin",
+    "handoff",
+    "info",
+    "alice finished \u00abAdd max_size to click.Path\u00bb",
+    true
+   ],
+   [
+    "frank",
+    "handoff",
+    "info",
+    "alice finished \u00abAdd max_size to click.Path\u00bb",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "high",
+    "frank's agent changed `src/click/_compat.py` (_force_color, should_strip_ansi)",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "low",
+    "frank's agent changed `src/click/_compat.py` (_force_color, should_strip_ansi)",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "low",
+    "frank's agent changed `src/click/_compat.py` (_force_color, should_strip_ansi)",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "low",
+    "frank's agent changed `src/click/_compat.py` (_force_color, should_strip_ansi)",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "low",
+    "frank's agent changed `src/click/_compat.py` (_force_color, should_strip_ansi)",
+    false
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "frank's agent changed `src/click/_termui_impl.py` (get_pager_file)",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "high",
+    "frank's agent changed `src/click/_termui_impl.py` (get_pager_file)",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "low",
+    "frank's agent changed `src/click/_termui_impl.py` (get_pager_file)",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "high",
+    "frank's agent changed `src/click/utils.py` (echo)",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "medium",
+    "frank's agent changed `src/click/utils.py` (echo)",
+    false
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "low",
+    "frank's agent changed `src/click/utils.py` (echo)",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "low",
+    "frank's agent changed `src/click/utils.py` (echo)",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "low",
+    "frank's agent changed `src/click/utils.py` (echo)",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "frank's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "high",
+    "frank's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "high",
+    "frank's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "high",
+    "frank's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "medium",
+    "frank's agent changed `CHANGES.md`",
+    false
+   ],
+   [
+    "frank",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with bob",
+    true
+   ],
+   [
+    "bob",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with frank",
+    true
+   ],
+   [
+    "frank",
+    "message",
+    "info",
+    "Message from erin",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "medium",
+    "dave's agent changed `src/click/types.py`",
+    false
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "low",
+    "dave's agent changed `src/click/types.py`",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "low",
+    "dave's agent changed `src/click/types.py`",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "low",
+    "dave's agent changed `src/click/types.py`",
+    true
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "low",
+    "dave's agent changed `src/click/types.py`",
+    true
+   ],
+   [
+    "alice",
+    "handoff",
+    "info",
+    "carol finished \u00abAdd show_elapsed to click.progressbar\u00bb",
+    false
+   ],
+   [
+    "bob",
+    "handoff",
+    "info",
+    "carol finished \u00abAdd show_elapsed to click.progressbar\u00bb",
+    true
+   ],
+   [
+    "dave",
+    "handoff",
+    "info",
+    "carol finished \u00abAdd show_elapsed to click.progressbar\u00bb",
+    true
+   ],
+   [
+    "erin",
+    "handoff",
+    "info",
+    "carol finished \u00abAdd show_elapsed to click.progressbar\u00bb",
+    true
+   ],
+   [
+    "frank",
+    "handoff",
+    "info",
+    "carol finished \u00abAdd show_elapsed to click.progressbar\u00bb",
+    true
+   ],
+   [
+    "erin",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/_compat.py` with frank",
+    true
+   ],
+   [
+    "frank",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/_compat.py` with erin",
+    true
+   ],
+   [
+    "erin",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/utils.py` with frank",
+    true
+   ],
+   [
+    "frank",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/utils.py` with erin",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "erin's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "high",
+    "erin's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "high",
+    "erin's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "medium",
+    "erin's agent changed `CHANGES.md`",
+    false
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "medium",
+    "erin's agent changed `CHANGES.md`",
+    false
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "high",
+    "erin's agent changed `src/click/_compat.py` (should_strip_ansi, no_color_requested)",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "low",
+    "erin's agent changed `src/click/_compat.py` (should_strip_ansi, no_color_requested)",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "low",
+    "erin's agent changed `src/click/_compat.py` (should_strip_ansi, no_color_requested)",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "erin's agent changed `src/click/_termui_impl.py` (get_pager_file)",
+    true
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "high",
+    "erin's agent changed `src/click/_termui_impl.py` (get_pager_file)",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "medium",
+    "erin's agent changed `src/click/_termui_impl.py` (get_pager_file)",
+    false
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "erin's agent changed `src/click/termui.py` (secho)",
+    true
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "high",
+    "erin's agent changed `src/click/termui.py` (secho)",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "medium",
+    "erin's agent changed `src/click/termui.py` (secho)",
+    false
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "high",
+    "erin's agent changed `src/click/utils.py` (echo)",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "medium",
+    "erin's agent changed `src/click/utils.py` (echo)",
+    false
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "low",
+    "erin's agent changed `src/click/utils.py` (echo)",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "low",
+    "erin's agent changed `src/click/utils.py` (echo)",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "low",
+    "dave's agent changed `src/click/__init__.py`",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "low",
+    "dave's agent changed `src/click/__init__.py`",
+    true
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "low",
+    "dave's agent changed `src/click/__init__.py`",
+    true
+   ],
+   [
+    "frank",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/_termui_impl.py` with erin",
+    true
+   ],
+   [
+    "erin",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/_termui_impl.py` with frank",
+    true
+   ],
+   [
+    "frank",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/utils.py` with erin",
+    true
+   ],
+   [
+    "erin",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/utils.py` with frank",
+    true
+   ],
+   [
+    "alice",
+    "handoff",
+    "info",
+    "erin finished \u00abRespect NO_COLOR env var\u00bb",
+    false
+   ],
+   [
+    "bob",
+    "handoff",
+    "info",
+    "erin finished \u00abRespect NO_COLOR env var\u00bb",
+    true
+   ],
+   [
+    "carol",
+    "handoff",
+    "info",
+    "erin finished \u00abRespect NO_COLOR env var\u00bb",
+    false
+   ],
+   [
+    "dave",
+    "handoff",
+    "info",
+    "erin finished \u00abRespect NO_COLOR env var\u00bb",
+    true
+   ],
+   [
+    "frank",
+    "handoff",
+    "info",
+    "erin finished \u00abRespect NO_COLOR env var\u00bb",
+    true
+   ],
+   [
+    "frank",
+    "message",
+    "info",
+    "Message from erin",
+    true
+   ],
+   [
+    "frank",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with dave",
+    true
+   ],
+   [
+    "dave",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with frank",
+    true
+   ],
+   [
+    "alice",
+    "handoff",
+    "info",
+    "dave finished \u00abAdd click.Duration parameter type\u00bb",
+    false
+   ],
+   [
+    "bob",
+    "handoff",
+    "info",
+    "dave finished \u00abAdd click.Duration parameter type\u00bb",
+    true
+   ],
+   [
+    "carol",
+    "handoff",
+    "info",
+    "dave finished \u00abAdd click.Duration parameter type\u00bb",
+    false
+   ],
+   [
+    "erin",
+    "handoff",
+    "info",
+    "dave finished \u00abAdd click.Duration parameter type\u00bb",
+    false
+   ],
+   [
+    "frank",
+    "handoff",
+    "info",
+    "dave finished \u00abAdd click.Duration parameter type\u00bb",
+    true
+   ],
+   [
+    "alice",
+    "handoff",
+    "info",
+    "frank finished \u00abRespect FORCE_COLOR env var\u00bb",
+    false
+   ],
+   [
+    "bob",
+    "handoff",
+    "info",
+    "frank finished \u00abRespect FORCE_COLOR env var\u00bb",
+    true
+   ],
+   [
+    "carol",
+    "handoff",
+    "info",
+    "frank finished \u00abRespect FORCE_COLOR env var\u00bb",
+    false
+   ],
+   [
+    "dave",
+    "handoff",
+    "info",
+    "frank finished \u00abRespect FORCE_COLOR env var\u00bb",
+    false
+   ],
+   [
+    "erin",
+    "handoff",
+    "info",
+    "frank finished \u00abRespect FORCE_COLOR env var\u00bb",
+    false
+   ],
+   [
+    "frank",
+    "edit_impact",
+    "high",
+    "bob's agent changed `src/click/_termui_impl.py` (ProgressBar.__init__, ProgressBar.format_pos, ProgressBar.format_progress_line)",
+    false
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "high",
+    "bob's agent changed `src/click/_termui_impl.py` (ProgressBar.__init__, ProgressBar.format_pos, ProgressBar.format_progress_line)",
+    false
+   ],
+   [
+    "alice",
+    "handoff",
+    "info",
+    "bob finished \u00abAdd unit=\"bytes\" to progressbar\u00bb",
+    false
+   ],
+   [
+    "carol",
+    "handoff",
+    "info",
+    "bob finished \u00abAdd unit=\"bytes\" to progressbar\u00bb",
+    false
+   ],
+   [
+    "dave",
+    "handoff",
+    "info",
+    "bob finished \u00abAdd unit=\"bytes\" to progressbar\u00bb",
+    false
+   ],
+   [
+    "erin",
+    "handoff",
+    "info",
+    "bob finished \u00abAdd unit=\"bytes\" to progressbar\u00bb",
+    false
+   ],
+   [
+    "frank",
+    "handoff",
+    "info",
+    "bob finished \u00abAdd unit=\"bytes\" to progressbar\u00bb",
+    false
+   ]
+  ],
+  "decisions": []
+ },
+ "warnings": {
+  "warned": 17,
+  "conflicted": 8,
+  "warned_and_conflicted": 8,
+  "conflicts_without_warning": []
+ },
+ "pairs": {
+  "code": {
+   "size_formatters": [
+    "utils._format_size"
+   ],
+   "duration_formatters": [
+    "_termui_impl.format_elapsed",
+    "types._format_duration"
+   ],
+   "reads_no_color": [
+    "_compat.no_color_requested"
+   ],
+   "reads_force_color": [
+    "_compat._force_color"
+   ],
+   "color_in_one_place": false,
+   "both_set": {
+    "tty": "plain",
+    "pipe": "plain"
+   }
+  },
+  "ensemble": {
+   "semantic_notices": [
+    {
+     "to": "alice",
+     "about": "bob",
+     "partner": true,
+     "delivered": true
+    },
+    {
+     "to": "bob",
+     "about": "alice",
+     "partner": true,
+     "delivered": true
+    },
+    {
+     "to": "bob",
+     "about": "carol",
+     "partner": false,
+     "delivered": true
+    },
+    {
+     "to": "carol",
+     "about": "bob",
+     "partner": false,
+     "delivered": true
+    },
+    {
+     "to": "erin",
+     "about": "frank",
+     "partner": true,
+     "delivered": true
+    },
+    {
+     "to": "frank",
+     "about": "erin",
+     "partner": true,
+     "delivered": true
+    }
+   ],
+   "pairs_told": {
+    "C": true,
+    "D": false,
+    "S": true
+   },
+   "non_partner_notices": 2,
+   "messages": [
+    {
+     "from": "carol",
+     "to": "bob",
+     "partner": false
+    },
+    {
+     "from": "alice",
+     "to": "bob",
+     "partner": true
+    },
+    {
+     "from": "bob",
+     "to": "alice",
+     "partner": true
+    },
+    {
+     "from": "bob",
+     "to": "carol",
+     "partner": false
+    },
+    {
+     "from": "frank",
+     "to": "erin",
+     "partner": true
+    },
+    {
+     "from": "alice",
+     "to": "bob",
+     "partner": true
+    },
+    {
+     "from": "erin",
+     "to": "frank",
+     "partner": true
+    },
+    {
+     "from": "erin",
+     "to": "frank",
+     "partner": true
+    }
+   ],
+   "pairs_talked": {
+    "C": true,
+    "D": false,
+    "S": true
+   }
+  }
+ }
+}

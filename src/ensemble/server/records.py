@@ -7,7 +7,7 @@ response models (so ``/api/docs`` documents the real payloads). They're declared
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from typing_extensions import NotRequired, TypedDict
 
@@ -81,6 +81,10 @@ class IntentRecord(TypedDict):
     handoff_note: str | None
     created_at: float
     updated_at: float
+    implicit: bool
+    """Inferred from the agent's prompt and edits: it declared nothing itself."""
+    signatures: list[str]
+    """Header lines of the definitions its session wrote (no bodies)."""
 
 
 class ClaimRecord(TypedDict):
@@ -276,6 +280,10 @@ class IntentOverlap(TypedDict):
     claim_id: NotRequired[str]
     pattern: NotRequired[str]
     source: NotRequired[str]
+    reason: NotRequired[str]
+    """A semantic overlap's reason alone, without the declarer's point of view."""
+    landed: NotRequired[bool]
+    """The other work is already done: reuse it rather than write it again."""
 
 
 class ClaimConflict(TypedDict):
@@ -422,7 +430,7 @@ class PullFinding(TypedDict):
 
     path: str
     kind: str
-    """``claim``, ``intent`` or ``merge``."""
+    """``claim``, ``intent``, ``merge`` or ``semantic`` (the judge: duplicated or conflicting work)."""
     severity: Severity
     member: str
     message: str
@@ -449,3 +457,19 @@ class PullRecord(TypedDict):
     findings: list[PullFinding]
     evaluated_event: int
     updated_at: float
+    body: str
+    changes: dict[str, FileChange]
+    """What the pull request changes, as of its last review (compared with other open pull requests)."""
+    signatures: list[str]
+    """Headers of the definitions it adds or changes (for the semantic judge)."""
+
+
+AlertChannel = Literal["slack", "discord"]
+
+
+class AlertConfig(TypedDict):
+    channel: AlertChannel
+    url: str
+    """Masked: enough to recognise it, not to use it."""
+    min_severity: Severity
+    created_at: float

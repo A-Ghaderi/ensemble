@@ -22,6 +22,7 @@ class SettingsDict(TypedDict):
     session_expire_minutes: float
     notification_dedupe_minutes: float
     github_repo: str
+    github_allow: str
 
 
 # Inclusive bounds for numeric settings.
@@ -51,6 +52,9 @@ class ProjectSettings:
     github_repo: str = ""
     """``owner/name`` of the GitHub repository whose pull requests the Ensemble GitHub App checks
     (empty: not linked)."""
+    github_allow: str = ""
+    """Who may join with ``ensemble login`` (GitHub): ``collaborators`` (push access to ``github_repo``)
+    and/or GitHub logins, comma-separated. Empty: join codes only."""
 
     @classmethod
     def from_stored(cls, raw: Mapping[str, Any] | None) -> ProjectSettings:
@@ -64,6 +68,8 @@ class ProjectSettings:
                 values.pop(key)
         if not isinstance(values.get("github_repo", ""), str) or not _valid_repo(values.get("github_repo", "")):
             values.pop("github_repo", None)
+        if not isinstance(values.get("github_allow", ""), str) or _clean_allow(values.get("github_allow", "")) is None:
+            values.pop("github_allow", None)
         return cls(**values)
 
     def with_changes(self, changes: Mapping[str, object]) -> ProjectSettings:
@@ -76,9 +82,21 @@ class ProjectSettings:
                 if value not in POLICIES:
                     raise InvalidInput(f"policy must be one of {', '.join(POLICIES)}")
             elif key == "github_repo":
-                if not isinstance(value, str) or not _valid_repo(value.strip()):
-                    raise InvalidInput("github_repo must look like owner/name (or be empty to unlink)")
-                updates[key] = value.strip()
+                repos = github_repos(value) if isinstance(value, str) else None
+                if repos is None:
+                    raise InvalidInput(
+                        "github_repo must look like owner/name, or for a project of several repositories "
+                        "owner/name:prefix entries, comma-separated (empty to unlink)"
+                    )
+                updates[key] = ", ".join(r + (f":{prefix}" if prefix else "") for r, prefix in repos.values())
+                continue
+            elif key == "github_allow":
+                allow = _clean_allow(value) if isinstance(value, str) else None
+                if allow is None:
+                    raise InvalidInput(
+                        "github_allow must be 'collaborators' and/or GitHub logins, comma-separated (or empty)"
+                    )
+                updates[key] = allow
                 continue
             elif key in LIMITS:
                 low, high = LIMITS[key]
@@ -117,13 +135,54 @@ class ProjectSettings:
     def dedupe_window(self) -> float:
         return self.notification_dedupe_minutes * 60
 
+    @property
+    def repos(self) -> dict[str, tuple[str, str]]:
+        """Linked GitHub repositories: lower-cased ``owner/name`` → (``owner/name``, path prefix)."""
+        return github_repos(self.github_repo) or {}
+
 
 GITHUB_REPO = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
 
 
+_PREFIX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
+
+
+def github_repos(value: str) -> dict[str, tuple[str, str]] | None:
+    """``owner/name`` or ``owner/name:prefix`` entries, comma-separated, as lower-cased name →
+    (name, prefix); ``None`` if malformed. The prefix is the repository's name in a multi-repo
+    project (``ensemble repo``): its paths are ``prefix/…`` there."""
+    repos: dict[str, tuple[str, str]] = {}
+    for entry in (e.strip() for e in value.split(",")):
+        if not entry:
+            continue
+        name, _, prefix = entry.partition(":")
+        if not GITHUB_REPO.match(name) or (prefix and not _PREFIX.match(prefix)) or name.lower() in repos:
+            return None
+        repos[name.lower()] = (name, prefix)
+    return repos
+
+
 def _valid_repo(value: str) -> bool:
-    return value == "" or bool(GITHUB_REPO.match(value))
+    return github_repos(value) is not None
 
 
 def _is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+GITHUB_LOGIN: Final = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+COLLABORATORS: Final = "collaborators"
+
+
+def _clean_allow(raw: str) -> str | None:
+    """``github_allow`` normalised (``None``: invalid)."""
+    items = [i.strip() for i in raw.split(",") if i.strip()]
+    if any(i != COLLABORATORS and not GITHUB_LOGIN.match(i) for i in items):
+        return None
+    return ",".join(dict.fromkeys(items))
+
+
+def allowed_logins(allow: str) -> tuple[set[str], bool]:
+    """Lower-cased logins on the list, and whether repository collaborators may join too."""
+    items = {i.lower() for i in allow.split(",") if i}
+    return items - {COLLABORATORS}, COLLABORATORS in items

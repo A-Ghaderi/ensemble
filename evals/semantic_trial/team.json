@@ -1,0 +1,8 @@
+{
+  "alice": {"task": "S1-path-max-size.md", "start": 0, "pair": "S"},
+  "bob": {"task": "S2-progress-bytes.md", "start": 5, "pair": "S"},
+  "carol": {"task": "D1-progress-elapsed.md", "start": 10, "pair": "D"},
+  "dave": {"task": "D2-duration-type.md", "start": 15, "pair": "D"},
+  "erin": {"task": "C1-no-color.md", "start": 20, "pair": "C"},
+  "frank": {"task": "C2-force-color.md", "start": 25, "pair": "C"}
+}

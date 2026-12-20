@@ -1,0 +1,27 @@
+# The Ensemble server behind Caddy, which gets and renews an HTTPS certificate on its own.
+# On a host whose DNS name points at it, with ports 80 and 443 open:  docker compose up -d
+services:
+  ensemble:
+    image: {{image}}
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ensemble-data:/data
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - ensemble
+
+volumes:
+  ensemble-data:
+  caddy-data:
+  caddy-config:

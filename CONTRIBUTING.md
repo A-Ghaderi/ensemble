@@ -15,15 +15,17 @@ src/ensemble/
   paths.py             Repo-relative paths, glob patterns, symbol-name overlap.
   humanize.py          Relative times and text truncation for people and agents.
   codeintel/           Which symbols a change touches, and which files a file imports.
+  planning.py          `ensemble plan`: a task split into parts by Claude, then checked for overlaps.
   client/              Local config + credentials, the HTTP API client, git helpers.
   daemon/              The per-checkout background process: socket server, SSE inbox mirror,
                        outbox, git watcher, working-set (diff ranges, blob ids) computation.
   integrations/
     claude_code/       Hooks (one process per tool call) and the settings installer.
+    agents/            Codex, Gemini CLI and Cursor hooks (translated to Claude Code's), `ensemble run`.
     mcp/               MCP server: the coordination tools any agent can call.
   cli/                 The `ensemble` command.
   server/
-    storage/           SQLite access: connection, migrations, typed repositories. The only SQL.
+    storage/           SQLite (and PostgreSQL) access: connection, migrations, repositories. The only SQL.
     records.py         TypedDicts for stored rows and composite results.
     errors.py          Domain exceptions (no HTTP in the domain).
     settings.py        Per-project settings with validation.
@@ -32,9 +34,11 @@ src/ensemble/
     pulls.py           Pull-request review (GitHub diff → findings → check/comment text): pure.
     github.py          GitHub App client (JWT, installation tokens, REST) behind a Protocol.
     semantic.py        Optional Claude-powered overlap judge.
+    github_users.py    GitHub accounts for `ensemble login` (device flow tokens → users, push access).
     services/          Business logic, one service per aggregate, composed by `Ensemble`.
     api/               FastAPI: request schemas, routes, live event stream, error mapping.
   web/                 Dashboard: static ES modules, no build step.
+editors/vscode/        A minimal VS Code extension (plain JavaScript) that runs the `ensemble` CLI.
 ```
 
 ### Dependency rules (enforced by `tests/unit/test_architecture.py`)

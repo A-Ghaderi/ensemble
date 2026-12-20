@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
+import shutil
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final
@@ -53,6 +55,21 @@ _SEVERITY_STYLE: Final[Mapping[str, Callable[[str], str]]] = {
     "info": style.dim,
 }
 """Colour per :data:`ensemble.domain.SEVERITIES` value (keyed by ``str``: the server may add levels)."""
+
+
+def me() -> str:
+    """How the user can run *this* ``ensemble`` again, for commands we print for them to type.
+
+    ``ensemble`` when it is on ``PATH``; else the full path of the script that is running (a virtualenv
+    install nobody activated), else ``python -m ensemble`` with this interpreter.
+    """
+    found = shutil.which("ensemble")
+    script = os.path.realpath(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+    if found and (os.path.basename(script) != "ensemble" or os.path.realpath(found) == script):
+        return "ensemble"
+    if os.path.basename(script) == "ensemble" and os.path.isfile(script):
+        return shlex.quote(sys.argv[0] if os.path.isabs(sys.argv[0]) else script)
+    return f"{shlex.quote(sys.executable)} -m ensemble"
 
 
 def out(text: str = "") -> None:

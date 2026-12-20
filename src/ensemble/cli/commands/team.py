@@ -125,7 +125,8 @@ def intents(a: argparse.Namespace) -> int:
     if not items:
         out(style.dim("No intents."))
     for i in items:
-        out(f"{style.dim(i['id'])} [{i['status']}] {style.bold(i['member_name'])}: {i['title']}{_scope(i)}")
+        state = f"{i['status']}, inferred" if i.get("implicit") else i["status"]
+        out(f"{style.dim(i['id'])} [{state}] {style.bold(i['member_name'])}: {i['title']}{_scope(i)}")
     return 0
 
 

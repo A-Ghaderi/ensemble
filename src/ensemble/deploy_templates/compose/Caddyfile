@@ -1,0 +1,6 @@
+{{domain}} {
+	reverse_proxy ensemble:8787 {
+		# live updates (server-sent events) must not be buffered
+		flush_interval -1
+	}
+}

@@ -10,8 +10,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 
 from ... import __version__
+from ..errors import NotFound
 from ..records import (
     AckResult,
+    AlertConfig,
     Briefing,
     CheckBatchResult,
     CheckResultDict,
@@ -65,6 +67,21 @@ def join(body: schemas.JoinProject, ensemble: EnsembleDep) -> JoinResult:
     return ensemble.projects.join(body.project_id, body.join_code, body.name)
 
 
+@public.get("/auth/github")
+def github_auth(ensemble: EnsembleDep) -> dict[str, str]:
+    """What ``ensemble login`` needs for GitHub's device flow (404: this server has no GitHub login)."""
+    users = ensemble.projects.github_users
+    if users is None:
+        raise NotFound("this server has no GitHub login (ENSEMBLE_GITHUB_CLIENT_ID is not set)")
+    return {"client_id": users.client_id, "web_url": users.web_url}
+
+
+@public.post("/login/github")
+def github_login(body: schemas.GitHubLogin, ensemble: EnsembleDep) -> JoinResult:
+    """Join, or come back on another machine, with a GitHub user token (used once, never stored)."""
+    return ensemble.projects.github_join(body.project_id, body.access_token, body.name)
+
+
 @admin.post("/projects")
 def create_project(body: schemas.CreateProject, ensemble: EnsembleDep) -> CreateProjectResult:
     return ensemble.projects.create(body.name, body.policy, body.admin_name)
@@ -109,6 +126,27 @@ def status(pid: str, member: MemberDep, ensemble: EnsembleDep) -> TeamStatus:
 @project.patch("/settings")
 def update_settings(body: schemas.SettingsPatch, member: MemberDep, ensemble: EnsembleDep) -> ProjectRecord:
     return ensemble.projects.update_settings(member, body.model_dump(exclude_none=True))
+
+
+@project.get("/alerts")
+def list_alerts(member: MemberDep, ensemble: EnsembleDep) -> list[AlertConfig]:
+    return ensemble.alerts.list(member)
+
+
+@project.put("/alerts/{channel}")
+def set_alert(channel: str, body: schemas.AlertChannel, member: MemberDep, ensemble: EnsembleDep) -> AlertConfig:
+    return ensemble.alerts.configure(member, channel, body.url, body.min_severity)
+
+
+@project.delete("/alerts/{channel}")
+def remove_alert(channel: str, member: MemberDep, ensemble: EnsembleDep) -> dict[str, bool]:
+    return {"removed": ensemble.alerts.remove(member, channel)}
+
+
+@project.post("/alerts/{channel}/test")
+def test_alert(channel: str, member: MemberDep, ensemble: EnsembleDep) -> dict[str, bool]:
+    ensemble.alerts.test(member, channel)
+    return {"sent": True}
 
 
 @project.post("/sessions")

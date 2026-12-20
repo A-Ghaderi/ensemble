@@ -24,6 +24,7 @@ SETTINGS_FLAGS = (
     "session_idle_minutes",
     "session_expire_minutes",
     "github_repo",
+    "github_allow",
 )
 """Project settings exposed as ``--kebab-case`` flags of ``ensemble settings``."""
 
@@ -65,12 +66,27 @@ def register(r: Registry) -> None:
     p.add_argument("--base", metavar="REF", help="check files changed since REF (CI)")
     p.add_argument("--quiet", "-q", action="store_true", help="only print problems")
 
+    p = r.add("alerts", alerts, "send important team alerts to Slack or Discord (admin)", json=True)
+    p.add_argument("channel", nargs="?", choices=("slack", "discord"))
+    p.add_argument("url", nargs="?", help="the channel's incoming-webhook URL (kept secret: shown masked)")
+    p.add_argument("--min-severity", default="high", choices=("low", "medium", "high", "block"))
+    p.add_argument("--off", action="store_true", help="stop sending alerts to this channel")
+    p.add_argument("--test", action="store_true", help="send a test message")
     p = r.add("settings", settings, "show or change project settings (admin)", json=True)
     p.add_argument("--policy", choices=POLICIES)
-    for name in SETTINGS_FLAGS[1:-1]:
+    for name in SETTINGS_FLAGS[1:-2]:
         p.add_argument("--" + name.replace("_", "-"), type=float)
     p.add_argument(
-        "--github-repo", metavar="OWNER/NAME", help="link the GitHub repository the Ensemble App reviews ('' to unlink)"
+        "--github-repo",
+        metavar="OWNER/NAME",
+        help="link the GitHub repository the Ensemble App reviews ('' to unlink); several repositories: "
+        "owner/a:backend,owner/b:frontend (their names from `ensemble repo`)",
+    )
+    p.add_argument(
+        "--github-allow",
+        metavar="WHO",
+        help="who may join with `ensemble login`: 'collaborators' (push access to the linked repo) and/or "
+        "GitHub logins, comma-separated ('' for join codes only)",
     )
 
 
@@ -96,6 +112,13 @@ def claim(a: argparse.Namespace) -> int:
         done(f"{c['mode']} claim on {style.bold(c['pattern'])} {style.dim(c['id'])} ({until(c['expires_at'])})")
     for conflict in res["conflicts"]:
         out(f"  {severity(conflict['severity'])} {conflict['message']}")
+    if res["claims"]:
+        out(
+            style.dim(
+                "  Teammates' agents see this claim. Your own agents act for you, so it doesn't stop them; "
+                "a claim one of your agents takes (its `claim` tool) does stop your other agents."
+            )
+        )
     return 0
 
 
@@ -214,6 +237,29 @@ def check(a: argparse.Namespace) -> int:
 
 
 # --------------------------------------------------------------------------- settings
+
+
+def alerts(a: argparse.Namespace) -> int:
+    client = require_project().client
+    if a.channel and a.off:
+        removed = client.remove_alert(a.channel)["removed"]
+        done(f"Removed {a.channel} alerts" if removed else f"No {a.channel} alerts were set up")
+        return 0
+    if a.channel and a.url:
+        client.set_alert(a.channel, a.url, a.min_severity)
+        done(f"Alerts at {a.min_severity} severity and above now go to {a.channel}")
+    if a.channel and (a.test or a.url):
+        client.test_alert(a.channel)
+        done(f"Sent a test message to {a.channel}")
+    items = client.alerts()
+    if a.json:
+        dump_json(items)
+        return 0
+    if not items:
+        out(style.dim("No alert channels. Add one: ensemble alerts slack https://hooks.slack.com/services/…"))
+    for item in items:
+        out(f"  {item['channel']:<8} {item['url']}  (≥ {item['min_severity']})")
+    return 0
 
 
 def settings(a: argparse.Namespace) -> int:

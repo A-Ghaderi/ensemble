@@ -5,6 +5,119 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the newcomer trial
+([docs/NEWCOMER_TRIAL.md](docs/NEWCOMER_TRIAL.md)) and the semantic-conflict trial
+([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
+
+### Fixed
+- Hooks and the MCP server work with any install, including `pip install` into a virtualenv that is
+  not on `PATH`: committed entries run a launcher that uses the install each clone recorded
+  (`git config ensemble.python`), and fail visibly instead of silently when there is none.
+- `ensemble install --scope local` no longer edits a team's committed files: it used to empty
+  `.claude/settings.json` and rewrite `.mcp.json` with one machine's path.
+- `ensemble join` checks the repo's config before registering, so a mismatch can no longer use up the
+  member name. It no longer says to run `install` when the repo's committed hooks already work.
+- `ensemble up` never prints a join code that was rotated, never starts a server in place of a team
+  server that is down, and leaves `git status` clean for one-machine setups.
+- `ensemble mcp` without the `mcp` extra says which extra to install instead of a traceback, and
+  `ensemble doctor`, `install`, `join` and `up` check that the MCP server can start.
+- `ensemble uninstall` removes a settings file it emptied instead of leaving `{}`.
+- `ensemble doctor` checks the install the hooks will run, and suggests `ensemble up` when the local
+  server is down.
+- An agent that changes files with a script or `sed` instead of an edit tool is no longer told it
+  changed them "outside your agent": while a hooked agent is mid-turn, the daemon records such changes
+  as that agent's (tool `shell`).
+- Teammates are no longer warned about merge conflicts with work that has already landed: the daemon
+  re-reports a checkout within seconds of a commit, pull, rebase or push, instead of at its 2-minute refresh.
+- Changelogs and release-note files no longer make every intent "overlap" every other one; merge
+  prediction still covers them.
+- Commands Ensemble prints for you to run use the full path when `ensemble` is not on `PATH`.
+- `ensemble up` on a repo already set up no longer prints the join code again (`--show-join` does).
+  Run in a second worktree, it says it uses that worktree's project instead of "Already on Ensemble".
+- `ensemble doctor` says why the MCP entry is missing and where it looked for credentials. For a
+  one-machine setup it points every repair at `ensemble up`.
+- `ensemble serve` suggests `ensemble up --server` to create a project, as the README does.
+
+### Changed
+- A model judge (semantic overlap) runs in the background: declaring an intent no longer waits for it
+  (a slow answer could exceed the client's 10-second timeout), and what it finds reaches both agents
+  as notifications that quote its reason.
+- The semantic judge also compares new work with intents finished in the last two hours, and tells
+  the new work's author to reuse what has landed. It no longer sees changelog-like files, and its
+  instructions say shared changelog entries are not a conflict.
+- `declare_intent` and the session briefing ask agents to name any helper they will write, so the
+  judge can see two agents about to write the same one.
+- Semantic-overlap notices quote the judge's reason without the declarer's point of view.
+- The semantic judge compares a new intent with every teammate's intent, including those whose files
+  also overlap. A Claude verdict on such a pair is reported, and the notification quotes its reason
+  ("may duplicate or collide with your work").
+
+### Added
+- PostgreSQL storage: `ENSEMBLE_DB=postgresql://…`, or `pgserver:FOLDER` for an embedded Postgres
+  installed by pip (`pip install 'ensemble-agents[postgres]'`). The schema is generated from the SQLite
+  migrations; the service test suite runs on both (`make test-postgres`, and in CI).
+- One project across several repositories: `ensemble repo NAME` (and `--from OTHER_CHECKOUT` to add a
+  repository to a project) prefixes the repository's paths with its name, so files with the same path
+  in two repositories never collide. The GitHub App links several repositories
+  (`--github-repo owner/a:backend,owner/b:web`).
+- The semantic judge through any OpenAI-compatible endpoint, such as a local model (Ollama, LM Studio,
+  vLLM): `ensemble up --judge openai --judge-url URL --judge-model NAME`, or `ENSEMBLE_SEMANTIC=openai`
+  with `ENSEMBLE_JUDGE_URL` and `ENSEMBLE_JUDGE_MODEL`. Its verdicts count like Claude's.
+- The GitHub App compares open pull requests with each other (merge conflicts, also for PRs from people
+  who don't use Ensemble). With a model judge, it names work that a PR duplicates or contradicts:
+  other open PRs and everyone's work in progress, inferred included. These findings never fail a
+  check. A PR's author is also recognised by the GitHub account they joined with (database v9).
+- `ensemble plan "<task>" --to alice,bob`: Claude splits a task into parts with no shared files and
+  agreed interfaces, and assigns them. Overlaps between parts or with teammates' live work are flagged.
+  `--send` records the plan as a decision, messages each part to its member and declares your own.
+- `ensemble alerts slack|discord URL`: an admin sends the team's important notices (by default: high
+  severity and above) to a Slack or Discord channel through an incoming webhook (database v8). Repeats
+  of one subject are posted once per dedupe window; direct messages are never posted.
+- A minimal VS Code extension (`editors/vscode/`): team activity in the status bar, and a warning
+  when the open file is being worked on or claimed by a teammate.
+- `ensemble login`: join with a GitHub account instead of a join code (GitHub's device flow). A project
+  allows it with `ensemble settings --github-allow collaborators` (push access to the linked repo)
+  and/or GitHub logins. The same account finds its member again on another machine. The server needs a
+  GitHub OAuth App client id (`ENSEMBLE_GITHUB_CLIENT_ID`); the GitHub token is used once, never stored.
+- Hooks for Codex CLI, Gemini CLI and Cursor: `ensemble install --agent codex|gemini|cursor` writes
+  each agent's hook and MCP configuration. Their payloads are translated to the Claude Code handlers,
+  so they get the same briefing, edit checks and team updates (Cursor: briefing and recording only).
+  Codex `apply_patch` edits are checked and recorded per file.
+- `ensemble run -- <command>` for agents without hooks (Aider, or anything else): a session for as
+  long as the command runs, and the daemon records the files it changes as that session's edits.
+- Sessions can be from Gemini CLI or Aider (database v6).
+- Inferred intents: an agent that edits without declaring an intent gets one inferred from its prompt
+  and the files and definitions it writes, marked "inferred" in briefings, `ensemble intents` and the
+  dashboard. A model judge compares it with everyone's work and compares it again as it drifts (at most
+  every 30 seconds, also when no further edit comes). A declared intent replaces it. Prompts are now
+  shared up to 1000 characters (was 280), so the judge sees the task and not only a prompt's preamble.
+- Edits send the signatures (header lines, never bodies) of the definitions they write, so the judge
+  can tell two helpers that do the same thing apart from unrelated work. `share_signatures: false`
+  turns this off.
+- `ensemble deploy compose|fly|render`: the files to run a team server (Docker with Caddy for
+  automatic HTTPS, Fly.io or Render), with a fresh admin token kept in a private file, and the steps
+  to run.
+- `ensemble up --service`: the local server as a login service (launchd or systemd), so it survives
+  reboots and crashes. `ensemble down` removes it.
+- `ensemble up --judge auto|claude-code|off`: the local server's semantic judge, remembered across
+  restarts.
+- `ensemble serve --admin-token-file`: read the admin token from a file.
+- `ENSEMBLE_SEMANTIC=claude-code`: the semantic judge through the Claude Code CLI and its login, for
+  people with Claude Code but no API key. It gets no tools, MCP servers or settings.
+- `ensemble up`: one command from a plain git repo to a coordinated one. It starts a local server if
+  needed, creates the project, installs the hooks and prints the line for other clones. Run in another
+  worktree of the same repo, it joins the same project. `ensemble down` stops the local server.
+- README: a troubleshooting section, what to commit, where data lives, a teammate install step, and
+  who a claim binds. `ENSEMBLE_CREDENTIALS` and the XDG folders are documented.
+- `evals/newcomer_trial/`: fresh agents set Ensemble up from the docs alone, checked by `doctor` and by
+  a real Claude Code session that must receive the team briefing and connect the MCP server. Three
+  rounds, with results, in [docs/NEWCOMER_TRIAL.md](docs/NEWCOMER_TRIAL.md).
+- Security policy, issue and pull request templates, and project URLs in the package metadata.
+- `evals/semantic_trial/`: six teammates in three pairs whose tasks share code or behaviour but no
+  files, run on the team-trial harness (`--suite`, `--judge`).
+- `evals/team_trial/`: a harness that runs headless Claude Code teammates on a real repository with and
+  without Ensemble, with hidden acceptance tests and a red-team mode.
+
 ## [0.1.0] - 2026-12-18
 
 First release.
@@ -33,5 +146,5 @@ First release.
 - Token rotation, member revocation (closes open streams), join-code rotation, single-use stream
   tickets for the dashboard, per-member rate limits, and limits on exclusive claims.
 
-[Unreleased]: https://github.com/OWNER/ensemble/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/OWNER/ensemble/releases/tag/v0.1.0
+[Unreleased]: https://github.com/A-Ghaderi/ensemble/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/A-Ghaderi/ensemble/releases/tag/v0.1.0

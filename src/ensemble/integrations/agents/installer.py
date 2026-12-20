@@ -1,0 +1,289 @@
+"""Write (and remove) Ensemble's hooks and MCP server in another agent's project configuration.
+
+==========  ========================================  =============================
+Agent       Hooks                                     MCP server
+==========  ========================================  =============================
+codex       ``.codex/hooks.json``                     ``.codex/config.toml``
+gemini      ``.gemini/settings.json`` (``hooks``)     same file (``mcpServers``)
+cursor      ``.cursor/hooks.json``                    ``.cursor/mcp.json``
+==========  ========================================  =============================
+
+Commands go through :func:`..claude_code.installer.launcher`, so the files can be committed: each clone
+runs its own install. Our entries are recognised by ``ensemble hook`` in their command; everything else
+in these files is left as it is.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Final
+
+from ..claude_code.installer import (
+    HOOK_MARKER,
+    MCP_SERVER_NAME,
+    SettingsFileError,
+    launcher,
+    read_json_object,
+    remember_interpreter,
+    write_json_object,
+)
+
+JsonObject = dict[str, Any]
+
+AGENTS: Final = ("codex", "gemini", "cursor")
+
+
+@dataclass(frozen=True)
+class Event:
+    native: str
+    matcher: str | None
+    timeout: int
+    """Seconds."""
+
+
+CODEX_EVENTS: Final = (
+    Event("SessionStart", None, 10),
+    Event("UserPromptSubmit", None, 10),
+    Event("PreToolUse", "apply_patch|Edit|Write", 5),
+    Event("PostToolUse", None, 10),  # every tool: team updates reach the agent within one step
+    Event("Stop", None, 10),
+    Event("SessionEnd", None, 3),  # Codex caps SessionEnd hooks at 3 s
+)
+GEMINI_EVENTS: Final = (
+    Event("SessionStart", "", 10),
+    Event("BeforeAgent", "", 10),
+    Event("BeforeTool", "write_file|replace", 5),
+    Event("AfterTool", "*", 10),
+    Event("AfterAgent", "", 10),
+    Event("SessionEnd", "", 10),
+)
+CURSOR_EVENTS: Final = (
+    Event("sessionStart", None, 10),
+    Event("beforeSubmitPrompt", None, 10),
+    Event("afterFileEdit", None, 10),
+    Event("stop", None, 10),
+    Event("sessionEnd", None, 10),
+)
+
+FILES: Final[Mapping[str, tuple[str, str]]] = {
+    "codex": (".codex/hooks.json", ".codex/config.toml"),
+    "gemini": (".gemini/settings.json", ".gemini/settings.json"),
+    "cursor": (".cursor/hooks.json", ".cursor/mcp.json"),
+}
+
+
+def command(agent: str, native: str) -> str:
+    return launcher(f"hook --agent {agent} {native}")
+
+
+def mcp_entry() -> JsonObject:
+    return {"command": "sh", "args": ["-c", launcher("mcp")]}
+
+
+def _mapping(value: object) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _ours(entry: object) -> bool:
+    return isinstance(entry, Mapping) and HOOK_MARKER in str(entry.get("command", ""))
+
+
+# --------------------------------------------------------------------------- hook files
+
+
+def _strip_grouped(hooks: Mapping[str, Any]) -> JsonObject:
+    """Codex and Gemini: ``{event: [{matcher, hooks: [handler]}]}`` without our handlers."""
+    out: JsonObject = {}
+    for event, groups in hooks.items():
+        if not isinstance(groups, list):
+            out[event] = groups
+            continue
+        kept = []
+        for group in groups:
+            if isinstance(group, Mapping) and isinstance(group.get("hooks"), list):
+                handlers = [h for h in group["hooks"] if not _ours(h)]
+                if handlers:
+                    kept.append({**group, "hooks": handlers})
+            else:
+                kept.append(group)
+        if kept:
+            out[event] = kept
+    return out
+
+
+def _strip_flat(hooks: Mapping[str, Any]) -> JsonObject:
+    """Cursor: ``{event: [{command}]}`` without ours."""
+    out: JsonObject = {}
+    for event, entries in hooks.items():
+        kept = [e for e in entries if not _ours(e)] if isinstance(entries, list) else entries
+        if kept:
+            out[event] = kept
+    return out
+
+
+def with_hooks(agent: str, config: Mapping[str, Any]) -> JsonObject:
+    hooks = _mapping(config.get("hooks"))
+    if agent == "cursor":
+        merged = _strip_flat(hooks)
+        for e in CURSOR_EVENTS:
+            merged.setdefault(e.native, []).append({"command": command(agent, e.native), "timeout": e.timeout})
+        return {**config, "version": config.get("version", 1), "hooks": merged}
+    merged = _strip_grouped(hooks)
+    for e in CODEX_EVENTS if agent == "codex" else GEMINI_EVENTS:
+        handler: JsonObject = {"type": "command", "command": command(agent, e.native)}
+        if agent == "gemini":
+            handler.update(name=f"ensemble-{e.native}", timeout=e.timeout * 1000)  # Gemini counts milliseconds
+        else:
+            handler["timeout"] = e.timeout
+        group: JsonObject = {"hooks": [handler]}
+        if e.matcher is not None:
+            group = {"matcher": e.matcher, **group}
+        merged.setdefault(e.native, []).append(group)
+    return {**config, "hooks": merged}
+
+
+def without_hooks(agent: str, config: Mapping[str, Any]) -> tuple[JsonObject, bool]:
+    hooks = config.get("hooks")
+    if not isinstance(hooks, Mapping):
+        return dict(config), False
+    stripped = _strip_flat(hooks) if agent == "cursor" else _strip_grouped(hooks)
+    if stripped == hooks:
+        return dict(config), False
+    rest = {k: v for k, v in config.items() if k != "hooks"}
+    if stripped:
+        rest["hooks"] = stripped
+    elif agent == "cursor":
+        rest.pop("version", None)
+    return rest, True
+
+
+# --------------------------------------------------------------------------- Codex's TOML
+
+_CODEX_TABLE: Final = f"[mcp_servers.{MCP_SERVER_NAME}]"
+_TABLE_RE: Final = re.compile(r"(?ms)^\[mcp_servers\.ensemble\]\n.*?(?=^\[|\Z)")
+
+
+def codex_mcp_block() -> str:
+    entry = mcp_entry()
+    args = ", ".join(json.dumps(a) for a in entry["args"])  # JSON strings are valid TOML basic strings
+    return f"{_CODEX_TABLE}\ncommand = {json.dumps(entry['command'])}\nargs = [{args}]\n"
+
+
+def with_codex_mcp(text: str) -> str:
+    block = codex_mcp_block()
+    if _TABLE_RE.search(text):
+        return _TABLE_RE.sub(lambda _: block + "\n", text, count=1).rstrip("\n") + "\n"
+    return (text.rstrip("\n") + "\n\n" if text.strip() else "") + block
+
+
+def without_codex_mcp(text: str) -> str:
+    return _TABLE_RE.sub("", text).rstrip("\n") + ("\n" if text.strip() else "")
+
+
+# --------------------------------------------------------------------------- operations
+
+
+@dataclass(frozen=True)
+class AgentInstall:
+    agent: str
+    hooks_path: str
+    mcp_path: str
+
+
+def _read(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
+
+
+def _write(path: str, text: str) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def install(root: str, agent: str) -> AgentInstall:
+    """Install (or refresh) our hooks and MCP server for *agent*. Idempotent."""
+    if agent not in AGENTS:
+        raise ValueError(f"agent must be one of {', '.join(AGENTS)}")
+    remember_interpreter(root)
+    hooks_rel, mcp_rel = FILES[agent]
+    hooks_path, mcp_path = os.path.join(root, hooks_rel), os.path.join(root, mcp_rel)
+    config = with_hooks(agent, read_json_object(hooks_path))
+    if agent == "gemini":
+        servers = _mapping(config.get("mcpServers"))
+        config["mcpServers"] = {**servers, MCP_SERVER_NAME: mcp_entry()}
+    write_json_object(hooks_path, config)
+    if agent == "codex":
+        _write(mcp_path, with_codex_mcp(_read(mcp_path)))
+    elif agent == "cursor":
+        mcp = read_json_object(mcp_path)
+        servers = _mapping(mcp.get("mcpServers"))
+        write_json_object(mcp_path, {**mcp, "mcpServers": {**servers, MCP_SERVER_NAME: mcp_entry()}})
+    return AgentInstall(agent, hooks_path, mcp_path)
+
+
+def uninstall(root: str, agent: str) -> list[str]:
+    """Remove our hooks and MCP server for *agent*; the files changed."""
+    hooks_rel, mcp_rel = FILES[agent]
+    changed: list[str] = []
+    hooks_path, mcp_path = os.path.join(root, hooks_rel), os.path.join(root, mcp_rel)
+    if os.path.exists(hooks_path):
+        config, removed = without_hooks(agent, read_json_object(hooks_path))
+        servers = config.get("mcpServers")
+        if agent == "gemini" and isinstance(servers, Mapping) and MCP_SERVER_NAME in servers:
+            rest = {k: v for k, v in servers.items() if k != MCP_SERVER_NAME}
+            config = {k: v for k, v in config.items() if k != "mcpServers"} | ({"mcpServers": rest} if rest else {})
+            removed = True
+        if removed:
+            _replace_or_remove(hooks_path, config)
+            changed.append(hooks_path)
+    if agent == "codex" and os.path.exists(mcp_path):
+        text = _read(mcp_path)
+        stripped = without_codex_mcp(text)
+        if stripped != text:
+            if stripped.strip():
+                _write(mcp_path, stripped)
+            else:
+                os.remove(mcp_path)
+            changed.append(mcp_path)
+    elif agent == "cursor" and os.path.exists(mcp_path):
+        mcp = read_json_object(mcp_path)
+        servers = mcp.get("mcpServers")
+        if isinstance(servers, Mapping) and MCP_SERVER_NAME in servers:
+            rest = {k: v for k, v in servers.items() if k != MCP_SERVER_NAME}
+            _replace_or_remove(
+                mcp_path, {**mcp, "mcpServers": rest} if rest else {k: v for k, v in mcp.items() if k != "mcpServers"}
+            )
+            changed.append(mcp_path)
+    return sorted(set(changed))
+
+
+def _replace_or_remove(path: str, data: Mapping[str, Any]) -> None:
+    if data:
+        write_json_object(path, data)
+    else:
+        os.remove(path)
+
+
+def installed(root: str) -> list[str]:
+    """The agents whose hooks are installed in *root*."""
+    found = []
+    for agent in AGENTS:
+        path = os.path.join(root, FILES[agent][0])
+        try:
+            config = read_json_object(path)
+        except SettingsFileError:  # a broken file of the user's: doctor reports it, not this listing
+            continue
+        hooks = config.get("hooks")
+        if isinstance(hooks, Mapping) and without_hooks(agent, config)[1]:
+            found.append(agent)
+    return found

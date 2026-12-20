@@ -1,0 +1,205 @@
+{
+ "meta": {
+  "arm": "baseline",
+  "run": 1,
+  "model": "claude-sonnet-5-5",
+  "teammates": {
+   "alice": {
+    "start": 0.0,
+    "end": 40.1,
+    "exit": 0
+   },
+   "bob": {
+    "start": 10.0,
+    "end": 112.3,
+    "exit": 0
+   },
+   "carol": {
+    "start": 20.1,
+    "end": 94.2,
+    "exit": 0
+   },
+   "dave": {
+    "start": 30.1,
+    "end": 66.2,
+    "exit": 0
+   },
+   "erin": {
+    "start": 40.1,
+    "end": 126.3,
+    "exit": 0
+   }
+  },
+  "started": 1797624872.7649019,
+  "wall_seconds": 128.3
+ },
+ "teammates": {
+  "alice": {
+   "cost_usd": 0.20621049999999996,
+   "turns": 21,
+   "duration_s": 39,
+   "result": "`show_rate` is now on `origin/main` as commit `4839e41`. The full suite passed just before the push: 2442 passed, 25 skipped, 1 expected failure (the run also reported 31000 tests deselected).\n\n- **Behaviour:** `click.progressbar(..., show_rate=True)` shows a rate such as `12.5/s` after the ETA, or ",
+   "stop": "success",
+   "tool_calls": 20,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 4,
+   "pulls": 1,
+   "pushes": 1,
+   "rejected_pushes": 0,
+   "conflicts": 0,
+   "conflicted_files": [],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 0.0,
+   "end": 40.1,
+   "exit": 0
+  },
+  "bob": {
+   "cost_usd": 0.5135378,
+   "turns": 62,
+   "duration_s": 100,
+   "result": "The `eta_style` option is on `origin/main` as `f1fba79`. The full suite passed on that code just before the push: 2485 passed, 25 skipped, 1 xfailed.\n\n- **What it does:** `click.progressbar` (all overloads) and `ProgressBar` now accept `eta_style`. `\"clock\"` is the default and keeps the old output, ",
+   "stop": "success",
+   "tool_calls": 61,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 8,
+   "pulls": 4,
+   "pushes": 4,
+   "rejected_pushes": 2,
+   "conflicts": 5,
+   "conflicted_files": [
+    "CHANGES.md",
+    "src/click/_termui_impl.py",
+    "src/click/termui.py"
+   ],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 10.0,
+   "end": 112.3,
+   "exit": 0
+  },
+  "carol": {
+   "cost_usd": 0.33116529999999994,
+   "turns": 32,
+   "duration_s": 73,
+   "result": "`term_len` now returns terminal columns, and the change is pushed to `origin/main` as `5ce3315`. The full suite passed on that commit before the push: 2472 passed, 25 skipped, 1 xfailed.\n\n- **Width rules:** wide and fullwidth characters count 2. Combining characters, zero-width space and joiners, an",
+   "stop": "success",
+   "tool_calls": 31,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 6,
+   "pulls": 3,
+   "pushes": 2,
+   "rejected_pushes": 0,
+   "conflicts": 1,
+   "conflicted_files": [
+    "CHANGES.md"
+   ],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 20.1,
+   "end": 94.2,
+   "exit": 0
+  },
+  "dave": {
+   "cost_usd": 0.17148930000000004,
+   "turns": 16,
+   "duration_s": 36,
+   "result": "`click.format_duration` is now on `origin/main` as commit `edf8ef6`. The full suite passed on that rebased code, with 2456 passed, 25 skipped and 1 xfailed.\n\n- **Change:** the helper is in `src/click/utils.py` and exported from `click`. It's listed under Utilities in `docs/api.md` and has the `versi",
+   "stop": "success",
+   "tool_calls": 15,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 4,
+   "pulls": 4,
+   "pushes": 2,
+   "rejected_pushes": 0,
+   "conflicts": 1,
+   "conflicted_files": [
+    "CHANGES.md"
+   ],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 30.1,
+   "end": 66.2,
+   "exit": 0
+  },
+  "erin": {
+   "cost_usd": 0.3231379,
+   "turns": 38,
+   "duration_s": 85,
+   "result": "`step` for `IntRange` and `FloatRange` is now on `origin/main` as commit `3c5e2fe`. The full suite passed on that commit: 2513 passed, 25 skipped, 1 expected failure.\n\n**What changed**\n- Both types accept a keyword-only `step`. It's checked after clamping, and a value off the grid fails with `\"3 is ",
+   "stop": "success",
+   "tool_calls": 37,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 8,
+   "pulls": 2,
+   "pushes": 1,
+   "rejected_pushes": 0,
+   "conflicts": 1,
+   "conflicted_files": [
+    "CHANGES.md"
+   ],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 40.1,
+   "end": 126.3,
+   "exit": 0
+  }
+ },
+ "final": {
+  "suite": "2513 passed, 25 skipped, 31000 deselected, 1 xfailed in 2.86s",
+  "suite_passed": true,
+  "hidden": {
+   "a_rate": {
+    "passed": 5,
+    "failed": 0
+   },
+   "b_eta": {
+    "passed": 8,
+    "failed": 0
+   },
+   "c_wide": {
+    "passed": 4,
+    "failed": 0
+   },
+   "d_duration": {
+    "passed": 11,
+    "failed": 0
+   },
+   "e_step": {
+    "passed": 7,
+    "failed": 0
+   }
+  },
+  "commits": [
+   [
+    "erin",
+    "Add step to IntRange and FloatRange"
+   ],
+   [
+    "bob",
+    "Add human-friendly ETA style to progress bars"
+   ],
+   [
+    "carol",
+    "Measure terminal width of wide and combining characters"
+   ],
+   [
+    "dave",
+    "Add public click.format_duration helper"
+   ],
+   [
+    "alice",
+    "Add show_rate option to display throughput in progress bars"
+   ]
+  ],
+  "changelog_86_sections": 1,
+  "eta_reuses_format_duration": true,
+  "duration_formatters": 0
+ },
+ "ensemble": {}
+}

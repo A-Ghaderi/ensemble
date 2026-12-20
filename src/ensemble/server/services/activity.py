@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Final
 
 from ...domain import EXTERNAL_EDIT_TOOL, Severity, severity_rank
@@ -18,6 +18,7 @@ from ..records import (
     FileHistory,
     MemberRecord,
     RecordEditResult,
+    SessionRecord,
 )
 from ..settings import ProjectSettings
 from ..tokens import new_id
@@ -29,6 +30,8 @@ MAX_BATCH_PATHS: Final = 500
 MAX_IMPORTS: Final = 200
 HISTORY_EDITS: Final = 30
 EVENT_CONFLICTS: Final = 5
+
+AgentEditHook = Callable[[MemberRecord, SessionRecord, str, list[str], Sequence[str] | None], None]
 
 
 def _symbols(raw: Sequence[str] | None) -> list[str]:
@@ -52,11 +55,19 @@ class _ImpactTargets:
 
 
 class ActivityService:
-    def __init__(self, ctx: ServiceContext, notifications: NotificationService, workspaces: WorkspaceService) -> None:
+    def __init__(
+        self,
+        ctx: ServiceContext,
+        notifications: NotificationService,
+        workspaces: WorkspaceService,
+        on_agent_edit: AgentEditHook | None = None,
+    ) -> None:
         self.ctx = ctx
         self.store = ctx.store
         self.notifications = notifications
         self.workspaces = workspaces
+        self.on_agent_edit = on_agent_edit
+        """Told of every edit an agent makes (inferred intents)."""
 
     # ------------------------------------------------------------------ checks
 
@@ -84,7 +95,7 @@ class ActivityService:
             policy=settings.policy,
             claims=claims,
             edits=self._recent_edits(project_id, settings, path),
-            intents=self.ctx.intents_with_status(project_id),
+            intents=self.ctx.declared_intents(project_id),
             dependent_activity=self._dependent_activity(project_id, path, claims, settings),
             now=self.ctx.now(),
             working_changes=self.workspaces.working_changes(
@@ -141,6 +152,7 @@ class ActivityService:
         lines_added: int = 0,
         lines_removed: int = 0,
         imports: Sequence[str] | None = None,
+        signatures: Sequence[str] | None = None,
     ) -> RecordEditResult:
         """Record a completed edit: renew the session's lease on the file, update the import graph,
         and tell people whose work it affects."""
@@ -169,7 +181,10 @@ class ActivityService:
                 self.store.deps.upsert(project_id, path, sorted(targets)[:MAX_IMPORTS], now)
             self._renew_lease(actor, session_id, path, session["focus"], now + settings.auto_claim_ttl)
             self.store.sessions.update(session_id, {"last_seen": now, "status": "active"})
-        notified = self._notify_impact(actor, session_id, path, changed, settings, by_agent=tool != EXTERNAL_EDIT_TOOL)
+        by_agent = tool != EXTERNAL_EDIT_TOOL
+        notified = self._notify_impact(actor, session_id, path, changed, settings, by_agent=by_agent)
+        if by_agent and self.on_agent_edit is not None:
+            self.on_agent_edit(actor, session, path, changed, signatures)
         self.ctx.emit(
             project_id,
             "edit",
@@ -243,7 +258,7 @@ class ActivityService:
                 continue
             severity: Severity = "high" if any_symbol_overlap(symbols, edit["symbols"]) else "medium"
             targets.add(edit["member_id"], edit["session_id"], severity, "you edited this file recently")
-        for intent in self.ctx.intents_with_status(project_id):
+        for intent in self.ctx.declared_intents(project_id):
             if intent["session_id"] != session_id and any(matches(p, path) for p in intent["scope"]):
                 targets.add(
                     intent["member_id"],

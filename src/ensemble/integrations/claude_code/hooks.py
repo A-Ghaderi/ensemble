@@ -24,7 +24,7 @@ from ...client import git
 from ...client.config import Config, load_config
 from ...client.errors import ApiError, Unreachable
 from ...codeintel import extract_imports
-from ...domain import HOOKED_AGENT, severity_rank
+from ...domain import HOOKED_AGENT, Agent, severity_rank
 from ...humanize import one_line
 from ...paths import repo_relative
 from ...redact import redact
@@ -65,7 +65,7 @@ TIMEOUTS: Final[Mapping[HookEvent, float]] = {"session-start": 5.0, "pre-tool-us
 GIT_TIMEOUT: Final = 1.0
 MAX_FILE_BYTES: Final = 2_000_000
 MAX_NOTIFICATIONS: Final = 20
-FOCUS_CHARS: Final = 280
+FOCUS_CHARS: Final = 1000
 MIN_FOCUS_CHARS: Final = 15
 URGENT: Final = "high"
 """Notifications at or above this severity may keep the agent from stopping (``Stop`` hook)."""
@@ -114,15 +114,17 @@ class HookContext:
     cfg: Config
     root: str
     sessions: SessionCache
+    agent: Agent = HOOKED_AGENT
 
     @classmethod
-    def create(cls, event: HookEvent, payload: HookPayload, cfg: Config) -> HookContext:
+    def create(cls, event: HookEvent, payload: HookPayload, cfg: Config, agent: Agent = HOOKED_AGENT) -> HookContext:
         return cls(
             event=event,
             payload=payload,
             cfg=cfg,
             root=cfg.root or payload.get("cwd") or os.getcwd(),
             sessions=SessionCache(cfg, str(payload.get("session_id") or "")),
+            agent=agent,
         )
 
     @cached_property
@@ -136,7 +138,7 @@ class HookContext:
     def register(self) -> str:
         """Upsert the Ensemble session for this Claude session (idempotent server-side)."""
         body: dict[str, Any] = {
-            "agent": HOOKED_AGENT,
+            "agent": self.agent,
             "cwd": self.root,
             "branch": git.branch(self.root, timeout=GIT_TIMEOUT),
             "head": git.head(self.root, timeout=GIT_TIMEOUT),
@@ -220,7 +222,14 @@ def on_session_start(ctx: HookContext) -> HookOutput | None:
     SessionCache.prune()
     local.ensure_running(ctx.cfg)  # live mode: starts in the background while we register
     session_id = ctx.register()  # always upsert: refreshes branch/head and resumes an ended session
-    return context_output(ctx.event, ctx.client.briefing(session_id))
+    briefing = ctx.client.briefing(session_id)
+    if ctx.cfg.repo:
+        briefing += (
+            f"\n\nThis project spans several repositories; this one is `{ctx.cfg.repo}`. Paths above start "
+            f"with their repository's name: `{ctx.cfg.repo}/…` is this checkout (give tools paths without "
+            "that prefix), anything else is another repository's work, which you can only coordinate on."
+        )
+    return context_output(ctx.event, briefing)
 
 
 def on_user_prompt_submit(ctx: HookContext) -> HookOutput | None:
@@ -280,6 +289,8 @@ def on_post_tool_use(ctx: HookContext) -> HookOutput | None:
         "lines_removed": change.lines_removed,
         "imports": imports,
     }
+    if change.signatures and ctx.cfg.pref("share_signatures", True):
+        record["signatures"] = [redact(s) for s in change.signatures]
     quick = ctx.via_daemon("record_edit", record)
     if quick is not None:
         return context_output(ctx.event, quick)
@@ -297,11 +308,12 @@ def on_stop(ctx: HookContext) -> HookOutput | None:
     Blocks at most once per stop (``stop_hook_active`` is set on the retry) and only for notes not
     already shown, so the agent can never be kept in a loop. ``interrupt: false`` turns it off.
     """
-    ctx.with_session(lambda session_id: ctx.client.heartbeat(session_id, status="idle"))
-    if ctx.payload.get("stop_hook_active") or ctx.cfg.pref("interrupt", True) is False:
-        return None
     session_id = ctx.sessions.load()
-    urgent = ctx.urgent_updates(session_id) if session_id else []
+    interrupt = not ctx.payload.get("stop_hook_active") and ctx.cfg.pref("interrupt", True) is not False
+    urgent = ctx.urgent_updates(session_id) if interrupt and session_id else []
+    # idle last: asking the daemon for updates counts as activity, which would re-open the turn
+    if not (session_id and local.send(ctx.cfg, "heartbeat", {"session_id": session_id, "status": "idle"})):
+        ctx.with_session(lambda session_id: ctx.client.heartbeat(session_id, status="idle"))
     return block_output(urgent_stop_reason(urgent)) if urgent else None
 
 
@@ -333,7 +345,7 @@ HANDLERS: Final[Mapping[HookEvent, Handler]] = {
 # --------------------------------------------------------------------------- entry point
 
 
-def run(event: str, payload: HookPayload) -> HookOutput | None:
+def run(event: str, payload: HookPayload, agent: Agent = HOOKED_AGENT) -> HookOutput | None:
     """Handle one hook event; returns the JSON response (or ``None`` for no output)."""
     if not is_hook_event(event):
         debug(f"unknown hook event {event!r}")
@@ -342,7 +354,7 @@ def run(event: str, payload: HookPayload) -> HookOutput | None:
     if not cfg.complete:
         return None
     try:
-        return HANDLERS[event](HookContext.create(event, payload, cfg))
+        return HANDLERS[event](HookContext.create(event, payload, cfg, agent))
     except ApiError as e:
         server_down = isinstance(e, Unreachable) or e.status >= 500
         if event == "pre-tool-use" and server_down and _fail_closed():

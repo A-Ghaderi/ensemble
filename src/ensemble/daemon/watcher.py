@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Final
 
-from ..codeintel import extract_imports, line_delta, symbols_of_rewrite
+from ..codeintel import extract_imports, line_delta, signatures, symbols_of_rewrite
 from .gitstate import Git, GitError
 
 DEBOUNCE: Final = 2.0
@@ -44,6 +44,8 @@ class ExternalEdit:
     lines_removed: int
     imports: list[str] | None
     deleted: bool = False
+    signatures: list[str] = field(default_factory=list)
+    """Header lines of the definitions it wrote or changed (no bodies)."""
 
 
 @dataclass
@@ -86,6 +88,7 @@ class Watcher:
         self.clock = clock
         self.marks = Marks()
         self._signatures: dict[str, Signature] | None = None
+        self._refs: tuple[tuple[str, int, int], ...] | None = None
         self._pending: dict[str, _Pending] = {}
         self._content: dict[str, str] = {}
         """Last content seen per path, to compute what each edit changed."""
@@ -106,6 +109,10 @@ class Watcher:
     def scan(self) -> list[ExternalEdit]:
         """Stat git's changed files; return edits that have settled. Raises :class:`GitError`."""
         now = self.clock()
+        refs = self.git.ref_signature()
+        if self._refs is not None and refs != self._refs:  # a commit, pull or push: re-report the workspace
+            self.changed = True
+        self._refs = refs
         current = self._stat(self.git.status_paths())
         previous, self._signatures = self._signatures, current
         if previous is None:  # baseline
@@ -182,12 +189,14 @@ class Watcher:
             return ExternalEdit(path, [], 0, old.count("\n") if deleted else 0, None, deleted=deleted)
         self._remember(path)
         added, removed = line_delta(old, new)
+        symbols = symbols_of_rewrite(path, old, new)
         return ExternalEdit(
             path=path,
-            symbols=symbols_of_rewrite(path, old, new),
+            symbols=symbols,
             lines_added=added,
             lines_removed=removed,
             imports=extract_imports(self.git.root, path, new),
+            signatures=signatures(new, path, symbols if old else None),
         )
 
 

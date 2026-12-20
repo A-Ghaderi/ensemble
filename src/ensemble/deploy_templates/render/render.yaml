@@ -1,0 +1,22 @@
+# The Ensemble server on Render (a Blueprint). Render terminates HTTPS. The disk keeps the SQLite
+# database across deploys; disks need a paid instance type.
+services:
+  - type: web
+    name: {{name}}
+    runtime: image
+    image:
+      url: {{image}}
+    plan: starter
+    numInstances: 1
+    healthCheckPath: /api/v1/health
+    disk:
+      name: ensemble-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: PORT
+        value: "8787"
+      - key: ENSEMBLE_DB
+        value: /data/ensemble.db
+      - key: ENSEMBLE_ADMIN_TOKEN
+        generateValue: true

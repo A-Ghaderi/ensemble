@@ -11,6 +11,7 @@ of printing so any front end (the CLI today) decides how to present the outcome.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -24,8 +25,8 @@ from .events import CLAUDE_EVENTS, ClaudeEvent, HookEvent
 JsonObject = dict[str, Any]
 
 Scope = Literal["project", "local"]
-"""``project``: ``.claude/settings.json`` (committed, runs ``ensemble`` from PATH);
-``local``: ``.claude/settings.local.json`` (per clone, runs this interpreter)."""
+"""``project``: ``.claude/settings.json`` (committed; a launcher finds each clone's own install);
+``local``: ``.claude/settings.local.json`` (this clone only, runs this interpreter)."""
 SCOPES: Final[tuple[Scope, ...]] = get_args(Scope)
 
 SETTINGS_DIR: Final = ".claude"
@@ -34,6 +35,9 @@ MCP_FILE: Final = ".mcp.json"
 MCP_SERVER_NAME: Final = "ensemble"
 ALL_TOOLS: Final = "*"
 HOOK_MARKER: Final = "ensemble hook"
+MCP_INSTALL_HINT: Final = "pip install 'ensemble-agents[mcp]' (into the same install as the ensemble command)"
+PYTHON_KEY: Final = "ensemble.python"
+"""Git config key (per clone, never committed) naming the interpreter Ensemble is installed in."""
 STATUSLINE_MARKER: Final = "ensemble statusline"
 StatusLineOutcome = Literal["installed", "kept"]
 """``kept``: the user already has their own status line, which we never replace."""
@@ -70,16 +74,32 @@ class SettingsFileError(Exception):
 # --------------------------------------------------------------------------- pure merging
 
 
+def launcher(args: str) -> str:
+    """A shell command running ``ensemble <args>`` from whatever install this clone uses.
+
+    Committed files can't name a path on one machine, and ``ensemble`` is often not on PATH (installed
+    in a venv that the shell starting Claude Code never activated). So: the interpreter this clone's
+    ``ensemble install`` / ``join`` / ``up`` recorded in git config, else ``ensemble`` on PATH, else a
+    visible error instead of a silent no-op.
+    """
+    return (
+        f'p="$(git -C "${{CLAUDE_PROJECT_DIR:-$PWD}}" config --get {PYTHON_KEY} 2>/dev/null)"; '
+        f'if [ -x "$p" ]; then exec "$p" -m ensemble {args}; fi; '
+        f"if command -v ensemble >/dev/null 2>&1; then exec ensemble {args}; fi; "
+        f'echo "Ensemble is not installed for this clone. Run: ensemble install (then: ensemble doctor)" >&2; exit 1'
+    )
+
+
 def hook_command(event: HookEvent, scope: Scope) -> str:
     if scope == "local":
         return f'"{sys.executable}" -m ensemble hook {event}'
-    return f"ensemble hook {event}"
+    return launcher(f"hook {event}")
 
 
 def statusline_command(scope: Scope) -> str:
     if scope == "local":
         return f'"{sys.executable}" -m ensemble statusline'
-    return "ensemble statusline"
+    return launcher("statusline")
 
 
 def is_ensemble_statusline(value: object) -> bool:
@@ -101,9 +121,9 @@ def without_statusline(settings: Mapping[str, Any]) -> tuple[JsonObject, bool]:
 
 
 def mcp_entry(scope: Scope) -> JsonObject:
-    if scope == "local":
-        return {"command": sys.executable, "args": ["-m", "ensemble", "mcp"]}
-    return {"command": "ensemble", "args": ["mcp"]}
+    """The MCP server entry. ``.mcp.json`` is usually committed, so it is portable in every scope: a local
+    install must never rewrite a team's file with one machine's path."""
+    return {"command": "sh", "args": ["-c", launcher("mcp")]}
 
 
 def is_ensemble_hook(hook: object) -> bool:
@@ -271,7 +291,18 @@ def install(root: str, scope: Scope, *, statusline: bool = False) -> InstallRepo
 
     With *statusline*, also show Ensemble in Claude Code's status line (never replacing the user's own).
     """
+    remember_interpreter(root)
     target = settings_path(root, scope)
+    if scope == "local" and installed_events(read_json_object(settings_path(root, "project"))):
+        # The team's committed hooks already run this clone's install (see launcher): adding local ones
+        # would run every hook twice, and removing the committed ones would break teammates on commit.
+        mcp_file = mcp_path(root)
+        mcp = read_json_object(mcp_file)
+        mcp_changed = MCP_SERVER_NAME not in _mcp_servers(mcp, mcp_file)
+        if mcp_changed:
+            write_json_object(mcp_file, with_mcp_server(mcp, "project", mcp_file))
+        project = settings_path(root, "project")
+        return InstallReport("project", project, len(HOOK_SPECS), True, None, mcp_file, mcp_changed, None)
     settings, replaced = strip_hooks(read_json_object(target))
     settings = add_hooks(settings, scope)
     outcome: StatusLineOutcome | None = None
@@ -280,8 +311,8 @@ def install(root: str, scope: Scope, *, statusline: bool = False) -> InstallRepo
     write_json_object(target, settings)
 
     moved_from = None
-    other = settings_path(root, "local" if scope == "project" else "project")
-    if os.path.exists(other):
+    other = settings_path(root, "local")  # only ever from local to project: never edit committed hooks away
+    if scope == "project" and os.path.exists(other):
         other_settings, removed = strip_hooks(read_json_object(other))
         if removed:
             write_json_object(other, other_settings)
@@ -304,7 +335,9 @@ def uninstall(root: str) -> UninstallReport:
             continue
         settings, count = strip_hooks(read_json_object(path))
         settings, had_statusline = without_statusline(settings)
-        if count or had_statusline:
+        if (count or had_statusline) and not settings:
+            os.remove(path)  # nothing of the user's left in it
+        elif count or had_statusline:
             write_json_object(path, settings)
         if count:
             removed.append((path, count))
@@ -319,6 +352,48 @@ def uninstall(root: str) -> UninstallReport:
     else:
         write_json_object(mcp_file, remaining)
     return UninstallReport(tuple(removed), mcp_file)
+
+
+def remember_interpreter(root: str) -> None:
+    """Record this interpreter in the clone's git config (see :func:`launcher`). Best effort."""
+    import subprocess  # noqa: PLC0415 (installer only: hooks never import this module's callers)
+
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(
+            ["git", "config", "--local", PYTHON_KEY, sys.executable],
+            cwd=root,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+
+
+def recorded_interpreter(root: str) -> str | None:
+    import subprocess  # noqa: PLC0415
+
+    try:
+        res = subprocess.run(
+            ["git", "config", "--get", PYTHON_KEY], cwd=root, capture_output=True, text=True, timeout=10, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    path = res.stdout.strip()
+    return path if path and os.access(path, os.X_OK) else None
+
+
+def mcp_importable(python: str | None = None) -> bool:
+    """Whether *python* (default: this interpreter) can run Ensemble's MCP server (has the ``mcp`` extra)."""
+    if python is None or os.path.realpath(python) == os.path.realpath(sys.executable):
+        import importlib.util  # noqa: PLC0415
+
+        return importlib.util.find_spec("mcp") is not None
+    import subprocess  # noqa: PLC0415
+
+    try:
+        res = subprocess.run([python, "-c", "import mcp"], capture_output=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return res.returncode == 0
 
 
 def inspect(root: str) -> InstallState:

@@ -1,0 +1,28 @@
+name: Bug report
+description: Something in Ensemble does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. ensemble up\n2. start claude in a second worktree\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `ensemble doctor` and `ensemble --version`
+      description: Check it for anything you consider private before posting; tokens are never printed.
+      render: text
+  - type: input
+    id: env
+    attributes:
+      label: OS, Python version, coding agent (and its version)
+      placeholder: macOS 26, Python 3.12, Claude Code 2.1

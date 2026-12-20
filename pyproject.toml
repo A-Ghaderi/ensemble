@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "A shared coordination brain for every coding agent on a project."
 readme = "README.md"
 requires-python = ">=3.10"
-license = "MIT"
+license = "Apache-2.0"
 license-files = ["LICENSE"]
 keywords = ["coding agents", "claude code", "mcp", "coordination", "merge conflicts", "developer tools"]
 classifiers = [
@@ -29,15 +29,22 @@ classifiers = [
 ]
 dependencies = []
 
+[project.urls]
+Homepage = "https://github.com/A-Ghaderi/ensemble"
+Documentation = "https://github.com/A-Ghaderi/ensemble#readme"
+Issues = "https://github.com/A-Ghaderi/ensemble/issues"
+Changelog = "https://github.com/A-Ghaderi/ensemble/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 # The client side (hooks, CLI) is stdlib-only so it starts fast and never breaks an agent.
 server = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "pydantic>=2.6"]
 mcp = ["mcp>=2"]
 semantic = ["anthropic>=0.40"]
 github = ["cryptography>=42"]  # signs the GitHub App's JWTs
+postgres = ["psycopg[binary]>=3.1", "pgserver>=0.1.4"]  # Postgres storage; pgserver: Postgres binaries in a wheel
 all = ["ensemble-agents[server,mcp,semantic,github]"]
 # dev tools are bounded so a new release can't break CI overnight; bump deliberately
-dev = ["ensemble-agents[all]", "pytest>=8,<10", "httpx>=0.27", "ruff>=0.17,<0.18", "mypy>=2.5,<3", "build>=1.2", "twine>=6"]
+dev = ["ensemble-agents[all]", "pytest>=8,<10", "httpx>=0.27", "ruff>=0.17,<0.18", "mypy>=2.5,<3", "build>=1.2", "twine>=6", "pyyaml>=6"]
 
 [project.scripts]
 ensemble = "ensemble.cli:main"
@@ -49,7 +56,15 @@ version = { attr = "ensemble.__version__" }  # one source of truth: ensemble/__i
 where = ["src"]
 
 [tool.setuptools.package-data]
-ensemble = ["py.typed", "web/*.html", "web/*.svg", "web/css/*.css", "web/js/*.js", "web/js/*/*.js"]
+ensemble = [
+    "py.typed",
+    "web/*.html",
+    "web/*.svg",
+    "web/css/*.css",
+    "web/js/*.js",
+    "web/js/*/*.js",
+    "deploy_templates/*/*",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

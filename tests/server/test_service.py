@@ -565,6 +565,137 @@ def test_semantic_overlap_via_judge(team):
     assert kinds(team.inbox("sara")) == ["intent_overlap"]
 
 
+def test_changelog_only_overlap_is_not_an_overlap(team):
+    """From the team trial: every feature adds a CHANGES.md entry, so counting it made every intent overlap
+    every other one, and that noise hid the one overlap that mattered."""
+    svc = team.svc
+    svc.intents.declare(
+        team.m("sara"), title="Rate in progress bars", scope=["src/bar.py", "CHANGES.md"], session_id=team.s("sara")
+    )
+    r = svc.intents.declare(
+        team.m("mike"), title="IntRange step", scope=["src/types.py", "CHANGES.md"], session_id=team.s("mike")
+    )
+    assert r["overlaps"] == []
+    assert team.inbox("sara") == []
+
+
+def test_append_only_files():
+    from ensemble.server.conflicts import append_only
+
+    for path in [
+        "CHANGES.md",
+        "CHANGELOG.rst",
+        "docs/changelog.md",
+        "HISTORY.txt",
+        "NEWS",
+        "RELEASE_NOTES.md",
+        "changelog.d/123.feature",
+        "newsfragments/9.bugfix",
+    ]:
+        assert append_only(path), path
+    for path in ["src/changes.py", "src/click/termui.py", "docs/news_feed.md", "history/model.py"]:
+        assert not append_only(path), path
+
+
+def test_a_model_judged_duplicate_is_reported_even_with_a_file_overlap(db, clock):
+    """Two people writing the same helper often touch the same files too: the judge still runs on them,
+    and the teammate is told what the duplication is, not just that files overlap."""
+
+    def judge(intent, others):
+        return [
+            {
+                "intent_id": o["id"],
+                "severity": "medium",
+                "reason": "Both format durations; share one helper.",
+                "source": "claude",
+            }
+            for o in others
+            if o["title"].startswith("Human ETA")
+        ]
+
+    svc = Ensemble(db, judge=judge, clock=clock)
+    t = Team(svc)
+    svc.intents.declare(t.m("sara"), title="Human ETA", scope=["src/termui.py", "src/utils.py"], session_id=t.s("sara"))
+    r = svc.intents.declare(t.m("mike"), title="format_duration helper", scope=["src/utils.py"], session_id=t.s("mike"))
+    assert sorted(o["kind"] for o in r["overlaps"]) == ["intent", "semantic"]
+    (note,) = t.inbox("sara")
+    assert "may duplicate or collide with your work" in note["title"]
+    assert "share one helper" in note["body"]
+
+
+def test_a_slow_judge_runs_after_declare_and_tells_both_sides(db, clock):
+    """A model judge takes seconds, longer than a client waits: declare answers at once with the file
+    overlaps, and what the model finds arrives as notifications for both agents."""
+    queued = []
+
+    def judge(intent, others):
+        return [
+            {"intent_id": o["id"], "severity": "high", "reason": "Both format durations.", "source": "claude"}
+            for o in others
+        ]
+
+    judge.slow = True
+    svc = Ensemble(db, judge=judge, clock=clock, background=queued.append)
+    t = Team(svc)
+    svc.intents.declare(t.m("sara"), title="Human ETA", scope=["src/termui.py"], session_id=t.s("sara"))
+    queued.pop()()  # nothing to compare with yet
+    r = svc.intents.declare(t.m("mike"), title="format_duration helper", scope=["src/fmt.py"], session_id=t.s("mike"))
+    assert r["overlaps"] == []  # the model has not answered yet
+    assert t.inbox("sara") == []
+    assert t.inbox("mike") == []
+    queued.pop()()
+    (theirs,) = t.inbox("sara")
+    assert "may duplicate or collide with your work" in theirs["title"]
+    (mine,) = t.inbox("mike")
+    assert mine["title"].startswith("Your «format_duration helper» may duplicate or collide with work by sara")
+    assert "Both format durations." in mine["body"]
+
+
+def test_a_slow_verdict_on_finished_work_is_dropped(db, clock):
+    queued = []
+
+    def judge(intent, others):
+        return [{"intent_id": o["id"], "severity": "high", "reason": "dup", "source": "claude"} for o in others]
+
+    judge.slow = True
+    svc = Ensemble(db, judge=judge, clock=clock, background=queued.append)
+    t = Team(svc)
+    svc.intents.declare(t.m("sara"), title="Human ETA", scope=["a.py"], session_id=t.s("sara"))
+    r = svc.intents.declare(t.m("mike"), title="duration", scope=["b.py"], session_id=t.s("mike"))
+    svc.intents.update(t.m("mike"), r["intent"]["id"], status="done")
+    for task in queued:
+        task()
+    assert t.inbox("mike") == []  # mike's check is dropped: his work is finished
+    (note,) = t.inbox("sara")  # sara's check now sees mike's work as landed: reuse it
+    assert note["title"].startswith("Your «Human ETA» may duplicate or collide with work by mike")
+    assert "Already landed mike's «duration»" in note["body"]
+    assert "reuse it" in note["body"]
+
+
+def test_new_work_is_compared_with_recently_landed_work(db, clock):
+    """From the semantic trial: an agent rewrote a formatter its teammate had landed minutes before."""
+    seen = []
+
+    def judge(intent, others):
+        seen.append([o["title"] for o in others])
+        return [{"intent_id": o["id"], "severity": "high", "reason": "dup", "source": "claude"} for o in others]
+
+    judge.slow = True
+    svc = Ensemble(db, judge=judge, clock=clock, background=lambda task: task())
+    t = Team(svc)
+    r = svc.intents.declare(t.m("sara"), title="Size formatter", scope=["a.py"], session_id=t.s("sara"))
+    svc.intents.update(t.m("sara"), r["intent"]["id"], status="done")
+    svc.intents.declare(t.m("mike"), title="Byte units", scope=["b.py"], session_id=t.s("mike"))
+    assert seen[-1] == ["Size formatter"]
+    assert t.inbox("sara") == []  # she has moved on
+    (note,) = t.inbox("mike")
+    assert "Already landed sara's «Size formatter»" in note["body"]
+    calls = len(seen)
+    clock.advance(hours=3)
+    svc.intents.declare(t.m("mike"), title="Later work", scope=["c.py"], session_id=t.s("mike"))
+    assert len(seen) == calls  # long-landed work is part of the code, not news: nothing left to compare
+
+
 def test_judge_failure_never_breaks_declare(db, clock):
     def boom(intent, others):
         raise RuntimeError("judge down")
@@ -763,7 +894,8 @@ def test_status(team):
     assert [m["name"] for m in st["members"]] == ["aref", "mike", "sara"]
     assert len(st["sessions"]) == 3
     assert len(st["claims"]) == 3
-    assert len(st["intents"]) == 1
+    assert [i["title"] for i in st["intents"] if not i["implicit"]] == ["VAT"]
+    assert sorted(i["member_name"] for i in st["intents"] if i["implicit"]) == ["mike", "sara"]  # inferred
     assert st["hot_files"][0] == {
         **st["hot_files"][0],
         "path": "billing/invoice.py",

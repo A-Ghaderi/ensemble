@@ -51,7 +51,7 @@ Coding agents are single-player tools. On a team:
          │  GitHub App: webhook in → check run + PR comment out                 │
          └──────────────────────┬───────────────────────────────────────────────┘
                                 │
-                         SQLite (WAL)
+                    SQLite (WAL) or PostgreSQL
 ```
 
 ## 4. Domain model
@@ -60,7 +60,7 @@ Coding agents are single-player tools. On a team:
 |---|---|
 | **Project** | One codebase. Has a join code and a conflict policy. |
 | **Member** | A contributor in a project. Holds a bearer token. Role `admin` or `member`. |
-| **Session** | One running agent instance (`agent`: `claude-code`, `codex`, `mcp`, `cli`). Tracks branch, cwd, `focus` (what it's doing now), presence (`active`/`idle`/`ended`). |
+| **Session** | One running agent instance (`agent`: `claude-code`, `codex`, `gemini`, `cursor`, `aider`, `mcp`, `cli`, `other`). Tracks branch, cwd, `focus` (what it's doing now), presence (`active`/`idle`/`ended`). |
 | **Intent** | A declared unit of work: title, description, scope (path globs), symbols, status (`active`,`blocked`,`paused`,`done`,`abandoned`), handoff note. The "shared plan". |
 | **Claim** | A lease on a path glob (optionally a symbol) with mode `exclusive` or `soft`, source `manual`/`intent`/`auto`, TTL. |
 | **Edit** | A recorded change: path, symbols touched, line deltas, tool. |
@@ -112,9 +112,14 @@ otherwise a lexical identifier-overlap fallback. Overlaps create notifications f
 | `SessionStart` | Register/resume session (external id = Claude `session_id`, branch, cwd). Inject **team briefing**: who's active and on what, claims, active decisions, unread notifications, + short protocol instructions for using MCP tools. |
 | `UserPromptSubmit` | Heartbeat; set session `focus` from prompt (truncated, can be disabled with `share_prompts: false`). Inject unread notifications + changes relevant to my files since last prompt. |
 | `PreToolUse` (`Edit\|Write\|MultiEdit\|NotebookEdit`) | Resolve repo-relative path + touched symbols (from `old_string` location / file content) → `POST /check`. `deny` → `permissionDecision: deny` with an actionable reason; `warn` → `additionalContext`; `allow` → no output. |
-| `PostToolUse` (all tools) | After an edit: record it (symbols, line deltas), refresh the auto soft-claim (TTL 20 min), upload the file's imports for the dep graph; sent through the daemon when it runs. After any tool: inject new notifications, read from the daemon's local inbox mirror (no network round trip). |
+| `PostToolUse` (all tools) | After an edit: record it (symbols, signatures, line deltas; without a declared intent the server infers one from the prompt and edits), refresh the auto soft-claim (TTL 20 min), upload the file's imports for the dep graph; sent through the daemon when it runs. After any tool: inject new notifications, read from the daemon's local inbox mirror (no network round trip). |
 | `Stop` | Heartbeat → session `idle`. If an urgent (≥ high) note arrived during the turn, block the stop once so the agent reads it (skipped when `stop_hook_active`, or with pref `interrupt: false`). |
 | `SessionEnd` | End session, release its auto/session claims, pause its active intents. |
+
+Other agents run the same handlers through `ensemble hook --agent <codex|gemini|cursor> <their event>`
+(`integrations/agents/dialects.py` translates payloads and replies; a Codex `apply_patch` becomes one
+edit per file). Agents without hooks run under `ensemble run`, which keeps a session mid-turn so the
+daemon's watcher records their changes as that session's edits.
 
 ### 6.2 MCP server (`ensemble mcp`, stdio)
 
@@ -238,7 +243,7 @@ single-use 60 s tickets (`POST /stream-ticket`) instead of tokens in URLs. Per-m
 * User credentials `~/.config/ensemble/credentials.json` (0600):
   `{"<server>|<project_id>": {"token": "…", "member": "aref"}}`. Env overrides:
   `ENSEMBLE_SERVER`, `ENSEMBLE_PROJECT`, `ENSEMBLE_TOKEN`.
-* Local prefs in the same credentials entry: `share_prompts` (default true).
+* Local prefs in the same credentials entry: `share_prompts` and `share_signatures` (both default true).
 * Server: `ENSEMBLE_DB` (default `./ensemble.db`), `ENSEMBLE_ADMIN_TOKEN` (required for
   `create-project`; `serve` generates and prints one if absent), `ANTHROPIC_API_KEY` (optional).
 
@@ -316,8 +321,8 @@ hook loads is standard-library only; and clients reach the server only over HTTP
 
 ## 10. Roadmap (post-v1)
 
-Postgres backend + multi-instance (events via LISTEN/NOTIFY) · SSO/OIDC · GitLab/Bitbucket
+multiple server instances on the Postgres backend (live streams woken via LISTEN/NOTIFY) · SSO/OIDC · GitLab/Bitbucket
 equivalents of the GitHub App · filesystem events (FSEvents/inotify) instead of `git status` polling ·
 a Windows daemon (named pipes) · tree-sitter symbol extraction for all languages · per-directory
-policies (CODEOWNERS-aware) · VS Code extension showing claims and predicted conflicts as gutter
-decorations.
+policies (CODEOWNERS-aware) · claims and predicted conflicts as gutter decorations in the VS Code
+extension (today: status bar and warnings).

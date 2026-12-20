@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
+
 from ...domain import BROADCAST_RECIPIENT, NotificationKind, Severity
 from ...humanize import truncate
 from ...untrusted import quote
@@ -9,14 +12,21 @@ from ..errors import InvalidInput, NotFound
 from ..records import AckResult, JSONObject, MemberRecord, MessageResult, NotificationRecord
 from .context import TEXT_LIMIT, ServiceContext
 
+log = logging.getLogger("ensemble.notifications")
+
 MAX_PENDING = 200
 _BROADCAST_ALIASES = frozenset({BROADCAST_RECIPIENT, "@all", "*"})
+
+
+NotifyHook = Callable[[str, str, str, Severity, str, str, JSONObject], None]
 
 
 class NotificationService:
     def __init__(self, ctx: ServiceContext) -> None:
         self.ctx = ctx
         self.store = ctx.store
+        self.on_notify: NotifyHook | None = None
+        """Told of every notification queued (team alerts)."""
 
     def notify(
         self,
@@ -57,6 +67,11 @@ class NotificationService:
             dedupe_key=dedupe,
             created_at=now,
         )
+        if self.on_notify is not None:
+            try:
+                self.on_notify(project_id, member_id, kind, severity, title, body, ref)
+            except Exception:  # alerts must never break the write path
+                log.exception("alert hook failed")
         return True
 
     def broadcast(

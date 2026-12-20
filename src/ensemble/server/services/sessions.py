@@ -11,7 +11,7 @@ from ..records import MemberRecord, SessionRecord
 from ..tokens import new_id
 from .context import ServiceContext
 
-FOCUS_LIMIT: Final = 300
+FOCUS_LIMIT: Final = 1100
 
 
 def _focus(text: str | None) -> str | None:

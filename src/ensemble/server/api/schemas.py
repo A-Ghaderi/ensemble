@@ -31,6 +31,12 @@ class JoinProject(Body):
     name: str
 
 
+class GitHubLogin(Body):
+    project_id: str
+    access_token: str = Field(min_length=1, max_length=500)
+    name: str | None = Field(default=None, max_length=39)
+
+
 class SettingsPatch(Body):
     policy: Policy | None = None
     recent_edit_minutes: float | None = None
@@ -39,7 +45,13 @@ class SettingsPatch(Body):
     session_idle_minutes: float | None = None
     session_expire_minutes: float | None = None
     notification_dedupe_minutes: float | None = None
-    github_repo: str | None = Field(default=None, max_length=200)
+    github_repo: str | None = Field(default=None, max_length=2000)
+    github_allow: str | None = Field(default=None, max_length=2000)
+
+
+class AlertChannel(Body):
+    url: str = Field(min_length=1, max_length=500)
+    min_severity: str = "high"
 
 
 class SessionStart(Body):
@@ -117,6 +129,7 @@ class RecordEdit(Body):
     lines_added: int = 0
     lines_removed: int = 0
     imports: list[Ident] | None = Field(default=None, max_length=500)
+    signatures: list[Prose] = Field(default_factory=list, max_length=50)
 
 
 class FileChangeBody(Body):

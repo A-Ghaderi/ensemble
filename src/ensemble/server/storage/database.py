@@ -58,8 +58,19 @@ class Database:
     def _migrate(self) -> None:
         with self._lock:
             version = int(self._conn.execute("PRAGMA user_version").fetchone()[0])
-            for number, script in enumerate(MIGRATIONS[version:], start=version + 1):
-                self._conn.executescript(f"BEGIN;{script};PRAGMA user_version = {number};COMMIT;")
+            if version >= len(MIGRATIONS):
+                return
+            self._conn.execute(
+                "PRAGMA foreign_keys = OFF"
+            )  # a rebuilt table must not cascade (sqlite.org/lang_altertable)
+            try:
+                for number, script in enumerate(MIGRATIONS[version:], start=version + 1):
+                    self._conn.executescript(f"BEGIN;{script};PRAGMA user_version = {number};COMMIT;")
+                broken = self._conn.execute("PRAGMA foreign_key_check").fetchall()
+                if broken:
+                    raise sqlite3.IntegrityError(f"migration left {len(broken)} broken references")
+            finally:
+                self._conn.execute("PRAGMA foreign_keys = ON")
 
     @property
     def schema_version(self) -> int:

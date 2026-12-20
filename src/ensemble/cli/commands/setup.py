@@ -7,10 +7,19 @@ import os
 import shutil
 
 from ...client import ApiError, Client, Unreachable, git, load_config
+from ...client.config import REPO_NAME, Config, credentials_path
 from ...domain import POLICIES
+from ...integrations.agents import installer as agent_installer
 from ...integrations.claude_code import installer
-from ..context import project_root, require_project, store_credentials, write_repo_config
-from ..output import check_line, done, out, style
+from ..context import (
+    CliError,
+    check_repo_config,
+    project_root,
+    require_project,
+    store_credentials,
+    write_repo_config,
+)
+from ..output import check_line, done, me, out, style
 from . import Registry
 
 DOCTOR_TIMEOUT = 5.0
@@ -32,19 +41,55 @@ def register(r: Registry) -> None:
     p.add_argument("--name", required=True, help="your member name")
     p.add_argument("--force", action="store_true", help="overwrite an existing .ensemble/config.json")
 
-    p = r.add("install", install, "install Claude Code hooks + MCP server into this repo")
+    p = r.add("login", login, "join this repo's project with your GitHub account (no join code needed)")
+    p.add_argument("--name", help="member name (default: your GitHub login)")
+    p.add_argument(
+        "--private-repo",
+        action="store_true",
+        help="let the server check your access to a private repo (asks GitHub for the 'repo' scope, used once)",
+    )
+    p.add_argument("--no-browser", action="store_true", help="don't open the GitHub page, just print it")
+    p = r.add("repo", repo, "name this repository in a project that spans several (its paths become NAME/…)")
+    p.add_argument("name", help="this repository's name in the project, e.g. backend ('' to remove)")
+    p.add_argument(
+        "--from",
+        dest="source",
+        metavar="CHECKOUT",
+        help="add this repository to the project of another checkout on this machine (e.g. ../backend)",
+    )
+    p = r.add("install", install, "install an agent's hooks + MCP server into this repo (Claude Code by default)")
+    p.add_argument(
+        "--agent",
+        choices=("claude-code", *agent_installer.AGENTS),
+        default="claude-code",
+        help="claude-code (default): .claude/ and .mcp.json; codex: .codex/; gemini: .gemini/settings.json; "
+        "cursor: .cursor/ (agents without hooks: `ensemble run -- <command>`)",
+    )
     p.add_argument(
         "--scope",
         choices=installer.SCOPES,
         default="project",
-        help="project: .claude/settings.json (committed); local: .claude/settings.local.json",
+        help="project (default): .claude/settings.json, committed so teammates get it; "
+        "local: .claude/settings.local.json, this clone only",
     )
     p.add_argument("--statusline", action="store_true", help="show team status in Claude Code's status line")
     r.add("uninstall", uninstall, "remove Ensemble hooks and MCP entry from this repo")
+    p = r.add("run", run, "run an agent without hooks (Aider, …) as a session: its file changes are recorded")
+    p.add_argument("--focus", help="what it works on (default: its --message, if any)")
+    p.add_argument("command", nargs=argparse.REMAINDER, help="-- then the agent's command line")
 
     r.add("doctor", doctor, "diagnose configuration and connectivity")
     p = r.add("dashboard", dashboard, "open the live dashboard")
     p.add_argument("--no-open", action="store_true", help="only print the URL")
+
+
+def warn_without_mcp() -> None:
+    if not installer.mcp_importable():
+        out(
+            style.yellow(
+                f"! Claude Code won't get the ensemble tools: the MCP server needs {installer.MCP_INSTALL_HINT}"
+            )
+        )
 
 
 def join_command(server: str, project_id: str, code: str) -> str:
@@ -58,6 +103,7 @@ def init(a: argparse.Namespace) -> int:
     admin = res["admin_member"]["name"]
     path = write_repo_config(project_root(), server, project_id, force=a.force)
     store_credentials(server, project_id, res["admin_token"], admin)
+    installer.remember_interpreter(project_root())
     done(f"Created project {style.bold(a.name)} ({project_id}), policy {res['project']['settings']['policy']}")
     done(f"Wrote {os.path.relpath(path)} (commit it so teammates find the server)")
     done(f"Saved your credentials as {style.bold(admin)} (admin)")
@@ -72,20 +118,72 @@ def init(a: argparse.Namespace) -> int:
 
 def join(a: argparse.Namespace) -> int:
     server = a.server.rstrip("/")
+    check_repo_config(project_root(), server, a.project, force=a.force)  # before the name is taken on the server
     res = Client(server).join(a.project, a.code, a.name)
     path = write_repo_config(project_root(), server, a.project, force=a.force)
     store_credentials(server, a.project, res["token"], res["member"]["name"])
-    done(f"Joined {style.bold(res['project']['name'])} as {style.bold(res['member']['name'])}")
-    done(f"Repo config: {os.path.relpath(path)}")
-    out(f"Next: {style.cyan('ensemble install')} (once per clone) then start Claude Code as usual.")
+    root = project_root()
+    installer.remember_interpreter(root)
+    done(f"Joined project {style.bold(res['project']['name'])} as {style.bold(res['member']['name'])}")
+    done(f"Repo config: {os.path.relpath(path)}; your token: {credentials_path()}")
+    warn_without_mcp()
+    state = installer.inspect(root)
+    if state.hook_events and state.mcp_registered:
+        out(f"Hooks are already set up in this repo. Check: {style.cyan(me() + ' doctor')}; then start Claude Code.")
+    else:
+        out(f"Next: {style.cyan(me() + ' install')} (once per clone), then start Claude Code as usual.")
+    return 0
+
+
+def login(a: argparse.Namespace) -> int:
+    import webbrowser  # noqa: PLC0415
+
+    from ...client import github_device  # noqa: PLC0415
+
+    root = project_root()
+    cfg = load_config(root)
+    if not (cfg.server and cfg.project_id):
+        raise CliError(
+            "this repo has no .ensemble/config.json: ask whoever set the project up to commit it "
+            "(or join with a code: ensemble join)"
+        )
+    client = Client(cfg.server)
+    try:
+        auth = client.github_auth()
+    except ApiError as e:
+        if e.status == 404:
+            raise CliError(f"{cfg.server} has no GitHub login; join with a code instead (ensemble join)") from None
+        raise
+    web, client_id = str(auth["web_url"]), str(auth["client_id"])
+    code = github_device.start(web, client_id, "repo" if a.private_repo else "")
+    out(f"Open {style.cyan(code.verification_uri)} and enter the code {style.bold(style.yellow(code.user_code))}")
+    if not a.no_browser:
+        webbrowser.open(code.verification_uri)
+    out(style.dim("Waiting for GitHub…"))
+    token = github_device.wait_for_token(web, client_id, code)
+    res = client.github_login(cfg.project_id, token, a.name)
+    store_credentials(cfg.server, cfg.project_id, res["token"], res["member"]["name"])
+    installer.remember_interpreter(root)
+    done(f"Signed in to {style.bold(res['project']['name'])} as {style.bold(res['member']['name'])}")
+    out(style.dim("A token from an earlier login on another machine stops working now: log in there again."))
+    state = installer.inspect(root)
+    if state.hook_events and state.mcp_registered:
+        out(f"Hooks are already set up in this repo. Check: {style.cyan(me() + ' doctor')}; then start your agent.")
+    else:
+        out(f"Next: {style.cyan(me() + ' install')} (once per clone), then start your agent.")
     return 0
 
 
 def install(a: argparse.Namespace) -> int:
     root = project_root()
+    if a.agent != "claude-code":
+        return _install_agent(root, a.agent)
     report = installer.install(root, a.scope, statusline=a.statusline)
-    verb = "Updated" if report.replaced_existing else "Installed"
-    done(f"{verb} {report.hooks_installed} Claude Code hooks in {os.path.relpath(report.settings_path)}")
+    if a.scope == "local" and report.scope == "project":
+        done("This repo's committed hooks already run your install here; nothing to add (committed files untouched)")
+    else:
+        verb = "Updated" if report.replaced_existing else "Installed"
+        done(f"{verb} {report.hooks_installed} Claude Code hooks in {os.path.relpath(report.settings_path)}")
     if report.moved_from:
         target = installer.SETTINGS_FILES[report.scope]
         done(f"Removed Ensemble hooks from {os.path.relpath(report.moved_from)} (now in {target})")
@@ -100,16 +198,55 @@ def install(a: argparse.Namespace) -> int:
         out(style.yellow("! Kept your own status line; add `ensemble statusline` to it to show team status."))
     if not load_config(root).complete:
         out(style.yellow("! This repo has no Ensemble credentials yet; hooks stay silent until you `ensemble join`."))
+    warn_without_mcp()
     return 0
 
 
+AGENT_NAMES = {"codex": "Codex CLI", "gemini": "Gemini CLI", "cursor": "Cursor"}
+AGENT_NOTES = {
+    "codex": "Codex runs project hooks only once you trust them: open /hooks in Codex and approve Ensemble's.",
+    "gemini": "Gemini CLI asks you to trust new project hooks the first time it starts here.",
+    "cursor": "Cursor's hooks record prompts and edits and brief new sessions; team updates reach the agent "
+    "through the MCP tools (enable the `ensemble` server in Cursor's MCP settings).",
+}
+
+
+def _install_agent(root: str, agent: str) -> int:
+    report = agent_installer.install(root, agent)
+    name = AGENT_NAMES[agent]
+    done(f"Installed {name} hooks in {os.path.relpath(report.hooks_path)}")
+    done(f"Registered MCP server '{installer.MCP_SERVER_NAME}' in {os.path.relpath(report.mcp_path)}")
+    out(style.dim(AGENT_NOTES[agent]))
+    if not load_config(root).complete:
+        out(style.yellow("! This repo has no Ensemble credentials yet; hooks stay silent until you `ensemble join`."))
+    warn_without_mcp()
+    return 0
+
+
+def run(a: argparse.Namespace) -> int:
+    from ...daemon.runtime import SUPPORTED  # noqa: PLC0415
+    from ...integrations.agents import wrap  # noqa: PLC0415
+
+    command = a.command[1:] if a.command[:1] == ["--"] else a.command
+    if not command:
+        raise CliError("give the agent's command after --, e.g. ensemble run -- aider --message 'add a size formatter'")
+    project = require_project()
+    if not SUPPORTED or os.environ.get("ENSEMBLE_DAEMON") == "off":
+        out(style.yellow("! Without the daemon nothing records this agent's changes; it only shows as a session."))
+    return wrap.run(project.cfg, command, focus=a.focus, client=project.client)
+
+
 def uninstall(_: argparse.Namespace) -> int:
-    report = installer.uninstall(project_root())
+    root = project_root()
+    report = installer.uninstall(root)
     for path, count in report.hooks_removed:
         done(f"Removed {count} hooks from {os.path.relpath(path)}")
     if report.mcp_path:
         done(f"Removed MCP server '{installer.MCP_SERVER_NAME}' from {os.path.relpath(report.mcp_path)}")
-    if not report.changed:
+    others = [p for agent in agent_installer.AGENTS for p in agent_installer.uninstall(root, agent)]
+    for path in others:
+        done(f"Removed Ensemble from {os.path.relpath(path)}")
+    if not report.changed and not others:
         out("Nothing to remove.")
     return 0
 
@@ -135,13 +272,23 @@ def doctor(_: argparse.Namespace) -> int:
         "ensemble join <server> --project ID --code CODE --name NAME",
     )
     member = f" ({cfg.member})" if cfg.member else ""
-    check(bool(cfg.token), f"credentials for this project{member}", "ensemble join … (or set ENSEMBLE_TOKEN)")
+    check(
+        bool(cfg.token),
+        f"credentials for this project{member}",
+        f"none in {credentials_path()}: ensemble join … (or set ENSEMBLE_TOKEN); if you moved them with "
+        "XDG_CONFIG_HOME or ENSEMBLE_CREDENTIALS, start Claude Code with the same setting",
+    )
     if cfg.server:
         client = Client.from_config(cfg, timeout=DOCTOR_TIMEOUT)
         try:
             client.health()
         except Unreachable as e:
-            check(False, f"server unreachable: {e.detail}", "start it with `ensemble serve` or check the URL")
+            hint = (
+                "start it again with `ensemble up` (a server on this machine stops on reboot)"
+                if "127.0.0.1" in cfg.server or "localhost" in cfg.server
+                else "is the team server up? check the URL in .ensemble/config.json"
+            )
+            check(False, f"server unreachable: {e.detail}", hint)
         else:
             check(True, f"server reachable ({cfg.server})")
             if cfg.complete:
@@ -153,19 +300,44 @@ def doctor(_: argparse.Namespace) -> int:
                     who = me["member"]
                     check(True, f"token valid: {who['name']} ({who['role']}) in {me['project']['name']}")
 
+    repair = "ensemble up (one command repairs all of this)" if _managed(cfg) else "ensemble install"
     state = installer.inspect(root)
     total = len(installer.HOOK_SPECS)
     installed = [f"{scope}: {len(events)}/{total} events" for scope, events in state.hook_events.items()]
     detail = f"({'; '.join(installed)})" if installed else "not installed"
-    check(bool(installed), f"Claude Code hooks {detail}", "ensemble install")
-    check(state.mcp_registered, "MCP server entry in .mcp.json", "ensemble install")
-    if "project" in state.hook_events:
+    check(bool(installed), f"Claude Code hooks {detail}", repair)
+    check(
+        state.mcp_registered,
+        "MCP server entry in .mcp.json" + ("" if state.mcp_registered else _mcp_problem(root)),
+        repair,
+    )
+    if "project" in state.hook_events or state.mcp_registered:
+        recorded = installer.recorded_interpreter(root)
+        on_path = shutil.which("ensemble")
         check(
-            shutil.which("ensemble") is not None,
-            "`ensemble` on PATH (used by project-scope hooks)",
-            "pip install ensemble-agents, or `ensemble install --scope local`",
+            bool(recorded or on_path),
+            f"hooks can run Ensemble ({recorded or on_path or 'not found'})",
+            "run `ensemble install` in this clone (it records which install to use)",
+        )
+    if state.mcp_registered:
+        check(
+            installer.mcp_importable(installer.recorded_interpreter(root)),
+            "MCP server can start (the `mcp` extra is installed)",
+            installer.MCP_INSTALL_HINT,
         )
     return 1 if failures else 0
+
+
+def _managed(cfg: Config) -> bool:
+    """Whether `ensemble up` set this project up on a server it runs on this machine."""
+    from .quickstart import is_managed  # noqa: PLC0415 (quickstart imports this module)
+
+    return is_managed(cfg.project_id, cfg.server)
+
+
+def _mcp_problem(root: str) -> str:
+    """Why .mcp.json has no ensemble entry: the file is missing, or it lacks ours (bad JSON fails earlier)."""
+    return " (the file is missing)" if not os.path.exists(installer.mcp_path(root)) else " (no `ensemble` server in it)"
 
 
 def dashboard(a: argparse.Namespace) -> int:
@@ -176,4 +348,35 @@ def dashboard(a: argparse.Namespace) -> int:
     out(url)
     if not a.no_open:
         webbrowser.open(url)
+    return 0
+
+
+def repo(a: argparse.Namespace) -> int:
+    name = a.name.strip()
+    if name and not REPO_NAME.match(name):
+        raise CliError("a repository name is letters, digits, '.', '_' and '-' (at most 40), e.g. backend")
+    root = project_root()
+    if a.source:
+        other = load_config(os.path.abspath(a.source))
+        if not (other.server and other.project_id):
+            raise CliError(f"{a.source} is not on an Ensemble project (no .ensemble/config.json there)")
+        if not other.token:
+            raise CliError(f"no credentials for that project on this machine: run `ensemble join` in {a.source} first")
+        if os.path.realpath(other.root or "") == os.path.realpath(root):
+            raise CliError("--from names this same repository; give another checkout")
+        if name and name == other.repo:
+            raise CliError(f"{a.source} is already called {name!r}; give this repository another name")
+        server, project_id = other.server, other.project_id
+    else:
+        cfg = require_project()
+        server, project_id = cfg.cfg.server, cfg.cfg.project_id
+    path = write_repo_config(root, server, project_id, force=False, repo=name)
+    if name:
+        done(f"This repository is {style.bold(name)} in the project: its paths go to the server as {name}/…")
+        out(style.dim("Work recorded before keeps its old paths; name repositories before work starts."))
+    else:
+        done("This repository's name is removed: its paths go to the server as they are")
+    out(f"Commit {os.path.relpath(path, root)} so teammates' clones use the same name.")
+    if a.source:
+        out("Then install the hooks here: ensemble install")
     return 0

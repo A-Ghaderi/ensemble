@@ -170,6 +170,21 @@ def test_full_hook_lifecycle(team, capsys):
     capsys.readouterr()
 
 
+def test_an_agent_that_declares_nothing_still_shows_its_work(team):
+    """The prompt and the edit become an inferred intent, with the edited function's signature only."""
+    alice, bob, _ = team
+    alice.hook("user-prompt-submit", {"prompt": "Use Decimal for the tax computation"})
+    alice.edit("src/billing.py", "rate = 0.2", "rate = Decimal('0.2')")
+    (intent,) = [i for i in alice.client().list_intents() if i["member_name"] == "alice"]
+    assert intent["implicit"] is True
+    assert intent["title"] == "Use Decimal for the tax computation"
+    assert intent["scope"] == ["src/billing.py"]
+    assert intent["signatures"] == ["def compute_tax(amount)"]  # no body: not even the changed line
+    briefing = context_of(bob.hook("session-start", {"source": "startup"}))
+    assert "inferred" in briefing
+    assert "Use Decimal for the tax computation" in briefing
+
+
 def test_pre_tool_use_ignores_paths_outside_repo_and_git_dir(team, tmp_path):
     alice, _, _ = team
     for path in (tmp_path / "elsewhere.py", alice.repo / ".git" / "config"):

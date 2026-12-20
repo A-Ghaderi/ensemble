@@ -386,3 +386,29 @@ def test_symbols_of_snippets_and_rewrite():
     assert symbols_of_snippets("x.py", PY, ["return 2", "not present"]) == ["Invoice.total"]
     assert symbols_of_rewrite("x.py", "", PY) == []  # new file
     assert symbols_of_rewrite("x.py", PY, PY.replace("return 2", "return 22")) == ["Invoice.total"]
+
+
+def test_signatures_are_headers_without_bodies():
+    from ensemble.codeintel import signatures
+
+    assert signatures(PY, "x.py") == [
+        "def top()",
+        "class Invoice",
+        "class Line",
+        "def amount(self)",
+        "def total(self)",
+        "async def fetch(self)",
+        "async def go()",
+        "def inner()",
+    ]
+    assert "RATE = 3" not in signatures(PY, "x.py")  # a constant's value is not a signature
+    assert signatures(PY, "x.py", ["Invoice.total"]) == ["def total(self)"]
+    assert signatures(PY, "x.py", []) == []
+    multi = "def f(a,\n      b: int = 2,\n      ) -> str:\n    return ''\n"
+    assert signatures(multi, "m.py") == ["def f(a, b: int = 2, ) -> str"]
+    ts = "export async function load(url: string): Promise<Data> {\n  return fetch(url)\n}\n"
+    assert signatures(ts, "a.ts") == ["export async function load(url: string): Promise<Data>"]
+    go = "func (s *Server) Handle(w http.ResponseWriter, r *http.Request) {\n}\n"
+    assert signatures(go, "s.go") == ["func (s *Server) Handle(w http.ResponseWriter, r *http.Request)"]
+    long = "def g(" + ", ".join(f"arg{i}" for i in range(60)) + "):\n    pass\n"
+    assert len(signatures(long, "g.py")[0]) == 160

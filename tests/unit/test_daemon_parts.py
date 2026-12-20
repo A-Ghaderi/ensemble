@@ -426,3 +426,18 @@ def test_map_ranges_agrees_with_a_line_alignment_on_random_edits():
         for line, now in same.items():
             assert map_ranges([[line, line + 1]], hunks) == [[now, now + 1]]
             assert map_ranges([[line, line]], hunks) == [[now, now]]
+
+
+@needs_git
+def test_watcher_notices_commits_that_change_no_file(watched):
+    """A commit, pull or push leaves no file change for ``git status`` to show, but the workspace
+    report must still be refreshed: otherwise teammates are warned about work that already landed."""
+    watcher, clock, repo = watched
+    watcher.changed = False
+    watcher.scan()
+    assert not watcher.changed  # nothing happened, and our own `git status` does not count
+    sh(repo, "add", "notes.txt")
+    sh(repo, "commit", "-qm", "notes")
+    clock.advance(1)
+    watcher.scan()
+    assert watcher.changed

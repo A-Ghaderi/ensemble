@@ -748,3 +748,65 @@ def test_open_streams_close_when_their_token_is_rotated_or_revoked(live_server):
         port, f"/api/v1/p/{pid}/inbox/stream?ticket={body['ticket']}", {}, lambda: svc.projects.revoke(aref, "sara")
     )
     assert frame["event"] == "revoked"
+
+
+def _fake_claude(tmp_path, reply: dict, exit_code: int = 0):
+    """A stand-in `claude` CLI that records its argv and prints *reply* as its JSON result."""
+    script = tmp_path / "claude"
+    script.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, sys, pathlib\n"
+        f"pathlib.Path({str(tmp_path / 'argv.json')!r}).write_text(json.dumps(sys.argv[1:]))\n"
+        f"print(json.dumps({reply!r}))\n"
+        f"sys.exit({exit_code})\n"
+    )
+    script.chmod(0o755)
+    return script
+
+
+def test_claude_code_judge_asks_the_cli_with_no_tools(tmp_path):
+    verdict = {"overlaps": [{"intent_id": "o1", "severity": "high", "reason": "same token format"}]}
+    script = _fake_claude(tmp_path, {"is_error": False, "structured_output": verdict})
+    j = semantic.ClaudeCodeJudge(str(script), model="test-model")
+    assert semantic.is_slow(j)
+    assert j(INTENT, OTHERS) == [
+        {"intent_id": "o1", "severity": "high", "reason": "same token format", "source": "claude"}
+    ]
+    argv = json.loads((tmp_path / "argv.json").read_text())
+    assert argv[argv.index("--tools") + 1] == ""  # teammates' text reaches a model with nothing to run
+    assert "--strict-mcp-config" in argv
+    assert argv[argv.index("--model") + 1] == "test-model"
+    assert json.loads(argv[argv.index("-p") + 1])["existing_work"][0]["id"] == "o1"
+
+
+def test_claude_code_judge_falls_back_to_lexical_when_the_cli_fails(tmp_path):
+    script = _fake_claude(tmp_path, {"is_error": True, "result": "usage limit"}, exit_code=1)
+    j = semantic.ClaudeCodeJudge(str(script))
+    assert all(o["source"] == "lexical" for o in j(INTENT, OTHERS))
+
+
+def test_claude_code_judge_is_opt_in(monkeypatch, tmp_path):
+    script = _fake_claude(tmp_path, {})
+    monkeypatch.setenv("ENSEMBLE_CLAUDE_BIN", str(script))
+    monkeypatch.setenv("ENSEMBLE_SEMANTIC", "auto")
+    monkeypatch.setattr(semantic.os.path, "isdir", lambda p: False)
+    assert default_judge() is lexical_judge  # a person's Claude Code login is never used unasked
+    monkeypatch.setenv("ENSEMBLE_SEMANTIC", "claude-code")
+    assert isinstance(default_judge(), semantic.ClaudeCodeJudge)
+    monkeypatch.delenv("ENSEMBLE_CLAUDE_BIN")
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+    assert default_judge() is lexical_judge
+
+
+def test_alert_channels_over_http(client, proj):
+    b, tok = proj["base"], proj["tok"]
+    url = "https://hooks.slack.com/services/T0/B0/secretsecret9876"
+    assert client.put(b + "/alerts/slack", json={"url": url}, headers=H(tok["sara"])).status_code == 403
+    assert client.put(b + "/alerts/teams", json={"url": url}, headers=H(tok["aref"])).status_code == 422
+    r = client.put(b + "/alerts/slack", json={"url": url, "min_severity": "medium"}, headers=H(tok["aref"]))
+    assert r.status_code == 200
+    assert r.json()["url"] == "https://hooks.slack.com/services/…9876"
+    listed = client.get(b + "/alerts", headers=H(tok["aref"])).json()
+    assert [(a["channel"], a["min_severity"]) for a in listed] == [("slack", "medium")]
+    assert "secretsecret" not in str(listed)
+    assert client.delete(b + "/alerts/slack", headers=H(tok["aref"])).json() == {"removed": True}

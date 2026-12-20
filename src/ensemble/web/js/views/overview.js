@@ -175,10 +175,12 @@ function renderBoard(st) {
 /** @param {Intent} i */
 function intentCard(i) {
   return h('article', { class: 'intent' },
-    h('div', { class: 'intent-title' }, i.title),
-    i.description ? h('p', { class: 'intent-desc' }, i.description) : null,
+    h('div', { class: 'intent-title' }, i.implicit ? [badge('inferred', 'info'), ' '] : null, i.title),
+    i.description && i.description !== i.title ? h('p', { class: 'intent-desc' }, i.description) : null,
     (i.scope || []).length ? chipList(i.scope, 6, (p) => pathChip(p)) : null,
     (i.symbols || []).length ? h('div', { class: 'chips' }, i.symbols.slice(0, 6).map(symbolChip)) : null,
+    (i.signatures || []).length ? h('div', { class: 'intent-signatures' },
+      i.signatures.slice(0, 4).map((s) => h('div', null, inlineCode(s)))) : null,
     i.handoff_note ? h('div', { class: 'handoff' }, 'Handoff: ', i.handoff_note) : null,
     h('div', { class: 'intent-foot' }, person(i.member_name), h('span', null, 'updated ', timeEl(i.updated_at))));
 }

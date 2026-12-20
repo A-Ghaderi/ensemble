@@ -7,7 +7,16 @@ from typing import Final
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from ..errors import Conflict, EnsembleError, InvalidInput, NotFound, PermissionDenied, RateLimited, Unauthorized
+from ..errors import (
+    Conflict,
+    EnsembleError,
+    InvalidInput,
+    NotFound,
+    PermissionDenied,
+    RateLimited,
+    Unauthorized,
+    Unavailable,
+)
 
 STATUS_CODES: Final[dict[type[EnsembleError], int]] = {
     InvalidInput: 422,
@@ -16,6 +25,7 @@ STATUS_CODES: Final[dict[type[EnsembleError], int]] = {
     NotFound: 404,
     Conflict: 409,
     RateLimited: 429,
+    Unavailable: 503,
 }
 
 

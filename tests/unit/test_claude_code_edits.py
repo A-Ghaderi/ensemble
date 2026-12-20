@@ -73,7 +73,7 @@ def test_applied():
     after = PY.replace("return 2", "return 2  # changed\n        return 3")
     assert applied(
         "x.py", after, "Edit", {"old_string": "return 2", "new_string": "return 2  # changed\n        return 3"}
-    ) == AppliedEdit(["Invoice.total"], 2, 1)
+    ) == AppliedEdit(["Invoice.total"], 2, 1, ["def total(self)"])
     assert applied(
         "x.py",
         PY,
@@ -84,8 +84,10 @@ def test_applied():
                 {"old_string": "pass\n", "new_string": "async def fetch(self):"},
             ]
         },
-    ) == AppliedEdit(["Invoice.Line.amount", "Invoice.fetch"], 2, 2)
-    assert applied("x.py", PY, "Write", {"content": PY}) == AppliedEdit([], len(PY.splitlines()), 0)
+    ) == AppliedEdit(["Invoice.Line.amount", "Invoice.fetch"], 2, 2, ["def amount(self)", "async def fetch(self)"])
+    written = applied("x.py", PY, "Write", {"content": PY})  # a new file: every definition it holds
+    assert (written.symbols, written.lines_added, written.lines_removed) == ([], len(PY.splitlines()), 0)
+    assert "def total(self)" in written.signatures
     assert applied("x.py", PY, "Bash", {}) == AppliedEdit([], 0, 0)
 
 

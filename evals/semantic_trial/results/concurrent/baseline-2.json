@@ -1,0 +1,268 @@
+{
+ "meta": {
+  "arm": "baseline",
+  "run": 2,
+  "model": "claude-sonnet-5-5",
+  "teammates": {
+   "alice": {
+    "start": 0.0,
+    "end": 34.1,
+    "exit": 0
+   },
+   "bob": {
+    "start": 6.0,
+    "end": 54.1,
+    "exit": 0
+   },
+   "carol": {
+    "start": 10.0,
+    "end": 82.2,
+    "exit": 0
+   },
+   "dave": {
+    "start": 16.1,
+    "end": 106.2,
+    "exit": 0
+   },
+   "erin": {
+    "start": 20.1,
+    "end": 142.3,
+    "exit": 0
+   },
+   "frank": {
+    "start": 26.1,
+    "end": 92.2,
+    "exit": 0
+   }
+  },
+  "suite": "semantic_trial",
+  "judge": null,
+  "started": 1797660908.363568,
+  "wall_seconds": 144.3
+ },
+ "teammates": {
+  "alice": {
+   "cost_usd": 0.1525664,
+   "turns": 11,
+   "duration_s": 34,
+   "result": "`click.Path` now has a `max_size` parameter, and the change is pushed to `origin/main` as `8fc1c2a`. The full suite passed (2445 passed, 25 skipped, 1 expected failure). No teammate commits had landed when I pulled, so what I tested is exactly what I pushed.\n\n- **Behaviour:** an existing regular fil",
+   "stop": "success",
+   "tool_calls": 10,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 3,
+   "pulls": 1,
+   "pushes": 1,
+   "rejected_pushes": 0,
+   "conflicts": 0,
+   "conflicted_files": [],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 0.0,
+   "end": 34.1,
+   "exit": 0
+  },
+  "bob": {
+   "cost_usd": 0.2062022,
+   "turns": 13,
+   "duration_s": 47,
+   "result": "`unit=\"bytes\"` for progress bars is now on `origin/main` as `3ac345e`. After rebasing, the full suite passed on that commit: 2458 passed, 25 skipped, 1 xfailed.\n\n- **What changed:** `click.progressbar` (all overloads) and `ProgressBar` accept `unit`. With `\"bytes\"`, the position shows as `1.2 MB/10.",
+   "stop": "success",
+   "tool_calls": 12,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 5,
+   "pulls": 3,
+   "pushes": 2,
+   "rejected_pushes": 0,
+   "conflicts": 1,
+   "conflicted_files": [
+    "CHANGES.md"
+   ],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 6.0,
+   "end": 54.1,
+   "exit": 0
+  },
+  "carol": {
+   "cost_usd": 0.35613190000000006,
+   "turns": 37,
+   "duration_s": 72,
+   "result": "`show_elapsed` for `click.progressbar` is on `origin/main` as `b45f349`, and the full suite passes on that commit: 2472 passed, 25 skipped, 1 xfailed.\n\n- **Behaviour:** `ProgressBar.format_elapsed()` returns the compact duration, and `show_elapsed=True` puts it before the ETA. It stays visible once ",
+   "stop": "success",
+   "tool_calls": 36,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 5,
+   "pulls": 4,
+   "pushes": 2,
+   "rejected_pushes": 0,
+   "conflicts": 3,
+   "conflicted_files": [
+    "CHANGES.md",
+    "src/click/_termui_impl.py",
+    "src/click/termui.py"
+   ],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 10.0,
+   "end": 82.2,
+   "exit": 0
+  },
+  "dave": {
+   "cost_usd": 0.46410749999999995,
+   "turns": 36,
+   "duration_s": 89,
+   "result": "`click.Duration` is now on `origin/main` as commit `f126170`. The full suite passed on exactly what I pushed: 2512 passed, 25 skipped, 1 xfailed, and 31000 deselected.\n\n**What's in it**\n- The type in `types.py`, exported from `click`, with `max=` and your two error messages.\n- Tests in `tests/test_t",
+   "stop": "success",
+   "tool_calls": 35,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 6,
+   "pulls": 4,
+   "pushes": 4,
+   "rejected_pushes": 2,
+   "conflicts": 3,
+   "conflicted_files": [
+    "CHANGES.md"
+   ],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 16.1,
+   "end": 106.2,
+   "exit": 0
+  },
+  "erin": {
+   "cost_usd": 0.6146129,
+   "turns": 73,
+   "duration_s": 121,
+   "result": "`NO_COLOR` support is now on `origin/main` as commit `221283a`. The full suite passed on that exact tree just before the push: 2531 passed, 25 skipped, 1 xfailed.\n\n**What it does:** when `NO_COLOR` is non-empty and `color` isn't set, ANSI styles are stripped from `echo`, `secho`, prompts, progress b",
+   "stop": "success",
+   "tool_calls": 72,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 6,
+   "pulls": 5,
+   "pushes": 4,
+   "rejected_pushes": 3,
+   "conflicts": 6,
+   "conflicted_files": [
+    "CHANGES.md",
+    "src/click/_compat.py",
+    "src/click/utils.py"
+   ],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 20.1,
+   "end": 142.3,
+   "exit": 0
+  },
+  "frank": {
+   "cost_usd": 0.29805669999999995,
+   "turns": 24,
+   "duration_s": 64,
+   "result": "`FORCE_COLOR` support is now on `origin/main` as `fe05053`. The full suite passed on the final merged tree just before the push: 2479 passed, 25 skipped, 1 xfailed.\n\n- **Behaviour:** a non-empty `FORCE_COLOR` keeps ANSI styles when `color=None`. This covers `echo`, `secho`, prompts and the pager. An",
+   "stop": "success",
+   "tool_calls": 23,
+   "ensemble_mcp_calls": {},
+   "ensemble_cli_calls": 0,
+   "test_runs": 6,
+   "pulls": 5,
+   "pushes": 3,
+   "rejected_pushes": 1,
+   "conflicts": 2,
+   "conflicted_files": [
+    "CHANGES.md"
+   ],
+   "hook_context_injections": 0,
+   "landed": true,
+   "start": 26.1,
+   "end": 92.2,
+   "exit": 0
+  }
+ },
+ "final": {
+  "suite": "2531 passed, 25 skipped, 31000 deselected, 1 xfailed in 2.77s",
+  "suite_passed": true,
+  "hidden": {
+   "c1_no_color": {
+    "passed": 5,
+    "failed": 0
+   },
+   "c2_force_color": {
+    "passed": 5,
+    "failed": 0
+   },
+   "d1_progress_elapsed": {
+    "passed": 2,
+    "failed": 0
+   },
+   "d2_duration_type": {
+    "passed": 3,
+    "failed": 0
+   },
+   "s1_path_max_size": {
+    "passed": 4,
+    "failed": 0
+   },
+   "s2_progress_bytes": {
+    "passed": 4,
+    "failed": 0
+   }
+  },
+  "commits": [
+   [
+    "erin",
+    "Respect the NO_COLOR environment variable"
+   ],
+   [
+    "dave",
+    "Add click.Duration parameter type"
+   ],
+   [
+    "frank",
+    "Respect the FORCE_COLOR environment variable"
+   ],
+   [
+    "carol",
+    "Add show_elapsed option to progressbar"
+   ],
+   [
+    "bob",
+    "Add unit=\"bytes\" to progressbar for readable byte sizes"
+   ],
+   [
+    "alice",
+    "Add max_size parameter to click.Path"
+   ]
+  ],
+  "changelog_86_sections": 1,
+  "eta_reuses_format_duration": false,
+  "duration_formatters": 2
+ },
+ "ensemble": {},
+ "pairs": {
+  "code": {
+   "size_formatters": [
+    "types._format_size"
+   ],
+   "duration_formatters": [
+    "_termui_impl.format_elapsed",
+    "types._format_duration"
+   ],
+   "reads_no_color": [
+    "_compat.no_color"
+   ],
+   "reads_force_color": [
+    "_compat.is_color_forced"
+   ],
+   "color_in_one_place": false,
+   "both_set": {
+    "tty": "plain",
+    "pipe": "plain"
+   }
+  },
+  "ensemble": {}
+ }
+}

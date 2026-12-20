@@ -153,6 +153,7 @@ class Git:
     def __init__(self, root: str, timeout: float = GIT_TIMEOUT) -> None:
         self.root = root
         self.timeout = timeout
+        self._dirs: tuple[str, str] | None = None
 
     def run(self, *args: str, input_bytes: bytes | None = None) -> bytes:
         try:
@@ -179,6 +180,33 @@ class Git:
         except GitError:
             return None
         return out or None
+
+    def ref_signature(self) -> tuple[tuple[str, int, int], ...]:
+        """Stat signature of HEAD and the branch and remote-tracking refs: it changes on commit, pull,
+        rebase, checkout, fetch and push, none of which ``git status`` shows as a file change.
+
+        The index is left out on purpose: ``git status`` itself rewrites it.
+        """
+        if self._dirs is None:
+            out = self.value("rev-parse", "--absolute-git-dir", "--git-common-dir")
+            lines = (out or "").splitlines()
+            if len(lines) != 2:  # two paths asked for
+                return ()
+            common = lines[1] if os.path.isabs(lines[1]) else os.path.join(self.root, lines[1])
+            self._dirs = (lines[0], common)
+        git_dir, common = self._dirs
+        files = [os.path.join(git_dir, "HEAD"), os.path.join(common, "packed-refs")]
+        for sub in ("heads", "remotes"):
+            for top, _, names in os.walk(os.path.join(common, "refs", sub)):
+                files += [os.path.join(top, n) for n in names]
+        found = []
+        for path in sorted(files):
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            found.append((path, st.st_mtime_ns, st.st_size))
+        return tuple(found)
 
     def status_paths(self) -> list[str]:
         """Paths git reports as changed or untracked (``git status``), respecting ``.gitignore``."""

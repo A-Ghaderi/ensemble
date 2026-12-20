@@ -215,7 +215,7 @@ export const EVENTS = {
     describe(ev, p) {
       const intent = p.intent || {};
       return {
-        main: [who(ev), ' declared ', quote(intent.title || ''), p.overlaps ? [' ', badge(plural(p.overlaps, 'overlap'), 'medium')] : null],
+        main: [who(ev), intent.implicit ? ' started (inferred) ' : ' declared ', quote(intent.title || ''), p.overlaps ? [' ', badge(plural(p.overlaps, 'overlap'), 'medium')] : null],
         sub: intent.scope && intent.scope.length ? [chipList(intent.scope, 6, (s) => pathChip(s))] : [],
       };
     },

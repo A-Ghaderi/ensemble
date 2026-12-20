@@ -46,7 +46,11 @@ def revoke(a: argparse.Namespace) -> int:
 
 
 def join_code(a: argparse.Namespace) -> int:
-    code = require_project().client.rotate_join_code()["join_code"]
+    project = require_project()
+    code = project.client.rotate_join_code()["join_code"]
+    from .quickstart import forget_or_update_join  # noqa: PLC0415 (only this command needs it)
+
+    forget_or_update_join(project.cfg.project_id or "", project.cfg.server or "", code)
     if a.json:
         dump_json({"join_code": code})
         return 0

@@ -6,7 +6,7 @@ GitHub Release whose notes are the version's CHANGELOG section.
 
 ## One-time setup
 
-1. **GitHub repository.** Push this repository, and replace `OWNER` in `CHANGELOG.md`'s links.
+1. **GitHub repository.** Push this repository (github.com/A-Ghaderi/ensemble).
 2. **PyPI trusted publishing** (no API token is stored anywhere). On pypi.org, go to *Your projects →
    Publishing → Add a new pending publisher*: project `ensemble-agents`, your GitHub owner and repository,
    workflow `release.yml`, environment `pypi`.

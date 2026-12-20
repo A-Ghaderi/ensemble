@@ -1,5 +1,7 @@
 """The Ensemble GitHub App: every pull request gets a check run (and, when it matters, one sticky
-comment) listing teammates' claims, declared work and unmerged changes it collides with.
+comment) listing teammates' claims, declared work and unmerged changes it collides with, the other open
+pull requests it will conflict with, and, with a model judge, work elsewhere that it duplicates or
+contradicts (open pull requests and everyone's work in progress, inferred included).
 
 Pull requests are evaluated when GitHub reports them (opened, pushed to, reopened) and again whenever
 the project's own state moves on (someone claims a file, a workspace reports new unmerged work): the
@@ -7,11 +9,13 @@ the project's own state moves on (someone claims a file, a workspace reports new
 
 A project opts in by linking its repository (setting ``github_repo``); the App must be installed on
 that repository. The PR author is recognised through the branch: the member whose checkout is on the
-PR's head branch.
+PR's head branch, else the member who joined with the PR author's GitHub account.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import threading
 from collections.abc import Mapping
@@ -19,8 +23,20 @@ from typing import Any
 
 from ...paths import normalize_path
 from ..github import GitHubError, GitHubGateway
-from ..pulls import CHECK_NAME, check_output, comment_body, conclusion, pull_changes, review
-from ..records import PullRecord
+from ..pulls import (
+    CHECK_NAME,
+    added_signatures,
+    check_output,
+    comment_body,
+    conclusion,
+    pull_changes,
+    pull_intent,
+    pull_workspace,
+    review,
+    semantic_findings,
+)
+from ..records import IntentRecord, PullFinding, PullRecord, WorkspaceRecord
+from ..semantic import MAX_CANDIDATES, is_slow
 from ..settings import ProjectSettings
 from .context import ServiceContext
 from .workspaces import WorkspaceService
@@ -28,6 +44,8 @@ from .workspaces import WorkspaceService
 log = logging.getLogger("ensemble.github")
 
 EVALUATED_ACTIONS = frozenset({"opened", "reopened", "synchronize", "ready_for_review", "edited"})
+MAX_BODY = 4000
+MAX_VERDICTS = 2000
 
 
 class GitHubService:
@@ -38,6 +56,7 @@ class GitHubService:
         self.gateway = gateway
         self._dirty: set[str] = set()
         self._lock = threading.Lock()
+        self._verdicts: dict[str, list[PullFinding]] = {}  # what the judge said, by what it was shown
         workspaces.listeners.append(self._mark_dirty)
 
     @property
@@ -50,7 +69,7 @@ class GitHubService:
         return [
             project_id
             for project_id, raw in self.store.projects.settings_by_id().items()
-            if ProjectSettings.from_stored(raw).github_repo.lower() == wanted
+            if wanted in ProjectSettings.from_stored(raw).repos
         ]
 
     # ------------------------------------------------------------------ webhooks
@@ -73,6 +92,7 @@ class GitHubService:
             values: dict[str, Any] = {
                 "installation_id": installation_id,
                 "title": str(pull.get("title") or "")[:300],
+                "body": str(pull.get("body") or "")[:MAX_BODY],
                 "author": str((pull.get("user") or {}).get("login") or ""),
                 "head_ref": str(head.get("ref") or ""),
                 "head_sha": str(head.get("sha") or ""),
@@ -95,25 +115,50 @@ class GitHubService:
         gateway = self.gateway
         try:
             compared = gateway.compare(installation, repo, pull["base_ref"], pull["head_sha"])
-            files = [f for f in compared.get("files", []) if isinstance(f, Mapping)]
+            prefix = self._prefix(project_id, repo)
+            files = [_prefixed(f, prefix) for f in compared.get("files", []) if isinstance(f, Mapping)]
             merge_base = str((compared.get("merge_base_commit") or {}).get("sha") or "")
             others = self.workspaces.recent(project_id)
-            author_id = self._author(others, pull["head_ref"])
+            author_id = self._author(project_id, others, pull)
+            branches = {w["branch"] for w in others}
+            pulls = [  # other open PRs; a branch a teammate's checkout reports is that checkout, fresher
+                p
+                for p in self.store.github_pulls.open_in(project_id)
+                if p["repo"] == repo and p["number"] != number and p["head_ref"] not in branches
+            ]
+            compared_with = [*others, *(pull_workspace(p) for p in pulls if p["changes"])]
+            changed = {normalize_path(str(f.get("filename") or "")) for f in files}
             shared_paths = sorted(
-                {normalize_path(str(f.get("filename") or "")) for f in files}
-                & {p for w in others if w["member_id"] != author_id for p in w["files"]}
+                changed
+                & {
+                    p
+                    for w in compared_with
+                    if w["member_id"] != author_id and w["branch"] != pull["head_ref"]
+                    for p in w["files"]
+                }
             )
             base_blobs = (
-                gateway.blob_ids(installation, repo, merge_base, shared_paths) if merge_base and shared_paths else {}
+                {
+                    prefix + path: blob
+                    for path, blob in gateway.blob_ids(
+                        installation, repo, merge_base, [p.removeprefix(prefix) for p in shared_paths]
+                    ).items()
+                }
+                if merge_base and shared_paths
+                else {}
             )
             changes = pull_changes(files, base_blobs)
+            signatures = added_signatures(files)
             findings = review(
                 changes,
                 author_id=author_id,
                 head_ref=pull["head_ref"],
                 claims=self.ctx.active_claims(project_id),
-                intents=self.ctx.intents_with_status(project_id),
-                workspaces=others,
+                intents=self.ctx.declared_intents(project_id),
+                workspaces=compared_with,
+            )
+            findings += self._semantic(
+                project_id, {**pull, "changes": changes, "signatures": signatures}, author_id, pulls
             )
             verdict = conclusion(findings, self.ctx.settings(project_id).policy)
             check_run_id = self._publish_check(gateway, pull, installation, verdict, findings)
@@ -138,6 +183,8 @@ class GitHubService:
                 "check_run_id": check_run_id,
                 "check_sha": pull["head_sha"],
                 "comment_id": comment_id,
+                "changes": changes,
+                "signatures": signatures,
                 "evaluated_event": self.store.events.last_id(project_id),  # after our own event
                 "updated_at": self.ctx.now(),
             },
@@ -162,11 +209,51 @@ class GitHubService:
                     evaluated += 1
         return evaluated
 
-    def _author(self, workspaces: list[Any], head_ref: str) -> str | None:
+    def _prefix(self, project_id: str, repo: str) -> str:
+        """``name/`` when the project spans several repositories and names this one, else ``""``."""
+        _, prefix = self.ctx.settings(project_id).repos.get(repo.lower(), (repo, ""))
+        return f"{prefix}/" if prefix else ""
+
+    def _author(self, project_id: str, workspaces: list[WorkspaceRecord], pull: PullRecord) -> str | None:
         for workspace in workspaces:  # most recently reported first
-            if workspace["branch"] == head_ref:
+            if workspace["branch"] == pull["head_ref"]:
                 return str(workspace["member_id"])
+        if pull["author"]:
+            return self.store.github_identities.member_by_login(project_id, pull["author"])
         return None
+
+    def _semantic(
+        self, project_id: str, pull: PullRecord, author_id: str | None, pulls: list[PullRecord]
+    ) -> list[PullFinding]:
+        """Work elsewhere this pull request duplicates or contradicts, as a model judge sees it.
+
+        Only with a model (the word-overlap fallback is too noisy for a PR comment). Verdicts are kept by
+        what the judge was shown, so the periodic re-review asks again only when something changed.
+        """
+        if not is_slow(self.ctx.judge):
+            return []
+        member = self.store.members.get(author_id) if author_id else None
+        mine = pull_intent(pull, member["name"] if member else None)
+        others: list[IntentRecord] = [
+            i for i in self.ctx.intents_with_status(project_id) if i["member_id"] != author_id
+        ]
+        others += [pull_intent(p) for p in pulls if p["changes"]]
+        others = others[:MAX_CANDIDATES]
+        if not others:
+            return []
+        key = hashlib.sha256(
+            json.dumps([_shape(mine), [_shape(o) for o in others]], sort_keys=True, default=str).encode()
+        ).hexdigest()
+        with self._lock:
+            known = self._verdicts.get(key)
+        if known is not None:
+            return known
+        found = semantic_findings(self.ctx.judge(mine, others), others)
+        with self._lock:
+            if len(self._verdicts) > MAX_VERDICTS:
+                self._verdicts.clear()
+            self._verdicts[key] = found
+        return found
 
     @staticmethod
     def _publish_check(
@@ -198,3 +285,25 @@ class GitHubService:
         if findings != pull["findings"]:
             gateway.update_comment(installation, pull["repo"], comment_id, comment_body(findings))
         return comment_id
+
+
+def _shape(intent: IntentRecord) -> list[Any]:
+    return [
+        intent["id"],
+        intent["title"],
+        intent["description"],
+        intent["scope"],
+        intent["signatures"],
+        intent["status"],
+    ]
+
+
+def _prefixed(entry: Mapping[str, Any], prefix: str) -> Mapping[str, Any]:
+    """A compare-API file entry with its paths as the project knows them."""
+    if not prefix:
+        return entry
+    out = dict(entry)
+    for key in ("filename", "previous_filename"):
+        if out.get(key):
+            out[key] = prefix + str(out[key])
+    return out

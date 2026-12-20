@@ -250,3 +250,47 @@ def symbols_of_rewrite(path: str, old: str, new: str) -> list[str]:
     found = symbols_at(old, path, old_ranges)
     found += [s for s in symbols_at(new, path, new_ranges) if s not in found]
     return found[:MAX_SYMBOLS]
+
+
+MAX_SIGNATURES = 15
+MAX_SIGNATURE_CHARS = 160
+_HEADER_END = re.compile(r"(?::|\{|=>|;)\s*$")
+_PY_HEADER = re.compile(r"^(?:async\s+)?(?:def|class)\s")
+
+
+def signatures(source: str, path: str, names: Iterable[str] | None = None) -> list[str]:
+    """Header lines of definitions (``def format_size(n: int) -> str``): what they are, never their bodies.
+
+    With *names*, only those definitions; without, every definition in *source*.
+    """
+    wanted = set(names) if names is not None else None
+    if wanted is not None and not wanted:
+        return []
+    lines = source.splitlines()
+    python = suffix(path) in (".py", ".pyi")
+    out: list[str] = []
+    for d in definitions(source, path):
+        if wanted is not None and d.name not in wanted:
+            continue
+        header = _header(lines, d)
+        if not header or (python and not _PY_HEADER.match(header)):  # a constant's value is not a signature
+            continue
+        if header not in out:
+            out.append(header)
+        if len(out) >= MAX_SIGNATURES:
+            break
+    return out
+
+
+def _header(lines: list[str], d: Definition) -> str:
+    parts: list[str] = []
+    for index in range(d.start - 1, min(d.end, d.start + 5, len(lines))):
+        text = lines[index].strip()
+        if not text or (text.startswith("@") and not parts):
+            continue  # decorators
+        parts.append(text)
+        if _HEADER_END.search(text):
+            break
+    header = re.sub(r"\s+", " ", " ".join(parts))
+    header = re.sub(r"\s*(?::|\{)\s*$", "", header)
+    return header if len(header) <= MAX_SIGNATURE_CHARS else header[: MAX_SIGNATURE_CHARS - 1] + "…"

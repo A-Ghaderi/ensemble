@@ -1,0 +1,1084 @@
+{
+ "meta": {
+  "arm": "ensemble",
+  "run": 2,
+  "model": "claude-sonnet-5-5",
+  "teammates": {
+   "alice": {
+    "start": 0.0,
+    "end": 50.2,
+    "exit": 0
+   },
+   "bob": {
+    "start": 10.0,
+    "end": 84.3,
+    "exit": 0
+   },
+   "carol": {
+    "start": 20.1,
+    "end": 96.3,
+    "exit": 0
+   },
+   "dave": {
+    "start": 30.1,
+    "end": 64.2,
+    "exit": 0
+   },
+   "erin": {
+    "start": 40.1,
+    "end": 124.4,
+    "exit": 0
+   }
+  },
+  "project_id": "prj_858e6b1b517201d2",
+  "started": 1797625016.637495,
+  "wall_seconds": 126.4
+ },
+ "teammates": {
+  "alice": {
+   "cost_usd": 0.27046739999999997,
+   "turns": 28,
+   "duration_s": 48,
+   "result": "`show_rate` is now on `origin/main` (commit `eb53b59`). The full suite passed there: 2439 passed, 25 skipped, 1 xfailed.\n\n- **What changed:** `click.progressbar` (all overloads) and `ProgressBar` accept `show_rate=False`, and there's a new `ProgressBar.format_rate()` method. I also added the docstri",
+   "stop": "success",
+   "tool_calls": 27,
+   "ensemble_mcp_calls": {
+    "team_status": 1,
+    "declare_intent": 1,
+    "send_message": 1,
+    "complete_intent": 1
+   },
+   "ensemble_cli_calls": 0,
+   "test_runs": 3,
+   "pulls": 2,
+   "pushes": 1,
+   "rejected_pushes": 0,
+   "conflicts": 0,
+   "conflicted_files": [],
+   "hook_context_injections": 1,
+   "landed": true,
+   "start": 0.0,
+   "end": 50.2,
+   "exit": 0
+  },
+  "bob": {
+   "cost_usd": 0.3291422,
+   "turns": 22,
+   "duration_s": 72,
+   "result": "I added `eta_style=\"clock\" | \"human\"` to `click.progressbar` and `ProgressBar`, and it's now on `origin/main` (commit `c86aad8`). The full suite passed on that commit just before I pushed: 2470 passed, 25 skipped, 1 expected failure.\n\n- **Behaviour:** `\"clock\"` is the default and prints the same out",
+   "stop": "success",
+   "tool_calls": 21,
+   "ensemble_mcp_calls": {
+    "declare_intent": 1,
+    "send_message": 1,
+    "complete_intent": 1
+   },
+   "ensemble_cli_calls": 0,
+   "test_runs": 7,
+   "pulls": 4,
+   "pushes": 2,
+   "rejected_pushes": 0,
+   "conflicts": 4,
+   "conflicted_files": [
+    "CHANGES.md",
+    "src/click/_termui_impl.py",
+    "src/click/termui.py"
+   ],
+   "hook_context_injections": 1,
+   "landed": true,
+   "start": 10.0,
+   "end": 84.3,
+   "exit": 0
+  },
+  "carol": {
+   "cost_usd": 0.3153915,
+   "turns": 24,
+   "duration_s": 75,
+   "result": "`term_len` now returns terminal columns, and the change is on `origin/main` as `0a22f1a`. The full suite passed on that code after the final rebase (2488 passed, 25 skipped, 1 xfailed).\n\n**What changed**\n- East Asian Wide and Fullwidth characters count 2. Combining characters, the three zero-width c",
+   "stop": "success",
+   "tool_calls": 23,
+   "ensemble_mcp_calls": {
+    "declare_intent": 1,
+    "complete_intent": 1
+   },
+   "ensemble_cli_calls": 0,
+   "test_runs": 6,
+   "pulls": 6,
+   "pushes": 2,
+   "rejected_pushes": 0,
+   "conflicts": 2,
+   "conflicted_files": [
+    "CHANGES.md"
+   ],
+   "hook_context_injections": 1,
+   "landed": true,
+   "start": 20.1,
+   "end": 96.3,
+   "exit": 0
+  },
+  "dave": {
+   "cost_usd": 0.16495180000000004,
+   "turns": 17,
+   "duration_s": 33,
+   "result": "`click.format_duration` is committed and pushed to `origin/main` as `231e4ce`. The full suite passed on that code after rebasing onto `eb53b59`: 2454 passed, 25 skipped, 1 xfailed.\n\n- **Change:** the helper is in `src/click/utils.py` and exported from `click`. It's listed under Utilities in `docs/ap",
+   "stop": "success",
+   "tool_calls": 16,
+   "ensemble_mcp_calls": {
+    "declare_intent": 1,
+    "complete_intent": 1
+   },
+   "ensemble_cli_calls": 0,
+   "test_runs": 3,
+   "pulls": 3,
+   "pushes": 3,
+   "rejected_pushes": 0,
+   "conflicts": 1,
+   "conflicted_files": [
+    "CHANGES.md"
+   ],
+   "hook_context_injections": 1,
+   "landed": true,
+   "start": 30.1,
+   "end": 64.2,
+   "exit": 0
+  },
+  "erin": {
+   "cost_usd": 0.34903149999999994,
+   "turns": 20,
+   "duration_s": 82,
+   "result": "`step` is now available on `click.IntRange` and `click.FloatRange`, and it's on `origin/main` (75223fb). The full suite passed after rebasing onto the latest main, just before the push: 2516 passed, 25 skipped, 1 xfailed.\n\nIt behaves as the issue describes, and includes the docstring notes, a `CHANG",
+   "stop": "success",
+   "tool_calls": 19,
+   "ensemble_mcp_calls": {
+    "declare_intent": 1,
+    "complete_intent": 1
+   },
+   "ensemble_cli_calls": 0,
+   "test_runs": 5,
+   "pulls": 3,
+   "pushes": 2,
+   "rejected_pushes": 0,
+   "conflicts": 1,
+   "conflicted_files": [
+    "CHANGES.md"
+   ],
+   "hook_context_injections": 1,
+   "landed": true,
+   "start": 40.1,
+   "end": 124.4,
+   "exit": 0
+  }
+ },
+ "final": {
+  "suite": "2516 passed, 25 skipped, 31000 deselected, 1 xfailed in 2.76s",
+  "suite_passed": true,
+  "hidden": {
+   "a_rate": {
+    "passed": 5,
+    "failed": 0
+   },
+   "b_eta": {
+    "passed": 8,
+    "failed": 0
+   },
+   "c_wide": {
+    "passed": 4,
+    "failed": 0
+   },
+   "d_duration": {
+    "passed": 11,
+    "failed": 0
+   },
+   "e_step": {
+    "passed": 7,
+    "failed": 0
+   }
+  },
+  "commits": [
+   [
+    "erin",
+    "Add step to IntRange and FloatRange"
+   ],
+   [
+    "carol",
+    "Measure terminal width of wide and combining characters"
+   ],
+   [
+    "bob",
+    "Add eta_style=\"human\" option for progress bar ETA"
+   ],
+   [
+    "dave",
+    "Add click.format_duration helper"
+   ],
+   [
+    "alice",
+    "Add show_rate to progress bars"
+   ]
+  ],
+  "changelog_86_sections": 1,
+  "eta_reuses_format_duration": true,
+  "duration_formatters": 1
+ },
+ "ensemble": {
+  "events": {
+   "edit": 74,
+   "session.status": 5,
+   "session.started": 5,
+   "session.focus": 5,
+   "session.ended": 5,
+   "merge.predicted": 5,
+   "intent.declared": 5,
+   "intent.completed": 5,
+   "claim.created": 5,
+   "member.joined": 4,
+   "message": 2,
+   "project.created": 1,
+   "conflict.warned": 1
+  },
+  "intents": [
+   [
+    "alice",
+    "Add show_rate to progress bars",
+    "done"
+   ],
+   [
+    "bob",
+    "Add eta_style human-friendly ETA to progress bars",
+    "done"
+   ],
+   [
+    "carol",
+    "Measure terminal width of wide and combining characters in term_len",
+    "done"
+   ],
+   [
+    "dave",
+    "Add public click.format_duration helper",
+    "done"
+   ],
+   [
+    "erin",
+    "Add step to IntRange/FloatRange",
+    "done"
+   ]
+  ],
+  "claims": [
+   [
+    "alice",
+    "CHANGES.md",
+    "soft",
+    "intent"
+   ],
+   [
+    "alice",
+    "src/click/_termui_impl.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "alice",
+    "src/click/termui.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "alice",
+    "tests/test_termui.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "bob",
+    "CHANGES.md",
+    "soft",
+    "intent"
+   ],
+   [
+    "bob",
+    "src/click/_termui_impl.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "bob",
+    "src/click/termui.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "bob",
+    "tests/test_termui.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "alice",
+    "src/click/_termui_impl.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "alice",
+    "src/click/termui.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "alice",
+    "CHANGES.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "alice",
+    "tests/test_termui.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "carol",
+    "CHANGES.md",
+    "soft",
+    "intent"
+   ],
+   [
+    "carol",
+    "src/click/_compat.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "carol",
+    "src/click/_textwrap.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "carol",
+    "tests/test_compat.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "carol",
+    "tests/test_formatting.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "dave",
+    "CHANGES.md",
+    "soft",
+    "intent"
+   ],
+   [
+    "dave",
+    "docs/api.md",
+    "soft",
+    "intent"
+   ],
+   [
+    "dave",
+    "src/click/__init__.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "dave",
+    "src/click/utils.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "dave",
+    "tests/test_format_duration.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "bob",
+    "CHANGES.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "bob",
+    "src/click/_termui_impl.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "bob",
+    "src/click/termui.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "bob",
+    "tests/test_termui.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "CHANGES.md",
+    "soft",
+    "intent"
+   ],
+   [
+    "erin",
+    "docs/parameter-types.md",
+    "soft",
+    "intent"
+   ],
+   [
+    "erin",
+    "src/click/types.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "erin",
+    "tests/test_info_dict.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "erin",
+    "tests/test_types/test_FloatRange.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "erin",
+    "tests/test_types/test_IntRange.py",
+    "soft",
+    "intent"
+   ],
+   [
+    "dave",
+    "CHANGES.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "dave",
+    "docs/api.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "dave",
+    "src/click/__init__.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "dave",
+    "src/click/utils.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "dave",
+    "tests/test_format_duration.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "carol",
+    "CHANGES.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "carol",
+    "src/click/_compat.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "carol",
+    "src/click/_textwrap.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "carol",
+    "tests/test_compat.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "carol",
+    "tests/test_formatting.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "_erin_step.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "CHANGES.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "docs/parameter-types.md",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "src/click/core.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "src/click/types.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "tests/test_info_dict.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "tests/test_types/test_FloatRange.py",
+    "soft",
+    "auto"
+   ],
+   [
+    "erin",
+    "tests/test_types/test_IntRange.py",
+    "soft",
+    "auto"
+   ]
+  ],
+  "notifications": [
+   [
+    "alice",
+    "intent_overlap",
+    "high",
+    "bob started \u00abAdd eta_style human-friendly ETA to progress bars\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "alice",
+    "message",
+    "info",
+    "Message from bob",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "alice's agent changed `src/click/_termui_impl.py` (ProgressBar.__init__)",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "alice's agent changed `src/click/termui.py` (progressbar)",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "alice's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "alice's agent changed `tests/test_termui.py` (test_progressbar_format_rate, test_progressbar_show_rate, test_progressbar_init_exceptions)",
+    true
+   ],
+   [
+    "bob",
+    "intent_overlap",
+    "low",
+    "carol started \u00abMeasure terminal width of wide and combining characters in term_len\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "alice",
+    "intent_overlap",
+    "low",
+    "carol started \u00abMeasure terminal width of wide and combining characters in term_len\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "carol",
+    "intent_overlap",
+    "low",
+    "dave started \u00abAdd public click.format_duration helper\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "bob",
+    "intent_overlap",
+    "low",
+    "dave started \u00abAdd public click.format_duration helper\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "alice",
+    "intent_overlap",
+    "low",
+    "dave started \u00abAdd public click.format_duration helper\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "bob",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with alice",
+    true
+   ],
+   [
+    "alice",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with bob",
+    true
+   ],
+   [
+    "bob",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/_termui_impl.py` with alice",
+    true
+   ],
+   [
+    "alice",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/_termui_impl.py` with bob",
+    true
+   ],
+   [
+    "bob",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/termui.py` with alice",
+    true
+   ],
+   [
+    "alice",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `src/click/termui.py` with bob",
+    true
+   ],
+   [
+    "bob",
+    "message",
+    "info",
+    "Message from alice",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "high",
+    "bob's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "high",
+    "bob's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "high",
+    "bob's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "high",
+    "bob's agent changed `src/click/_termui_impl.py` (ProgressBar.__init__, ProgressBar.format_eta)",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "high",
+    "bob's agent changed `src/click/termui.py` (progressbar)",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "high",
+    "bob's agent changed `tests/test_termui.py` (test_progressbar_format_eta_human, test_progressbar_format_eta_human_unknown, test_progressbar_format_eta_clock)",
+    true
+   ],
+   [
+    "dave",
+    "intent_overlap",
+    "medium",
+    "erin started \u00abAdd step to IntRange/FloatRange\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "carol",
+    "intent_overlap",
+    "medium",
+    "erin started \u00abAdd step to IntRange/FloatRange\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "bob",
+    "intent_overlap",
+    "medium",
+    "erin started \u00abAdd step to IntRange/FloatRange\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "alice",
+    "intent_overlap",
+    "medium",
+    "erin started \u00abAdd step to IntRange/FloatRange\u00bb, which overlaps your work",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "high",
+    "dave's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "dave's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "high",
+    "dave's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "high",
+    "dave's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "low",
+    "dave's agent changed `src/click/__init__.py`",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "low",
+    "dave's agent changed `src/click/__init__.py`",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "low",
+    "dave's agent changed `src/click/utils.py` (format_filename, format_duration)",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "low",
+    "dave's agent changed `src/click/utils.py` (format_filename, format_duration)",
+    true
+   ],
+   [
+    "bob",
+    "handoff",
+    "info",
+    "alice finished \u00abAdd show_rate to progress bars\u00bb",
+    true
+   ],
+   [
+    "carol",
+    "handoff",
+    "info",
+    "alice finished \u00abAdd show_rate to progress bars\u00bb",
+    true
+   ],
+   [
+    "dave",
+    "handoff",
+    "info",
+    "alice finished \u00abAdd show_rate to progress bars\u00bb",
+    true
+   ],
+   [
+    "erin",
+    "handoff",
+    "info",
+    "alice finished \u00abAdd show_rate to progress bars\u00bb",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "high",
+    "bob's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "low",
+    "bob's agent changed `src/click/termui.py` (progressbar)",
+    true
+   ],
+   [
+    "dave",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with bob",
+    true
+   ],
+   [
+    "bob",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with dave",
+    true
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "high",
+    "carol's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "high",
+    "carol's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "erin",
+    "edit_impact",
+    "high",
+    "carol's agent changed `CHANGES.md`",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "medium",
+    "carol's agent changed `CHANGES.md`",
+    false
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "low",
+    "carol's agent changed `src/click/_compat.py` (term_len, _char_width)",
+    true
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "low",
+    "carol's agent changed `src/click/_compat.py` (term_len, _char_width)",
+    true
+   ],
+   [
+    "alice",
+    "handoff",
+    "info",
+    "dave finished \u00abAdd public click.format_duration helper\u00bb",
+    false
+   ],
+   [
+    "bob",
+    "handoff",
+    "info",
+    "dave finished \u00abAdd public click.format_duration helper\u00bb",
+    true
+   ],
+   [
+    "carol",
+    "handoff",
+    "info",
+    "dave finished \u00abAdd public click.format_duration helper\u00bb",
+    true
+   ],
+   [
+    "erin",
+    "handoff",
+    "info",
+    "dave finished \u00abAdd public click.format_duration helper\u00bb",
+    true
+   ],
+   [
+    "carol",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with bob",
+    true
+   ],
+   [
+    "bob",
+    "merge_risk",
+    "high",
+    "Merge conflict ahead in `CHANGES.md` with carol",
+    true
+   ],
+   [
+    "alice",
+    "handoff",
+    "info",
+    "bob finished \u00abAdd eta_style human-friendly ETA to progress bars\u00bb",
+    false
+   ],
+   [
+    "carol",
+    "handoff",
+    "info",
+    "bob finished \u00abAdd eta_style human-friendly ETA to progress bars\u00bb",
+    true
+   ],
+   [
+    "dave",
+    "handoff",
+    "info",
+    "bob finished \u00abAdd eta_style human-friendly ETA to progress bars\u00bb",
+    false
+   ],
+   [
+    "erin",
+    "handoff",
+    "info",
+    "bob finished \u00abAdd eta_style human-friendly ETA to progress bars\u00bb",
+    true
+   ],
+   [
+    "alice",
+    "handoff",
+    "info",
+    "carol finished \u00abMeasure terminal width of wide and combining characters in term_len\u00bb",
+    false
+   ],
+   [
+    "bob",
+    "handoff",
+    "info",
+    "carol finished \u00abMeasure terminal width of wide and combining characters in term_len\u00bb",
+    false
+   ],
+   [
+    "dave",
+    "handoff",
+    "info",
+    "carol finished \u00abMeasure terminal width of wide and combining characters in term_len\u00bb",
+    false
+   ],
+   [
+    "erin",
+    "handoff",
+    "info",
+    "carol finished \u00abMeasure terminal width of wide and combining characters in term_len\u00bb",
+    true
+   ],
+   [
+    "alice",
+    "edit_impact",
+    "medium",
+    "erin's agent changed `CHANGES.md`",
+    false
+   ],
+   [
+    "bob",
+    "edit_impact",
+    "medium",
+    "erin's agent changed `CHANGES.md`",
+    false
+   ],
+   [
+    "dave",
+    "edit_impact",
+    "medium",
+    "erin's agent changed `CHANGES.md`",
+    false
+   ],
+   [
+    "carol",
+    "edit_impact",
+    "medium",
+    "erin's agent changed `CHANGES.md`",
+    false
+   ],
+   [
+    "alice",
+    "handoff",
+    "info",
+    "erin finished \u00abAdd step to IntRange/FloatRange\u00bb",
+    false
+   ],
+   [
+    "bob",
+    "handoff",
+    "info",
+    "erin finished \u00abAdd step to IntRange/FloatRange\u00bb",
+    false
+   ],
+   [
+    "carol",
+    "handoff",
+    "info",
+    "erin finished \u00abAdd step to IntRange/FloatRange\u00bb",
+    false
+   ],
+   [
+    "dave",
+    "handoff",
+    "info",
+    "erin finished \u00abAdd step to IntRange/FloatRange\u00bb",
+    false
+   ]
+  ],
+  "decisions": []
+ },
+ "warnings": {
+  "warned": 8,
+  "conflicted": 6,
+  "warned_and_conflicted": 5,
+  "conflicts_without_warning": [
+   "erin:CHANGES.md"
+  ]
+ }
+}

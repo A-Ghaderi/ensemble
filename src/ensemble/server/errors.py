@@ -41,3 +41,7 @@ class RateLimited(EnsembleError):
     def __init__(self, detail: str, retry_after: float) -> None:
         super().__init__(detail)
         self.retry_after = retry_after
+
+
+class Unavailable(EnsembleError):
+    """A service the request depends on (GitHub, say) did not answer; retrying later may work."""

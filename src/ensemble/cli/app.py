@@ -12,7 +12,20 @@ from collections.abc import Sequence
 from .. import __version__
 from ..client import ApiError, Unreachable
 from ..integrations.claude_code.installer import SettingsFileError
-from .commands import Handler, Registry, access, coordinate, internal, live, server, setup, team
+from .commands import (
+    Handler,
+    Registry,
+    access,
+    coordinate,
+    deploy,
+    internal,
+    live,
+    plan,
+    quickstart,
+    server,
+    setup,
+    team,
+)
 from .context import CliError
 from .output import err
 
@@ -27,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     json_flag = argparse.ArgumentParser(add_help=False)
     json_flag.add_argument("--json", action="store_true", help="machine-readable output")
     registry = Registry(subcommands, json_flag)
-    for module in (server, setup, team, coordinate, access, live, internal):
+    for module in (quickstart, deploy, server, setup, team, coordinate, plan, access, live, internal):
         module.register(registry)
     return parser
 
@@ -38,7 +51,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return handler(args)
     except Unreachable as e:
-        err(f"ensemble: {e.detail}")
+        err(f"ensemble: {e.detail}\n  run `ensemble doctor` for the fix (after a reboot: `ensemble up`)")
     except ApiError as e:
         err(f"ensemble: server error {e.status}: {e.detail}")
     except (CliError, SettingsFileError) as e:

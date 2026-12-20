@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
 import sys
 
 import pytest
@@ -35,16 +36,55 @@ def test_add_hooks_installs_one_group_per_event():
     assert settings["hooks"]["PreToolUse"] == [
         {
             "matcher": EDIT_TOOL_MATCHER,
-            "hooks": [{"type": "command", "command": "ensemble hook pre-tool-use", "timeout": 5}],
+            "hooks": [{"type": "command", "command": installer.launcher("hook pre-tool-use"), "timeout": 5}],
         }
     ]
     assert "matcher" not in settings["hooks"]["SessionStart"][0]
 
 
-def test_local_scope_runs_this_interpreter():
+def test_local_scope_runs_this_interpreter_and_committed_files_stay_portable():
     assert installer.hook_command("stop", "local") == f'"{sys.executable}" -m ensemble hook stop'
-    assert installer.mcp_entry("local") == {"command": sys.executable, "args": ["-m", "ensemble", "mcp"]}
-    assert installer.hook_command("stop", "project") == "ensemble hook stop"
+    assert installer.hook_command("stop", "project") == installer.launcher("hook stop")
+    assert sys.executable not in installer.hook_command("stop", "project")
+    # .mcp.json is usually committed: the same portable entry in both scopes
+    assert (
+        installer.mcp_entry("local")
+        == installer.mcp_entry("project")
+        == {
+            "command": "sh",
+            "args": ["-c", installer.launcher("mcp")],
+        }
+    )
+
+
+def _run_launcher(tmp_path, recorded: str | None, path: str) -> subprocess.CompletedProcess:
+    import os
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    if recorded:
+        subprocess.run(["git", "config", "ensemble.python", recorded], cwd=tmp_path, check=True)
+    return subprocess.run(
+        ["/bin/sh", "-c", installer.launcher("--version")],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": path},
+        check=False,
+    )
+
+
+def test_the_launcher_finds_this_clones_install_without_path(tmp_path):
+    """From the newcomer trial: ensemble installed in a venv that the shell starting Claude Code never
+    activated. Committed hooks ran a bare `ensemble`, failed, and nobody noticed."""
+    res = _run_launcher(tmp_path, sys.executable, "/usr/bin:/bin")
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.startswith("ensemble ")
+
+
+def test_the_launcher_fails_loudly_when_nothing_is_installed(tmp_path):
+    res = _run_launcher(tmp_path, None, "/usr/bin:/bin")
+    assert res.returncode == 1
+    assert "ensemble install" in res.stderr
 
 
 def test_strip_then_add_is_idempotent_and_keeps_foreign_hooks():
@@ -95,7 +135,7 @@ def test_installed_events():
 def test_mcp_merging():
     other = {"other": {"command": "x"}}
     merged = installer.with_mcp_server({"mcpServers": other, "extra": 1}, "project")
-    assert merged == {"mcpServers": {**other, "ensemble": {"command": "ensemble", "args": ["mcp"]}}, "extra": 1}
+    assert merged == {"mcpServers": {**other, "ensemble": installer.mcp_entry("project")}, "extra": 1}
     assert installer.without_mcp_server(merged) == {"mcpServers": other, "extra": 1}
     assert installer.without_mcp_server({"mcpServers": {"ensemble": {}}}) is None
     assert installer.without_mcp_server({"mcpServers": {"ensemble": {}}, "extra": 1}) == {"mcpServers": {}, "extra": 1}
@@ -128,7 +168,8 @@ def test_install_into_an_empty_repo(tmp_path):
         mcp_changed=True,
     )
     assert len(ensemble_hooks(read(tmp_path / ".claude" / "settings.json"))) == len(installer.HOOK_SPECS)
-    assert read(tmp_path / ".mcp.json") == {"mcpServers": {"ensemble": {"command": "ensemble", "args": ["mcp"]}}}
+    assert read(tmp_path / ".mcp.json") == {"mcpServers": {"ensemble": installer.mcp_entry("project")}}
+    assert installer.recorded_interpreter(str(tmp_path)) is None  # not a git repo: nothing recorded
 
 
 def test_install_twice_changes_nothing(repo):
@@ -140,15 +181,25 @@ def test_install_twice_changes_nothing(repo):
     assert {p: p.read_text() for p in files} == files
 
 
-def test_install_moves_hooks_between_scopes(repo):
+def test_local_install_never_edits_the_teams_committed_files(repo):
+    """From the newcomer trial: `install --scope local` emptied the team's committed settings.json and
+    rewrote its .mcp.json with one machine's path; one `git commit -a` would have broken the team."""
     (repo / ".claude" / "settings.json").write_text(json.dumps({"model": "opus"}))
     installer.install(str(repo), "project")
+    committed = {p: p.read_text() for p in (repo / ".claude" / "settings.json", repo / ".mcp.json")}
     report = installer.install(str(repo), "local")
-    assert report.moved_from == str(repo / ".claude" / "settings.json")
-    assert report.mcp_changed
-    assert read(repo / ".claude" / "settings.json") == {"model": "opus"}
-    assert len(ensemble_hooks(read(repo / ".claude" / "settings.local.json"))) == len(installer.HOOK_SPECS)
-    assert installer.inspect(str(repo)).hook_events.keys() == {"local"}
+    assert report.scope == "project"
+    assert report.moved_from is None
+    assert not report.mcp_changed
+    assert {p: p.read_text() for p in committed} == committed
+    assert not (repo / ".claude" / "settings.local.json").exists()  # the committed hooks already serve this clone
+
+
+def test_project_install_takes_over_from_local_hooks(repo):
+    installer.install(str(repo), "local")
+    report = installer.install(str(repo), "project")
+    assert report.moved_from == str(repo / ".claude" / "settings.local.json")
+    assert installer.inspect(str(repo)).hook_events.keys() == {"project"}
 
 
 def test_statusline_is_opt_in_and_never_replaces_the_users_own(repo):
@@ -156,10 +207,10 @@ def test_statusline_is_opt_in_and_never_replaces_the_users_own(repo):
     assert installer.install(str(repo), "project").statusline is None
     assert "statusLine" not in read(settings_file)
     assert installer.install(str(repo), "project", statusline=True).statusline == "installed"
-    assert read(settings_file)["statusLine"] == {"type": "command", "command": "ensemble statusline"}
+    assert read(settings_file)["statusLine"] == {"type": "command", "command": installer.launcher("statusline")}
     assert installer.install(str(repo), "project", statusline=True).statusline == "installed"  # idempotent
     installer.uninstall(str(repo))
-    assert "statusLine" not in read(settings_file)
+    assert not settings_file.exists()  # only ours was in it: no empty `{}` left behind
 
     mine = {"type": "command", "command": "~/bin/my-status.sh"}
     settings_file.write_text(json.dumps({"statusLine": mine}))

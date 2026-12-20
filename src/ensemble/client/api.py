@@ -25,17 +25,44 @@ JSON = dict[str, Any]
 
 
 class Client:
-    def __init__(self, server: str, project_id: str = "", token: str = "", timeout: float = 10.0) -> None:
+    def __init__(
+        self, server: str, project_id: str = "", token: str = "", timeout: float = 10.0, repo: str = ""
+    ) -> None:
         self.server = server.rstrip("/")
         if urllib.parse.urlsplit(self.server).scheme not in ("http", "https"):
             raise ApiError(0, f"server URL must start with http:// or https:// (got {server!r})")
         self.project_id = project_id
         self.token = token
         self.timeout = timeout
+        self.prefix = f"{repo}/" if repo else ""
+        """In a project of several repositories, this one's paths are sent as ``<repo>/<path>``."""
 
     @classmethod
     def from_config(cls, cfg: Config, timeout: float = 10.0) -> Client:
-        return cls(cfg.server, cfg.project_id, cfg.token, timeout)
+        return cls(cfg.server, cfg.project_id, cfg.token, timeout, repo=cfg.repo)
+
+    # ----------------------------------------------------------- paths of a multi-repo project
+    def to_project(self, path: str) -> str:
+        """A repo-relative path or pattern as the project knows it."""
+        if not self.prefix or not path or path.startswith(self.prefix):
+            return path
+        return self.prefix + path.lstrip("/")
+
+    def to_repo(self, path: str) -> str:
+        """A project path back to this repository's own (others' paths are left as they are)."""
+        return path[len(self.prefix) :] if self.prefix and path.startswith(self.prefix) else path
+
+    def _paths(self, body: dict[str, Any], *keys: str) -> dict[str, Any]:
+        if not self.prefix:
+            return body
+        out = dict(body)
+        for key in keys:
+            value = out.get(key)
+            if isinstance(value, str):
+                out[key] = self.to_project(value)
+            elif isinstance(value, list):
+                out[key] = [self.to_project(v) if isinstance(v, str) else v for v in value]
+        return out
 
     # ----------------------------------------------------------- transport
     def request(
@@ -108,6 +135,13 @@ class Client:
             token=admin_token,
         )
 
+    def github_auth(self) -> JSON:
+        return self._object("GET", "/api/v1/auth/github", token="")
+
+    def github_login(self, project_id: str, access_token: str, name: str | None = None) -> JSON:
+        body = {"project_id": project_id, "access_token": access_token, "name": name}
+        return self._object("POST", "/api/v1/login/github", body, token="")
+
     def join(self, project_id: str, join_code: str, name: str) -> JSON:
         return self._object(
             "POST", "/api/v1/join", {"project_id": project_id, "join_code": join_code, "name": name}, token=""
@@ -129,6 +163,18 @@ class Client:
     def status(self) -> JSON:
         return self._object("GET", self._p("/status"))
 
+    def alerts(self) -> list[JSON]:
+        return self._list("GET", self._p("/alerts"))
+
+    def set_alert(self, channel: str, url: str, min_severity: str = "high") -> JSON:
+        return self._object("PUT", self._p(f"/alerts/{channel}"), {"url": url, "min_severity": min_severity})
+
+    def remove_alert(self, channel: str) -> JSON:
+        return self._object("DELETE", self._p(f"/alerts/{channel}"))
+
+    def test_alert(self, channel: str) -> JSON:
+        return self._object("POST", self._p(f"/alerts/{channel}/test"), {})
+
     def update_settings(self, **changes: Any) -> JSON:
         return self._object("PATCH", self._p("/settings"), changes)
 
@@ -145,19 +191,19 @@ class Client:
         return self._object("POST", self._p(f"/sessions/{session_id}/end"), {})
 
     def declare_intent(self, **body: Any) -> JSON:
-        return self._object("POST", self._p("/intents"), body)
+        return self._object("POST", self._p("/intents"), self._paths(body, "scope"))
 
     def update_intent(self, intent_id: str, **body: Any) -> JSON:
-        return self._object("PATCH", self._p(f"/intents/{intent_id}"), body)
+        return self._object("PATCH", self._p(f"/intents/{intent_id}"), self._paths(body, "scope"))
 
     def list_intents(self, status: str | None = None) -> list[JSON]:
         return self._list("GET", self._p("/intents"), params={"status": status})
 
     def claim(self, **body: Any) -> JSON:
-        return self._object("POST", self._p("/claims"), body)
+        return self._object("POST", self._p("/claims"), self._paths(body, "patterns"))
 
     def release(self, **body: Any) -> JSON:
-        return self._object("POST", self._p("/claims/release"), body)
+        return self._object("POST", self._p("/claims/release"), self._paths(body, "patterns"))
 
     def list_claims(self) -> list[JSON]:
         return self._list("GET", self._p("/claims"))
@@ -174,21 +220,26 @@ class Client:
         return self._object(
             "POST",
             self._p("/check"),
-            {"path": path, "symbols": symbols or [], "session_id": session_id, "notify": notify},
+            {"path": self.to_project(path), "symbols": symbols or [], "session_id": session_id, "notify": notify},
             timeout=timeout,
         )
 
     def check_batch(self, paths: list[str], session_id: str | None = None) -> JSON:
-        return self._object("POST", self._p("/check/batch"), {"paths": paths, "session_id": session_id})
+        body = {"paths": [self.to_project(p) for p in paths], "session_id": session_id}
+        result = self._object("POST", self._p("/check/batch"), body)
+        if self.prefix and isinstance(result.get("results"), dict):  # keyed as asked
+            result["results"] = {self.to_repo(k): v for k, v in result["results"].items()}
+        return result
 
     def record_edit(self, timeout: float | None = None, **body: Any) -> JSON:
-        return self._object("POST", self._p("/edits"), body, timeout=timeout)
+        return self._object("POST", self._p("/edits"), self._paths(body, "path", "imports"), timeout=timeout)
 
     def file_history(self, path: str) -> JSON:
-        return self._object("GET", self._p("/files"), params={"path": path})
+        return self._object("GET", self._p("/files"), params={"path": self.to_project(path)})
 
     def request_handoff(self, path: str, message: str = "", session_id: str | None = None) -> JSON:
-        return self._object("POST", self._p("/handoff"), {"path": path, "message": message, "session_id": session_id})
+        body = {"path": self.to_project(path), "message": message, "session_id": session_id}
+        return self._object("POST", self._p("/handoff"), body)
 
     def send_message(self, to: str, body: str, session_id: str | None = None) -> JSON:
         return self._object("POST", self._p("/messages"), {"to": to, "body": body, "session_id": session_id})
@@ -217,6 +268,8 @@ class Client:
         return self._object("POST", self._p("/notifications/delivered"), {"ids": ids}, timeout=timeout)
 
     def report_workspace(self, key: str, report: JSON, timeout: float | None = None) -> JSON:
+        if self.prefix and isinstance(report.get("files"), dict):
+            report = {**report, "files": {self.to_project(k): v for k, v in report["files"].items()}}
         return self._object("PUT", self._p(f"/workspaces/{urllib.parse.quote(key, safe='')}"), report, timeout=timeout)
 
     def merge_risks(self) -> list[JSON]:

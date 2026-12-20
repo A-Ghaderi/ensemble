@@ -1,0 +1,35 @@
+{
+  "name": "ensemble-vscode",
+  "displayName": "Ensemble",
+  "description": "See who on your team (people and coding agents) is working where, and get warned before you edit their files.",
+  "version": "0.1.0",
+  "publisher": "ensemble",
+  "license": "Apache-2.0",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "activationEvents": ["workspaceContains:.ensemble/config.json"],
+  "contributes": {
+    "commands": [
+      { "command": "ensemble.showTeam", "title": "Ensemble: Show Team" },
+      { "command": "ensemble.openDashboard", "title": "Ensemble: Open Dashboard" },
+      { "command": "ensemble.refresh", "title": "Ensemble: Refresh" }
+    ],
+    "configuration": {
+      "title": "Ensemble",
+      "properties": {
+        "ensemble.command": {
+          "type": "string",
+          "default": "",
+          "description": "How to run Ensemble, e.g. /path/to/venv/bin/ensemble. Empty: the install this clone recorded (git config ensemble.python), else `ensemble` on PATH."
+        },
+        "ensemble.refreshSeconds": {
+          "type": "number",
+          "default": 30,
+          "minimum": 5,
+          "description": "How often the team status is refreshed."
+        }
+      }
+    }
+  }
+}

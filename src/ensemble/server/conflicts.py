@@ -7,6 +7,7 @@ this module reads the database or the clock, which keeps it trivially testable.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -368,6 +369,23 @@ def render_context(result: CheckResult, limit: int = CONTEXT_LIMIT) -> str:
 # --------------------------------------------------------------------------- intents
 
 
+_SHARED_LOG = re.compile(
+    r"(^|/)(changes|changelog|history|news|release[-_]?notes)(\.(md|rst|txt|adoc|markdown))?$"
+    r"|(^|/)(changelog\.d|changes\.d|newsfragments|\.changeset)/",
+    re.IGNORECASE,
+)
+
+
+def append_only(pattern: str) -> bool:
+    """Files nearly every change appends to (changelogs, release notes, news fragments).
+
+    Two intents both touching one says nothing about whether they collide, so it does not count as an
+    overlap (it would make every intent overlap every other, burying real signal). Merge prediction
+    still covers them: concurrent appends do conflict in git.
+    """
+    return bool(_SHARED_LOG.search(pattern.strip("*")))
+
+
 def intent_overlaps(
     *, intent: IntentRecord, others: Sequence[IntentRecord], claims: Sequence[ClaimRecord]
 ) -> list[IntentOverlap]:
@@ -379,7 +397,14 @@ def intent_overlaps(
     for other in others:
         if other["id"] == intent["id"] or (own_session and other.get("session_id") == own_session):
             continue
-        shared = sorted({theirs for mine in scope for theirs in other["scope"] if patterns_overlap(mine, theirs)})
+        shared = sorted(
+            {
+                theirs
+                for mine in scope
+                for theirs in other["scope"]
+                if patterns_overlap(mine, theirs) and not (append_only(mine) and append_only(theirs))
+            }
+        )
         if not shared:
             continue
         symbol_overlap = any_symbol_overlap(intent["symbols"], other["symbols"])
@@ -405,6 +430,8 @@ def intent_overlaps(
         if claim.get("intent_id") == intent["id"] or not any(patterns_overlap(p, claim["pattern"]) for p in scope):
             continue
         exclusive = claim["mode"] == "exclusive"
+        if not exclusive and append_only(claim["pattern"]):
+            continue
         why = f" — {quote(claim.get('reason'), 200)}" if claim.get("reason") else ""
         found.append(
             {

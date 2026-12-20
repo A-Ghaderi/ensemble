@@ -30,6 +30,8 @@ def _one_of(column: str, values: Iterable[str]) -> str:
 _ROLES: tuple[Role, ...] = ("admin", "member")
 _SESSION_STATUSES: tuple[SessionStatus, ...] = ("active", "idle", "ended")
 _CLAIM_SOURCES: tuple[ClaimSource, ...] = ("manual", "intent", "auto")
+_V1_AGENTS = ("claude-code", "codex", "cursor", "mcp", "cli", "other")
+"""The agents v1 knew: a shipped migration never changes."""
 
 _V1 = f"""
 CREATE TABLE projects (
@@ -55,7 +57,7 @@ CREATE TABLE sessions (
     project_id   TEXT NOT NULL REFERENCES projects(id),
     member_id    TEXT NOT NULL REFERENCES members(id),
     external_id  TEXT,
-    agent        TEXT NOT NULL {_one_of("agent", AGENTS)},
+    agent        TEXT NOT NULL {_one_of("agent", _V1_AGENTS)},
     cwd          TEXT,
     branch       TEXT,
     head         TEXT,
@@ -219,9 +221,78 @@ _V4 = """
 ALTER TABLE members ADD COLUMN revoked_at REAL;
 """
 
-MIGRATIONS: Final[tuple[str, ...]] = (_V1, _V2, _V3, _V4)
+# v5: intents inferred from an agent's prompt and edits when it declared none, and the signatures
+# (definition header lines, never bodies) of what each intent's session wrote
+_V5 = """
+ALTER TABLE intents ADD COLUMN implicit INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE intents ADD COLUMN signatures TEXT NOT NULL DEFAULT '[]';
+"""
+
+# v6: sessions from more agents (Gemini CLI, Aider). SQLite can't change a CHECK, so the table is rebuilt
+# (migrations run with foreign keys off, then checked).
+_V6 = f"""
+CREATE TABLE sessions_v6 (
+    id           TEXT PRIMARY KEY,
+    project_id   TEXT NOT NULL REFERENCES projects(id),
+    member_id    TEXT NOT NULL REFERENCES members(id),
+    external_id  TEXT,
+    agent        TEXT NOT NULL {_one_of("agent", AGENTS)},
+    cwd          TEXT,
+    branch       TEXT,
+    head         TEXT,
+    focus        TEXT,
+    status       TEXT NOT NULL DEFAULT 'active' {_one_of("status", _SESSION_STATUSES)},
+    started_at   REAL NOT NULL,
+    last_seen    REAL NOT NULL,
+    ended_at     REAL
+);
+INSERT INTO sessions_v6 (id, project_id, member_id, external_id, agent, cwd, branch, head, focus, status,
+                         started_at, last_seen, ended_at)
+    SELECT id, project_id, member_id, external_id, agent, cwd, branch, head, focus, status,
+           started_at, last_seen, ended_at FROM sessions;
+DROP TABLE sessions;
+ALTER TABLE sessions_v6 RENAME TO sessions;
+CREATE INDEX ix_sessions_live ON sessions(project_id, status, last_seen);
+CREATE UNIQUE INDEX ux_sessions_external ON sessions(project_id, member_id, external_id)
+    WHERE external_id IS NOT NULL;
+"""
+
+# v7: members who joined with their GitHub account (``ensemble login``), so the same account finds its
+# member again on another machine
+_V7 = """
+CREATE TABLE github_identities (
+    project_id  TEXT NOT NULL REFERENCES projects(id),
+    github_id   INTEGER NOT NULL,
+    login       TEXT NOT NULL,
+    member_id   TEXT NOT NULL REFERENCES members(id),
+    created_at  REAL NOT NULL,
+    PRIMARY KEY (project_id, github_id)
+);
+"""
+
+# v8: Slack / Discord channels that get the team's important alerts
+_V8 = f"""
+CREATE TABLE webhooks (
+    project_id    TEXT NOT NULL REFERENCES projects(id),
+    channel       TEXT NOT NULL CHECK (channel IN ('slack', 'discord')),
+    url           TEXT NOT NULL,
+    min_severity  TEXT NOT NULL DEFAULT 'high' {_one_of("min_severity", SEVERITIES)},
+    created_at    REAL NOT NULL,
+    PRIMARY KEY (project_id, channel)
+);
+"""
+
+# v9: what a pull request says and changes, so open pull requests are compared with each other (merge
+# conflicts) and, by the semantic judge, with everyone's work (duplicates)
+_V9 = """
+ALTER TABLE github_pulls ADD COLUMN body TEXT NOT NULL DEFAULT '';
+ALTER TABLE github_pulls ADD COLUMN changes TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE github_pulls ADD COLUMN signatures TEXT NOT NULL DEFAULT '[]';
+"""
+
+MIGRATIONS: Final[tuple[str, ...]] = (_V1, _V2, _V3, _V4, _V5, _V6, _V7, _V8, _V9)
 
 JSON_COLUMNS: Final[frozenset[str]] = frozenset(
-    {"settings", "scope", "symbols", "imports", "ref", "tags", "payload", "files", "findings"}
+    {"settings", "scope", "symbols", "signatures", "imports", "ref", "tags", "payload", "files", "findings", "changes"}
 )
 """Columns stored as JSON text and decoded transparently on read."""

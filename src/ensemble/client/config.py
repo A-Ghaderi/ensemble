@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
-from typing import Any
+from typing import Any, Final
 
 from ..paths import REPO_CONFIG_DIR, REPO_CONFIG_FILE, find_repo_root
 
@@ -57,7 +58,7 @@ class Config:
     ``inspect``) would add a few milliseconds to each.
     """
 
-    __slots__ = ("member", "prefs", "project_id", "root", "server", "token")
+    __slots__ = ("member", "prefs", "project_id", "repo", "root", "server", "token")
 
     def __init__(
         self,
@@ -67,6 +68,7 @@ class Config:
         member: str = "",
         root: str | None = None,
         prefs: dict[str, Any] | None = None,
+        repo: str = "",
     ) -> None:
         self.server = server
         self.project_id = project_id
@@ -74,9 +76,14 @@ class Config:
         self.member = member
         self.root = root
         self.prefs: dict[str, Any] = prefs if prefs is not None else {}
+        self.repo = repo
+        """This repository's name in a project of several repositories: its paths go to the server as
+        ``<repo>/<path>``. Empty for a project's only (or first) repository."""
 
     def __repr__(self) -> str:
-        fields = ", ".join(f"{name}={getattr(self, name)!r}" for name in ("server", "project_id", "member", "root"))
+        fields = ", ".join(
+            f"{name}={getattr(self, name)!r}" for name in ("server", "project_id", "member", "root", "repo")
+        )
         return f"Config({fields})"  # never the token
 
     def __eq__(self, other: object) -> bool:
@@ -94,6 +101,10 @@ class Config:
         return self.prefs.get(key, default)
 
 
+REPO_NAME: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
+"""A repository's name within a project (a path segment, so no slashes)."""
+
+
 def load_config(cwd: str | None = None) -> Config:
     cwd = cwd or os.getcwd()
     cfg = Config()
@@ -105,6 +116,8 @@ def load_config(cwd: str | None = None) -> Config:
                 repo = json.load(f)
             cfg.server = repo.get("server", "") or ""
             cfg.project_id = repo.get("project_id", "") or ""
+            name = repo.get("repo", "") or ""
+            cfg.repo = name if isinstance(name, str) and REPO_NAME.match(name) else ""
         except (OSError, ValueError):
             pass
     cfg.server = (os.environ.get("ENSEMBLE_SERVER") or cfg.server).rstrip("/")

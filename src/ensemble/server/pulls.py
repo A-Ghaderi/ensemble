@@ -11,15 +11,21 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Final
 
-from ..domain import Policy, Severity, severity_rank
+from ..codeintel import signatures
+from ..domain import Policy, severity_rank
 from ..paths import matches, normalize_path
 from .merges import describe_lines, predict
-from .records import ClaimRecord, FileChange, IntentRecord, PullFinding, WorkspaceRecord
+from .records import ClaimRecord, FileChange, IntentRecord, PullFinding, PullRecord, WorkspaceRecord
+from .semantic import SemanticOverlap
 
 COMMENT_MARKER: Final = "<!-- ensemble:pull-review -->"
 CHECK_NAME: Final = "Ensemble"
 MAX_LISTED: Final = 25
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+_HUNK_CONTEXT = re.compile(r"^@@[^@]*@@\s*(.*)$", re.M)
+_DEFINED = re.compile(r"\b(?:def|class|function|func|fn|interface|struct|enum|trait|type)\s+([A-Za-z_$][\w$]*)")
+MAX_PULL_SIGNATURES: Final = 30
+PULL_ID_PREFIX: Final = "pull:"
 
 Conclusion = str
 """A GitHub check-run conclusion: ``success``, ``neutral`` or ``failure``."""
@@ -84,6 +90,7 @@ def pull_changes(files: Iterable[Mapping[str, Any]], base_blobs: Mapping[str, st
             changes[path] = _change("deleted", [], base_blobs.get(path), None)
         elif isinstance(patch, str):
             changes[path] = _change("modified", ranges_from_patch(patch), base_blobs.get(path), blob)
+            changes[path]["symbols"] = hunk_symbols(patch)
         else:  # binary, or a diff too large for GitHub to include: lines unknown
             binary = int(entry.get("changes") or 0) == 0
             changes[path] = _change("binary" if binary else "modified", [], base_blobs.get(path), blob)
@@ -92,6 +99,102 @@ def pull_changes(files: Iterable[Mapping[str, Any]], base_blobs: Mapping[str, st
 
 def _change(status: Any, ranges: list[list[int]], base_blob: str | None, blob: str | None) -> FileChange:
     return {"status": status, "ranges": ranges, "symbols": [], "base_blob": base_blob, "blob": blob}
+
+
+def hunk_symbols(patch: str) -> list[str]:
+    """The functions a diff's hunks are in (git's ``@@ … @@ def name(`` context), plus those it defines."""
+    names: list[str] = []
+    texts = _HUNK_CONTEXT.findall(patch) + [line[1:] for line in patch.splitlines() if line.startswith("+")]
+    for text in texts:
+        for name in _DEFINED.findall(text):
+            if name not in names:
+                names.append(name)
+    return names[:20]
+
+
+def added_signatures(files: Iterable[Mapping[str, Any]]) -> list[str]:
+    """Headers of the definitions a pull request adds or rewrites (from the ``+`` lines of its patches)."""
+    found: list[str] = []
+    for entry in files:
+        patch, path = entry.get("patch"), str(entry.get("filename") or "")
+        if not isinstance(patch, str) or not path:
+            continue
+        added = "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+"))
+        for header in signatures(added, path):
+            if header not in found:
+                found.append(header)
+        if len(found) >= MAX_PULL_SIGNATURES:
+            break
+    return found[:MAX_PULL_SIGNATURES]
+
+
+def pull_label(pull: PullRecord) -> str:
+    return f"PR #{pull['number']}" + (f" (@{pull['author']})" if pull["author"] else "")
+
+
+def pull_workspace(pull: PullRecord) -> WorkspaceRecord:
+    """Another open pull request, in the shape of a checkout's report, for merge prediction."""
+    return {
+        "id": f"{PULL_ID_PREFIX}{pull['number']}",
+        "project_id": pull["project_id"],
+        "member_id": f"{PULL_ID_PREFIX}{pull['number']}",
+        "member_name": pull_label(pull),
+        "key": f"{PULL_ID_PREFIX}{pull['number']}",
+        "host": "github",
+        "root": "",
+        "branch": pull["head_ref"],
+        "base_ref": pull["base_ref"],
+        "base_commit": None,
+        "head": pull["head_sha"],
+        "files": dict(pull["changes"]),
+        "updated_at": pull["updated_at"],
+    }
+
+
+def pull_intent(pull: PullRecord, owner: str | None = None) -> IntentRecord:
+    """A pull request in the shape of an intent, for the semantic judge."""
+    paths = [p for p, change in pull["changes"].items() if change["status"] != "deleted"]
+    return {
+        "id": f"{PULL_ID_PREFIX}{pull['number']}",
+        "project_id": pull["project_id"],
+        "member_id": f"{PULL_ID_PREFIX}{pull['number']}",
+        "member_name": owner or pull_label(pull),
+        "session_id": None,
+        "title": f"{pull_label(pull)}: {pull['title']}",
+        "description": pull["body"][:2000],
+        "scope": paths[:50],
+        "symbols": sorted({s for change in pull["changes"].values() for s in change["symbols"]})[:30],
+        "status": "active",
+        "handoff_note": None,
+        "created_at": pull["updated_at"],
+        "updated_at": pull["updated_at"],
+        "implicit": False,
+        "signatures": list(pull["signatures"]),
+    }
+
+
+def semantic_findings(overlaps: Sequence[SemanticOverlap], others: Sequence[IntentRecord]) -> list[PullFinding]:
+    """The judge's verdicts as findings: no file of their own, so they name the other work instead."""
+    by_id = {o["id"]: o for o in others}
+    findings: list[PullFinding] = []
+    for overlap in overlaps:
+        other = by_id.get(overlap["intent_id"])
+        if other is None:
+            continue
+        pull = other["id"].startswith(PULL_ID_PREFIX)
+        what = other["title"] if pull else f'{other["member_name"]}\'s "{other["title"]}"'
+        if other.get("implicit"):
+            what += " (in progress, inferred)"
+        findings.append(
+            {
+                "path": "",
+                "kind": "semantic",
+                "severity": overlap["severity"],
+                "member": other["member_name"],
+                "message": f"Similar or conflicting work: {what}. {overlap['reason']}",
+            }
+        )
+    return findings
 
 
 def review(
@@ -192,8 +295,8 @@ def conclusion(findings: Sequence[PullFinding], policy: Policy) -> Conclusion:
     policy (so a required check blocks the merge); otherwise ``neutral`` (informative, never blocking)."""
     if not findings:
         return "success"
-    worst: Severity = findings[0]["severity"]
-    if policy == "strict" and severity_rank(worst) >= severity_rank("high"):
+    certain = [f for f in findings if f["kind"] != "semantic"]  # a model's guess never blocks a merge
+    if policy == "strict" and any(severity_rank(f["severity"]) >= severity_rank("high") for f in certain):
         return "failure"
     return "neutral"
 
@@ -225,12 +328,17 @@ def comment_body(findings: Sequence[PullFinding]) -> str:
     )
 
 
+def _cell(text: str) -> str:
+    """Safe in a Markdown table cell: one line, no column breaks, no @mentions (which notify people)."""
+    return " ".join(text.split()).replace("|", "\\|").replace("@", "@\u200b")
+
+
 def _table(findings: Sequence[PullFinding]) -> str:
     rows = ["| | File | Who | What |", "|---|---|---|---|"]
     icons = {"block": "⛔", "high": "🔴", "medium": "🟠", "low": "🟡", "info": "⚪"}
     for f in findings[:MAX_LISTED]:
-        message = f["message"].replace("|", "\\|")
-        rows.append(f"| {icons.get(f['severity'], '⚪')} | `{f['path']}` | {f['member']} | {message} |")
+        where = f"`{f['path']}`" if f["path"] else "—"
+        rows.append(f"| {icons.get(f['severity'], '⚪')} | {where} | {_cell(f['member'])} | {_cell(f['message'])} |")
     if len(findings) > MAX_LISTED:
         rows.append(f"| | | | …and {len(findings) - MAX_LISTED} more |")
     return "\n".join(rows)

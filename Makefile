@@ -1,10 +1,10 @@
 PY ?= .venv/bin/python
 SRC := src tests scripts
 
-.PHONY: help install fmt lint types test simulate eval check serve
+.PHONY: help install fmt lint types test test-postgres simulate eval check serve
 
 help:  ## List targets
-	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
 install:  ## Editable install with dev tools
 	$(PY) -m pip install -e ".[dev]"
@@ -22,6 +22,9 @@ types:  ## Strict type check
 
 test:  ## Run the test suite
 	$(PY) -m pytest -q
+
+test-postgres:  ## The service tests on an embedded PostgreSQL (pip install -e ".[postgres]")
+	ENSEMBLE_TEST_POSTGRES=1 $(PY) -m pytest -q tests/server
 
 simulate:  ## Three simulated agents colliding and coordinating
 	$(PY) scripts/simulate.py --speed 0.3
