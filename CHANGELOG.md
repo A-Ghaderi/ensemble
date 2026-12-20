@@ -84,6 +84,10 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
   messages, retires your name and, with git sync, removes your snapshot from the remote.
 - Retention: activity older than `retention_days` (default 90) is deleted. Decisions are kept.
 
+- The contract trial ([docs/CONTRACT_TRIAL.md](docs/CONTRACT_TRIAL.md), `run.py --trial contract`): one agent
+  changes a function's contract while another starts calling it. With git sync they agreed on the new API
+  by message first (no conflicts, $0.53 a run); without it, each rewrote the other's file (a conflict and a
+  rejected push every run, $0.64).
 - The dogfood trial ([docs/DOGFOOD_TRIAL.md](docs/DOGFOOD_TRIAL.md), `evals/dogfood_trial`): three agents
   change Ensemble's own code at once over git sync, compared with no Ensemble.
 - Releases attach the VS Code extension (`ensemble-vscode-x.y.z.vsix`) to the GitHub Release, and

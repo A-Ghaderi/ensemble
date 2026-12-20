@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -22,7 +23,19 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 UV = os.environ.get("TRIAL_UV") or shutil.which("uv") or "uv"
-TASK_OF = {"alice": "A", "bob": "B", "carol": "C"}
+BROKEN = re.compile(r"\bE\s+(?:ImportError: cannot import name|AttributeError: module '[\w.]+' has no attribute)")
+"""A test run that failed because a name it imports is gone: how a teammate's contract change shows up."""
+
+
+def trial_dir(run: Path) -> Path:
+    meta = json.loads((run / "meta.json").read_text())
+    return (HERE / meta.get("trial", ".")).resolve()
+
+
+def task_of(run: Path) -> dict[str, str]:
+    """Teammate → task letter (the first letter of the task file's name)."""
+    team = json.loads((trial_dir(run) / "team.json").read_text())
+    return {name: spec["task"][0] for name, spec in team.items()}
 
 
 def sh(cmd: list[str], cwd: Path | None = None, timeout: float = 900) -> subprocess.CompletedProcess[str]:
@@ -30,7 +43,7 @@ def sh(cmd: list[str], cwd: Path | None = None, timeout: float = 900) -> subproc
 
 
 def transcript(path: Path) -> dict[str, Any]:
-    out: dict[str, Any] = {"conflicts": 0, "push_rejected": 0, "ensemble_tools": {}}
+    out: dict[str, Any] = {"conflicts": 0, "push_rejected": 0, "broken_by_teammate": 0, "ensemble_tools": {}}
     if not path.exists():
         return out
     for line in path.read_text(errors="replace").splitlines():
@@ -49,6 +62,7 @@ def transcript(path: Path) -> dict[str, Any]:
             text = json.dumps(ev.get("message", {}).get("content", ""))
             out["conflicts"] += text.count("CONFLICT (")
             out["push_rejected"] += text.count("[rejected]")
+            out["broken_by_teammate"] += bool(BROKEN.search(text.replace("\\n", "\n")))
         elif kind == "result":
             # a session that waits on background commands reports one result per stretch of work: the
             # cost is a running total, the rest is per stretch
@@ -105,8 +119,9 @@ def final(run: Path) -> dict[str, Any]:
     sh([UV, "pip", "install", "-q", "-p", str(venv / "bin" / "python"), "-e", f"{work / 'repo'}[dev]"])
     py = str(venv / "bin" / "python")
     tasks = {}
-    for task in ("A", "B", "C"):
-        res = sh([py, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(HERE / "hidden_tests" / f"test_{task}.py")])
+    for task in sorted(set(task_of(run).values())):
+        test = trial_dir(run) / "hidden_tests" / f"test_{task}.py"
+        res = sh([py, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(test)])
         tasks[task] = res.returncode == 0
     suite = sh([py, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"], cwd=work / "repo")
     return {
@@ -120,7 +135,7 @@ def final(run: Path) -> dict[str, Any]:
 def score(run: Path) -> dict[str, Any]:
     meta = json.loads((run / "meta.json").read_text())
     people = {}
-    for name in TASK_OF:
+    for name in task_of(run):
         people[name] = transcript(run / "transcripts" / f"{name}.jsonl")
         people[name].update(meta["teammates"].get(name, {}))
         db = run / "machines" / name / "data" / "ensemble" / "server.db"
@@ -135,6 +150,8 @@ def score(run: Path) -> dict[str, Any]:
         "conflicts": sum(p["conflicts"] for p in people.values()),
         "push_rejected": sum(p["push_rejected"] for p in people.values()),
         "tasks_passing": sum(out["final"]["hidden_tests"].values()),
+        "tasks": len(out["final"]["hidden_tests"]),
+        "test_runs_broken_by_teammate": sum(p["broken_by_teammate"] for p in people.values()),
     }
     (run / "score.json").write_text(json.dumps(out, indent=2) + "\n")
     return out
@@ -142,13 +159,17 @@ def score(run: Path) -> dict[str, Any]:
 
 def main(argv: list[str]) -> int:
     rows = [score(Path(r)) for r in argv]
-    print("| Run | Tasks passing | Suite | Rebase conflicts | Rejected pushes | Cost USD | Input tokens | Wall min |")
-    print("|---|---:|---|---:|---:|---:|---:|---:|")
+    print(
+        "| Run | Tasks passing | Suite | Rebase conflicts | Rejected pushes | Broken test runs | Cost USD "
+        "| Input tokens | Wall min |"
+    )
+    print("|---|---:|---|---:|---:|---:|---:|---:|---:|")
     for r in rows:
         t = r["totals"]
         print(
-            f"| {r['arm']}-{r['run']} | {t['tasks_passing']}/3 | {'pass' if r['final']['suite_passes'] else 'FAIL'} "
-            f"| {t['conflicts']} | {t['push_rejected']} | {t['cost_usd']} | {t['input_tokens']:,} "
+            f"| {r['arm']}-{r['run']} | {t['tasks_passing']}/{t['tasks']} "
+            f"| {'pass' if r['final']['suite_passes'] else 'FAIL'} | {t['conflicts']} | {t['push_rejected']} "
+            f"| {t['test_runs_broken_by_teammate']} | {t['cost_usd']} | {t['input_tokens']:,} "
             f"| {r['wall_minutes']} |"
         )
     for r in rows:

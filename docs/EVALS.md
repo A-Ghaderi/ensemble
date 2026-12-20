@@ -7,7 +7,9 @@ For an end-to-end test with real coding agents (five headless Claude Code teamma
 without Ensemble, plus a red team), see [TEAM_TRIAL.md](TEAM_TRIAL.md). In that trial, real rebase
 conflicts were predicted with 94% recall and 61% precision per (teammate, file). Whether newcomers can
 set Ensemble up from the docs alone is tested in [NEWCOMER_TRIAL.md](NEWCOMER_TRIAL.md); work that
-collides without sharing files, in [SEMANTIC_TRIAL.md](SEMANTIC_TRIAL.md).
+collides without sharing files, in [SEMANTIC_TRIAL.md](SEMANTIC_TRIAL.md). Agents changing Ensemble's own code over
+git sync, with no server, are in [DOGFOOD_TRIAL.md](DOGFOOD_TRIAL.md); one changing a function's contract while
+another starts calling it, in [CONTRACT_TRIAL.md](CONTRACT_TRIAL.md).
 
 ## Merge-conflict prediction vs real `git merge`
 

@@ -12,6 +12,9 @@ folder (and its hidden tests) removed. Nothing is pushed anywhere else.
     python evals/dogfood_trial/run.py --root DIR --arm gitsync --run 1
     python evals/dogfood_trial/run.py --root DIR --arm baseline --run 1
     python evals/dogfood_trial/analyze.py DIR/runs/*
+
+``--trial contract`` runs another set of tasks from ``evals/dogfood_trial/contract/`` (its own
+``team.json``, ``tasks/`` and ``hidden_tests/``): see docs/CONTRACT_TRIAL.md.
 """
 
 from __future__ import annotations
@@ -93,11 +96,12 @@ def free_port() -> int:
 
 
 class Run:
-    def __init__(self, root: Path, arm: str, idx: int) -> None:
+    def __init__(self, root: Path, arm: str, idx: int, trial: str = ".") -> None:
         self.arm = arm
+        self.trial = (HERE / trial).resolve()
         self.dir = root / "runs" / f"{arm}-{idx}"
-        self.team = json.loads((HERE / "team.json").read_text())
-        self.meta: dict[str, Any] = {"arm": arm, "run": idx, "model": MODEL, "teammates": {}}
+        self.team = json.loads((self.trial / "team.json").read_text())
+        self.meta: dict[str, Any] = {"arm": arm, "run": idx, "model": MODEL, "trial": trial, "teammates": {}}
 
     # ---- machines -------------------------------------------------------------------------
     def home(self, name: str) -> Path:
@@ -236,7 +240,7 @@ class Run:
         self.meta["wall_seconds"] = round(time.time() - t0, 1)
 
     def _task(self, spec: dict[str, Any]) -> str:
-        return (HERE / "tasks" / spec["task"]).read_text()
+        return (self.trial / "tasks" / spec["task"]).read_text()
 
     def teardown(self) -> None:
         if self.arm == "gitsync":
@@ -252,11 +256,12 @@ def main() -> int:
     ap.add_argument("--root", type=Path, required=True, help="trial folder (runs go in ROOT/runs)")
     ap.add_argument("--arm", choices=["gitsync", "baseline"], required=True)
     ap.add_argument("--run", type=int, required=True)
+    ap.add_argument("--trial", default=".", help="folder of team.json, tasks/ and hidden_tests/ (default: this one)")
     ap.add_argument("--budget", type=float, default=4.0, help="max USD per session")
     ap.add_argument("--timeout", type=float, default=40 * 60, help="max seconds per session")
     ap.add_argument("--setup-only", action="store_true")
     args = ap.parse_args()
-    run = Run(args.root.resolve(), args.arm, args.run)
+    run = Run(args.root.resolve(), args.arm, args.run, args.trial)
     try:
         run.setup()
         if not args.setup_only:

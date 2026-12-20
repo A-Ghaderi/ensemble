@@ -1,0 +1,60 @@
+{
+  "arm": "baseline",
+  "run": 2,
+  "wall_minutes": 4.4,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1
+    },
+    "hidden_tests": {
+      "A": true,
+      "B": true
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "882 passed, 1 skipped in 68.66s (0:01:08)"
+    ]
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 1,
+      "push_rejected": 1,
+      "broken_by_teammate": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.332,
+      "input_tokens": 683086,
+      "output_tokens": 10411,
+      "turns": 36,
+      "minutes": 4.3,
+      "error": false,
+      "start": 0.0,
+      "end": 260.9,
+      "exit": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.257,
+      "input_tokens": 419352,
+      "output_tokens": 7688,
+      "turns": 23,
+      "minutes": 2.1,
+      "error": false,
+      "start": 20.1,
+      "end": 150.5,
+      "exit": 0
+    }
+  },
+  "totals": {
+    "cost_usd": 0.59,
+    "input_tokens": 1102438,
+    "conflicts": 1,
+    "push_rejected": 1,
+    "tasks_passing": 2,
+    "tasks": 2,
+    "test_runs_broken_by_teammate": 0
+  }
+}

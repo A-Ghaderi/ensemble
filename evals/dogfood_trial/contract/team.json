@@ -1,0 +1,4 @@
+{
+  "alice": {"task": "A-one-duration-parser.md", "start": 0},
+  "bob": {"task": "B-claim-ttl-times.md", "start": 20}
+}
