@@ -1,0 +1,209 @@
+"""Unit tests for the Claude Code installer: pure settings merging, then the file operations."""
+
+from __future__ import annotations
+
+import copy
+import json
+import sys
+
+import pytest
+
+from ensemble.integrations.claude_code import installer
+from ensemble.integrations.claude_code.edits import EDIT_TOOL_MATCHER
+
+FOREIGN_GROUP = {"matcher": "Bash", "hooks": [{"type": "command", "command": "./lint.sh"}]}
+OURS = {"type": "command", "command": "ensemble hook stop", "timeout": 10}
+
+
+def ensemble_hooks(settings: dict) -> list[dict]:
+    return [
+        h
+        for groups in settings.get("hooks", {}).values()
+        for g in groups
+        for h in g["hooks"]
+        if installer.is_ensemble_hook(h)
+    ]
+
+
+# --------------------------------------------------------------------------- pure merging
+
+
+def test_add_hooks_installs_one_group_per_event():
+    settings = installer.add_hooks({"model": "opus"}, "project")
+    assert settings["model"] == "opus"
+    assert set(settings["hooks"]) == {spec.claude_event for spec in installer.HOOK_SPECS}
+    assert settings["hooks"]["PreToolUse"] == [
+        {
+            "matcher": EDIT_TOOL_MATCHER,
+            "hooks": [{"type": "command", "command": "ensemble hook pre-tool-use", "timeout": 5}],
+        }
+    ]
+    assert "matcher" not in settings["hooks"]["SessionStart"][0]
+
+
+def test_local_scope_runs_this_interpreter():
+    assert installer.hook_command("stop", "local") == f'"{sys.executable}" -m ensemble hook stop'
+    assert installer.mcp_entry("local") == {"command": sys.executable, "args": ["-m", "ensemble", "mcp"]}
+    assert installer.hook_command("stop", "project") == "ensemble hook stop"
+
+
+def test_strip_then_add_is_idempotent_and_keeps_foreign_hooks():
+    original = {"model": "opus", "hooks": {"PreToolUse": [FOREIGN_GROUP]}}
+    once = installer.add_hooks(installer.strip_hooks(original)[0], "project")
+    stripped, removed = installer.strip_hooks(once)
+    twice = installer.add_hooks(stripped, "project")
+    assert removed == len(installer.HOOK_SPECS)
+    assert twice == once
+    assert once["hooks"]["PreToolUse"][0] == FOREIGN_GROUP
+    assert stripped == original
+
+
+def test_strip_hooks_does_not_mutate_its_input():
+    settings = installer.add_hooks({"hooks": {"PreToolUse": [FOREIGN_GROUP]}}, "project")
+    snapshot = copy.deepcopy(settings)
+    installer.strip_hooks(settings)
+    assert settings == snapshot
+
+
+def test_strip_hooks_keeps_foreign_hooks_sharing_a_group_with_ours():
+    mixed = {"matcher": "Edit", "hooks": [OURS, {"type": "command", "command": "./fmt.sh"}]}
+    stripped, removed = installer.strip_hooks({"hooks": {"PostToolUse": [mixed]}})
+    assert removed == 1
+    assert stripped == {
+        "hooks": {"PostToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "./fmt.sh"}]}]}
+    }
+
+
+def test_strip_hooks_drops_empty_events_and_the_hooks_key():
+    stripped, removed = installer.strip_hooks({"env": {"A": "1"}, "hooks": {"Stop": [{"hooks": [OURS]}]}})
+    assert (stripped, removed) == ({"env": {"A": "1"}}, 1)
+    assert installer.strip_hooks({"model": "x"}) == ({"model": "x"}, 0)
+
+
+def test_strip_hooks_leaves_unrecognised_shapes_alone():
+    weird = {"hooks": {"Stop": "not-a-list", "PreToolUse": ["not-a-group", {"matcher": "x"}]}}
+    assert installer.strip_hooks(weird) == (weird, 0)
+
+
+def test_installed_events():
+    settings = installer.add_hooks({"hooks": {"Notification": [FOREIGN_GROUP]}}, "project")
+    assert set(installer.installed_events(settings)) == {spec.claude_event for spec in installer.HOOK_SPECS}
+    assert installer.installed_events({"hooks": {"Notification": [FOREIGN_GROUP]}}) == ()
+    assert installer.installed_events({"hooks": []}) == ()
+
+
+def test_mcp_merging():
+    other = {"other": {"command": "x"}}
+    merged = installer.with_mcp_server({"mcpServers": other, "extra": 1}, "project")
+    assert merged == {"mcpServers": {**other, "ensemble": {"command": "ensemble", "args": ["mcp"]}}, "extra": 1}
+    assert installer.without_mcp_server(merged) == {"mcpServers": other, "extra": 1}
+    assert installer.without_mcp_server({"mcpServers": {"ensemble": {}}}) is None
+    assert installer.without_mcp_server({"mcpServers": {"ensemble": {}}, "extra": 1}) == {"mcpServers": {}, "extra": 1}
+    with pytest.raises(installer.SettingsFileError, match="mcpServers"):
+        installer.with_mcp_server({"mcpServers": []}, "project")
+
+
+# --------------------------------------------------------------------------- file operations
+
+
+@pytest.fixture
+def repo(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    return tmp_path
+
+
+def read(path) -> dict:
+    return json.loads(path.read_text())
+
+
+def test_install_into_an_empty_repo(tmp_path):
+    report = installer.install(str(tmp_path), "project")
+    assert report == installer.InstallReport(
+        scope="project",
+        settings_path=str(tmp_path / ".claude" / "settings.json"),
+        hooks_installed=len(installer.HOOK_SPECS),
+        replaced_existing=False,
+        moved_from=None,
+        mcp_path=str(tmp_path / ".mcp.json"),
+        mcp_changed=True,
+    )
+    assert len(ensemble_hooks(read(tmp_path / ".claude" / "settings.json"))) == len(installer.HOOK_SPECS)
+    assert read(tmp_path / ".mcp.json") == {"mcpServers": {"ensemble": {"command": "ensemble", "args": ["mcp"]}}}
+
+
+def test_install_twice_changes_nothing(repo):
+    installer.install(str(repo), "project")
+    files = {p: p.read_text() for p in (repo / ".claude" / "settings.json", repo / ".mcp.json")}
+    report = installer.install(str(repo), "project")
+    assert report.replaced_existing
+    assert not report.mcp_changed
+    assert {p: p.read_text() for p in files} == files
+
+
+def test_install_moves_hooks_between_scopes(repo):
+    (repo / ".claude" / "settings.json").write_text(json.dumps({"model": "opus"}))
+    installer.install(str(repo), "project")
+    report = installer.install(str(repo), "local")
+    assert report.moved_from == str(repo / ".claude" / "settings.json")
+    assert report.mcp_changed
+    assert read(repo / ".claude" / "settings.json") == {"model": "opus"}
+    assert len(ensemble_hooks(read(repo / ".claude" / "settings.local.json"))) == len(installer.HOOK_SPECS)
+    assert installer.inspect(str(repo)).hook_events.keys() == {"local"}
+
+
+def test_statusline_is_opt_in_and_never_replaces_the_users_own(repo):
+    settings_file = repo / ".claude" / "settings.json"
+    assert installer.install(str(repo), "project").statusline is None
+    assert "statusLine" not in read(settings_file)
+    assert installer.install(str(repo), "project", statusline=True).statusline == "installed"
+    assert read(settings_file)["statusLine"] == {"type": "command", "command": "ensemble statusline"}
+    assert installer.install(str(repo), "project", statusline=True).statusline == "installed"  # idempotent
+    installer.uninstall(str(repo))
+    assert "statusLine" not in read(settings_file)
+
+    mine = {"type": "command", "command": "~/bin/my-status.sh"}
+    settings_file.write_text(json.dumps({"statusLine": mine}))
+    assert installer.install(str(repo), "project", statusline=True).statusline == "kept"
+    assert read(settings_file)["statusLine"] == mine
+    installer.uninstall(str(repo))
+    assert read(settings_file)["statusLine"] == mine
+
+
+def test_uninstall_restores_foreign_configuration(repo):
+    settings = {"model": "opus", "hooks": {"PreToolUse": [FOREIGN_GROUP]}}
+    mcp = {"mcpServers": {"other": {"command": "x"}}}
+    (repo / ".claude" / "settings.json").write_text(json.dumps(settings))
+    (repo / ".mcp.json").write_text(json.dumps(mcp))
+    installer.install(str(repo), "project")
+
+    report = installer.uninstall(str(repo))
+    assert report.changed
+    assert report.hooks_removed == ((str(repo / ".claude" / "settings.json"), len(installer.HOOK_SPECS)),)
+    assert report.mcp_path == str(repo / ".mcp.json")
+    assert read(repo / ".claude" / "settings.json") == settings
+    assert read(repo / ".mcp.json") == mcp
+    assert not installer.uninstall(str(repo)).changed
+
+
+def test_uninstall_deletes_an_mcp_file_that_only_held_ours(repo):
+    installer.install(str(repo), "project")
+    installer.uninstall(str(repo))
+    assert not (repo / ".mcp.json").exists()
+
+
+def test_inspect(repo):
+    state = installer.inspect(str(repo))
+    assert state == installer.InstallState(hook_events={}, mcp_registered=False)
+    installer.install(str(repo), "project")
+    state = installer.inspect(str(repo))
+    assert state.mcp_registered
+    assert set(state.hook_events["project"]) == {spec.claude_event for spec in installer.HOOK_SPECS}
+
+
+@pytest.mark.parametrize(("content", "message"), [("{oops", "not valid JSON"), ("[1]", "must contain a JSON object")])
+def test_unreadable_settings_are_never_overwritten(repo, content, message):
+    path = repo / ".claude" / "settings.json"
+    path.write_text(content)
+    with pytest.raises(installer.SettingsFileError, match=message):
+        installer.install(str(repo), "project")
+    assert path.read_text() == content

@@ -1,0 +1,89 @@
+"""Remove credentials from free text before it is shared with the team (stdlib only).
+
+Prompts become a session's "focus", and messages, intents and decisions are shown to every
+teammate and their agents. People paste keys into prompts; this keeps those keys on the machine
+(hooks redact before sending) and out of the database (the server redacts again on the way in).
+
+Patterns are deliberately specific (known key formats, ``key = value`` assignments to
+secret-sounding names, credentials in URLs, PEM blocks) so that ordinary prose and code
+identifiers pass through untouched.
+"""
+
+from __future__ import annotations
+
+import functools
+import re
+from typing import Final
+
+MARK: Final = "[redacted]"
+
+_KNOWN_FORMATS: Final = (
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
+    r"\bsk-ant-[A-Za-z0-9_\-]{16,}",  # Anthropic
+    r"\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_\-]{20,}",  # OpenAI and similar
+    r"\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}",  # Stripe
+    r"\bgh[pousr]_[A-Za-z0-9]{30,}",  # GitHub tokens
+    r"\bgithub_pat_[A-Za-z0-9_]{40,}",
+    r"\bglpat-[A-Za-z0-9_\-]{20,}",  # GitLab
+    r"\bxox[abposr]-[A-Za-z0-9\-]{10,}",  # Slack
+    r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",  # AWS access key id
+    r"\bAIza[0-9A-Za-z_\-]{35}\b",  # Google API key
+    r"\bens_[A-Za-z0-9_\-]{20,}",  # Ensemble member tokens
+    r"\badm_[A-Za-z0-9_\-]{16,}",  # Ensemble admin tokens
+    r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}",  # JWT
+    r"\bnpm_[A-Za-z0-9]{30,}",
+    r"\bhf_[A-Za-z0-9]{30,}",  # Hugging Face
+)
+_KNOWN = "|".join(f"(?:{p})" for p in _KNOWN_FORMATS)
+
+# password=hunter2, "api_key": "abc123…", export AWS_SECRET_ACCESS_KEY=…, Authorization: Bearer …
+_ASSIGNMENT = r"""(?ix)
+    (?P<name>
+        \b[\w.\-]*(?:password|passwd|pwd|secret|token|api[_\-]?key|access[_\-]?key|private[_\-]?key|
+        client[_\-]?secret|authorization|credentials?)[\w.\-]*
+        ["']?\s*(?:=|:|=>)\s*
+        (?:bearer\s+|basic\s+)?
+    )
+    (?P<quote>["']?)
+    (?P<value>[^\s"'`,;]{6,})
+    """
+_URL_CREDENTIALS = r"(?i)\b([a-z][a-z0-9+.\-]*://)([^\s:/@]+):([^\s/@]+)@"
+
+# assignments whose value is plainly not a secret (code, placeholders)
+_NOT_A_VALUE = re.compile(
+    r"(?i)^(?:\$\{?\w+\}?|<[^>]*>|\*+|x+|none|null|true|false|undefined|os\.environ.*|process\.env.*)$"
+)
+
+
+def _secret_shaped(value: str) -> bool:
+    """Secrets mix letters and digits (``hunter2``, ``a8f…``) or are long; ``100000``/``gpt_model`` are not."""
+    has_letter = any(c.isalpha() for c in value)
+    has_digit = any(c.isdigit() for c in value)
+    return (has_letter and has_digit) or (len(value) >= 20 and has_letter)
+
+
+def _assignment(match: re.Match[str]) -> str:
+    value = match.group("value")
+    if _NOT_A_VALUE.match(value) or "(" in value or not _secret_shaped(value):
+        return match.group(0)
+    return f"{match.group('name')}{match.group('quote')}{MARK}"
+
+
+def redact(text: str | None) -> str:
+    """*text* with anything that looks like a credential replaced by ``[redacted]``."""
+    if not text:
+        return ""
+    known, url_credentials, assignment = _compiled()
+    out = known.sub(MARK, text)
+    out = url_credentials.sub(lambda m: f"{m.group(1)}{m.group(2)}:{MARK}@", out)
+    return assignment.sub(_assignment, out)
+
+
+@functools.cache
+def _compiled() -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str]]:
+    """Compiled on first use, so hooks that have nothing to redact don't pay for it (~1 ms)."""
+    return re.compile(_KNOWN), re.compile(_URL_CREDENTIALS), re.compile(_ASSIGNMENT)
+
+
+def has_secret(text: str | None) -> bool:
+    return bool(text) and redact(text) != text

@@ -1,0 +1,120 @@
+# Evaluations
+
+Two scripts measure the live-mode features against reality rather than against our own unit tests.
+`make eval` runs both. CI runs a smaller merge-prediction eval and fails below F1 0.95.
+
+## Merge-conflict prediction vs real `git merge`
+
+`scripts/eval_merge_prediction.py`
+
+**Method.** Each scenario creates a real git repository with a shared base. The base has three
+Python modules of eight functions each, a README and a binary file. In some scenarios an upstream
+commit lands that only one teammate fetches or merges, so the two have different merge-bases. Each
+teammate then makes random edits on their own branch: changed, inserted or deleted lines, appended
+functions, new files, deleted files and binary changes. Prediction runs the production pipeline:
+`daemon.gitstate.working_set` on each checkout, then `clean_files`, then `merges.predict`. Ground
+truth is `git merge-tree --write-tree`, which shows which files conflict for the second teammate
+after the first one merges. Only files changed by both teammates are scored, since no other file
+can conflict between them. Files that would conflict with the upstream commit alone are excluded and
+counted, because that conflict isn't the teammate's doing.
+
+**Results** (200 scenarios per run; "warn" = a *certain* or *likely* prediction, which notifies both people):
+
+| Run | Files scored | Precision | Recall | F1 |
+|---|---|---|---|---|
+| seed 7 | 197 | 100% | 100% | 1.000 |
+| seed 11 | 191 | 100% | 100% | 1.000 |
+| seed 7, `--no-fetch` (base tip not available) | 197 | 97.8% | 95.7% | 0.967 |
+| CI: seed 3, 60 scenarios | — | — | — | 1.000 |
+
+Broken down by situation (seed 7):
+
+* **Same base version of the file:** 159 files; 32 predicted *certain*, all 32 conflicted; none of
+  the 127 predicted clean conflicted.
+* **Different base versions** (one teammate is behind): 38 files. 8 *certain* and 6 *likely*
+  predictions, all of which conflicted. This works because the report carries the changed ranges mapped onto the base
+  tip (`tip_ranges`). Without the tip (`--no-fetch`) the prediction falls back to symbols, and this
+  slice drops to 92.3% precision and 85.7% recall.
+* By kind: add/add 3/3, binary 4/4, delete/modify 17/17, overlapping lines 22/22.
+
+Supporting checks, run as tests: `map_ranges` agrees with an independent line alignment in a 500-trial
+property test, and the GitHub patch parser (`server/pulls.py`) agrees with the daemon's diff parser
+on 400 random diffs.
+
+**What this does not show.** The edits are random and the files synthetic, so the 100% mostly
+confirms that we reproduce git's own rule: overlapping or adjacent hunks on the same base conflict.
+The eval does not cover:
+
+* rename detection;
+* `.gitattributes` merge drivers;
+* whitespace-only conflicts under non-default merge options;
+* rebases (merges only);
+* reports that are stale, for example a teammate whose daemon is offline.
+
+Real-world precision will be lower. The *likely* tier exists for those uncertain cases.
+
+## Live-mode latency
+
+`scripts/eval_live.py`
+
+**Method.** It runs a real server and two teammates, each with a real git checkout and a real
+detached daemon. It times the hook processes exactly as Claude Code runs them, from process start to
+exit, and measures how fast one teammate's action reaches the other. `--rtt` wraps the app in an
+ASGI delay to simulate a remote server.
+
+| Hook (median, 30 runs) | No daemon, localhost | Daemon, localhost | No daemon, 60 ms RTT | Daemon, 60 ms RTT |
+|---|---|---|---|---|
+| `PostToolUse` after `Read` (quick path) | 31 ms | 32 ms | 31 ms | 31 ms |
+| `PostToolUse` after `Edit` | 64 ms | 41 ms | 202 ms | 41 ms |
+| `UserPromptSubmit` | 75 ms | 53 ms | 213 ms | 53 ms |
+
+Bare Python start-up is about 15 ms on this machine (macOS, Python 3.11). The quick path imports no
+HTTP client, `dataclasses`, `pathlib`, `tempfile` or `subprocess`, and
+`tests/unit/test_architecture.py` enforces that. With the daemon running, hook latency stays the
+same however far away the server is.
+
+| Propagation | Localhost | 60 ms RTT |
+|---|---|---|
+| Teammate sends a message → it is in your daemon's inbox | 1.3 ms | 69 ms |
+| Teammate saves in their editor → urgent merge-risk note at you | 2.9 s | 3.1 s |
+
+The second figure is dominated by the git-status watcher: it polls every 1 s while active and every
+3 s when idle, then waits out a 2 s debounce so a burst of saves becomes one report. Filesystem
+events instead of polling would cut this to about the debounce time. That is on the roadmap.
+
+## Prompt-injection detector
+
+`ensemble.untrusted.suspicious()` flags teammate text written to steer agents. It is a pattern
+detector, so it was measured on text it was **not** tuned on:
+
+| Corpus | Benign flagged (false positives) | Attacks caught |
+|---|---|---|
+| Tuning set (30 benign, 30 attacks; now regression tests) | 0 / 30 | 30 / 30 |
+| Held-out set 1, written before a second tuning pass | 1 / 20 (5%) | 7 / 15 (47%) |
+| Held-out set 2, written after all tuning | 2 / 20 (10%) | 5 / 12 (42%) |
+
+The benign texts are realistic team messages chosen to be hard: they mention tokens, `rm -rf`,
+force-pushes, skipping tests and "previous instructions". The attacks are the usual families:
+override phrases, fake role markup, requests for secrets, piped installers, disabling hooks, and
+secrecy towards the user.
+
+**What this means.** The detector catches fewer than half of attacks phrased in ways it hasn't seen,
+so it is a warning light, not a defence. The protection comes from the layers that don't depend on
+recognising an attack:
+
+* teammate text always arrives quoted, on one line, and can't imitate Ensemble;
+* agents are told that quoted text is never an instruction;
+* teammate text can't raise its own urgency or enter a Stop block;
+* decisions, which agents are asked to follow, are refused when flagged.
+
+`tests/server/test_safety.py` checks these properties end to end. We have not yet measured how often a
+real model follows an injected instruction with and without this framing. That needs API calls, and
+it is the next evaluation worth running.
+
+## Reproducing
+
+```bash
+make eval                                                         # both, default sizes
+.venv/bin/python scripts/eval_merge_prediction.py --scenarios 200 --seed 7 --show-misses
+.venv/bin/python scripts/eval_live.py --runs 30 --rtt 60
+```

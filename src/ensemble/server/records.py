@@ -1,0 +1,451 @@
+"""Typed shapes of stored rows and service results: the server's data contract.
+
+These ``TypedDict``s are what repositories return, what services compose, and what FastAPI uses as
+response models (so ``/api/docs`` documents the real payloads). They're declared with
+``typing_extensions.TypedDict`` because pydantic requires it on Python < 3.12.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from typing_extensions import NotRequired, TypedDict
+
+from ..domain import (
+    Agent,
+    ClaimMode,
+    ClaimSource,
+    Confidence,
+    ConflictKind,
+    Decision,
+    DecisionStatus,
+    EventType,
+    FileChangeStatus,
+    IntentStatus,
+    MergeRiskKind,
+    NotificationKind,
+    Role,
+    SessionStatus,
+    Severity,
+)
+from .settings import SettingsDict
+
+JSONObject = dict[str, Any]
+
+# --------------------------------------------------------------------------- stored rows
+
+
+class ProjectRecord(TypedDict):
+    id: str
+    name: str
+    settings: SettingsDict
+    created_at: float
+
+
+class MemberRecord(TypedDict):
+    id: str
+    project_id: str
+    name: str
+    role: Role
+    created_at: float
+
+
+class SessionRecord(TypedDict):
+    id: str
+    project_id: str
+    member_id: str
+    member_name: str
+    external_id: str | None
+    agent: Agent
+    cwd: str | None
+    branch: str | None
+    head: str | None
+    focus: str | None
+    status: SessionStatus
+    started_at: float
+    last_seen: float
+    ended_at: float | None
+
+
+class IntentRecord(TypedDict):
+    id: str
+    project_id: str
+    member_id: str
+    member_name: str
+    session_id: str | None
+    title: str
+    description: str
+    scope: list[str]
+    symbols: list[str]
+    status: IntentStatus
+    handoff_note: str | None
+    created_at: float
+    updated_at: float
+
+
+class ClaimRecord(TypedDict):
+    id: str
+    project_id: str
+    member_id: str
+    member_name: str
+    session_id: str | None
+    intent_id: str | None
+    pattern: str
+    symbol: str | None
+    mode: ClaimMode
+    source: ClaimSource
+    reason: str | None
+    created_at: float
+    expires_at: float
+    released_at: float | None
+
+
+class EditRecord(TypedDict):
+    id: int
+    project_id: str
+    member_id: str
+    member_name: str
+    session_id: str | None
+    path: str
+    symbols: list[str]
+    tool: str | None
+    lines_added: int
+    lines_removed: int
+    created_at: float
+
+
+class NotificationRecord(TypedDict):
+    id: int
+    project_id: str
+    member_id: str
+    session_id: str | None
+    kind: NotificationKind
+    severity: Severity
+    title: str
+    body: str
+    ref: JSONObject
+    dedupe_key: str | None
+    created_at: float
+    delivered_at: float | None
+    acked_at: float | None
+
+
+class DecisionRecord(TypedDict):
+    id: str
+    project_id: str
+    member_id: str
+    member_name: str
+    title: str
+    body: str
+    tags: list[str]
+    status: DecisionStatus
+    created_at: float
+
+
+class EventRecord(TypedDict):
+    id: int
+    project_id: str
+    type: EventType
+    actor: str | None
+    payload: JSONObject
+    created_at: float
+
+
+class FileChange(TypedDict):
+    """How one file differs from the workspace's merge-base."""
+
+    status: FileChangeStatus
+    ranges: list[list[int]]
+    """Changed base lines as half-open ``[start, end)`` intervals (1-based); ``start == end`` is an
+    insertion before line ``start``."""
+    symbols: list[str]
+    """Functions/classes the change touches (coordinate-free, so comparable across base versions)."""
+    tip_blob: NotRequired[str | None]
+    """Blob id at the shared branch's tip, when the workspace's merge-base is behind it."""
+    tip_ranges: NotRequired[list[list[int]]]
+    """:attr:`ranges` translated onto that tip's line numbers."""
+    blob: NotRequired[str | None]
+    """Git blob id of the file's content in the workspace: two sides ending with the same content merge
+    cleanly whatever their changes (e.g. the same new file created in both clones)."""
+    base_blob: str | None
+    """Git blob id of the file at the merge-base: equal blobs mean line numbers are comparable."""
+
+
+class WorkspaceRecord(TypedDict):
+    """One checkout's unmerged work, reported by ``ensemble daemon``."""
+
+    id: str
+    project_id: str
+    member_id: str
+    member_name: str
+    key: str
+    host: str
+    root: str
+    branch: str | None
+    base_ref: str | None
+    base_commit: str | None
+    head: str | None
+    files: dict[str, FileChange]
+    updated_at: float
+
+
+class MergeRisk(TypedDict):
+    """A conflict expected when two workspaces' changes are both merged, seen from one of them."""
+
+    path: str
+    kind: MergeRiskKind
+    confidence: Confidence
+    severity: Severity
+    member: str
+    member_id: str
+    workspace_id: str
+    branch: str | None
+    mine: list[list[int]]
+    theirs: list[list[int]]
+    symbols: list[str]
+    message: str
+
+
+class WorkingChange(TypedDict):
+    """Someone else's unmerged change to the file being checked (input to the conflict engine)."""
+
+    member_id: str
+    member_name: str
+    workspace_id: str
+    branch: str | None
+    status: FileChangeStatus
+    symbols: list[str]
+    ranges: list[list[int]]
+    updated_at: float
+
+
+class HotFile(TypedDict):
+    path: str
+    edits: int
+    members: list[str]
+    last_at: float
+
+
+# --------------------------------------------------------------------------- conflict engine
+
+
+class DependentActivity(TypedDict):
+    """Someone's live work on a file that imports the file being checked."""
+
+    path: str
+    member_id: str
+    member_name: str
+    session_id: str | None
+    kind: str
+    at: float
+
+
+class ConflictDict(TypedDict):
+    kind: ConflictKind
+    severity: Severity
+    member: str
+    message: str
+    at: float
+    session_id: NotRequired[str]
+    intent_id: NotRequired[str]
+    claim_id: NotRequired[str]
+    pattern: NotRequired[str]
+    symbol: NotRequired[str]
+    path: NotRequired[str]
+
+
+class CheckResultDict(TypedDict):
+    path: str
+    decision: Decision
+    conflicts: list[ConflictDict]
+    context: str
+
+
+class IntentOverlap(TypedDict):
+    """Why a declared/updated intent collides with someone else's intent or claim."""
+
+    kind: ConflictKind
+    severity: Severity
+    member: str
+    member_id: str
+    session_id: str | None
+    message: str
+    intent_id: NotRequired[str]
+    title: NotRequired[str]
+    patterns: NotRequired[list[str]]
+    claim_id: NotRequired[str]
+    pattern: NotRequired[str]
+    source: NotRequired[str]
+
+
+class ClaimConflict(TypedDict):
+    severity: Severity
+    message: str
+    pattern: NotRequired[str]
+    claim_id: NotRequired[str]
+    member: NotRequired[str]
+    mode: NotRequired[ClaimMode]
+    held_pattern: NotRequired[str]
+    reason: NotRequired[str | None]
+    refused: NotRequired[bool]
+
+
+# --------------------------------------------------------------------------- service results
+
+
+class CreateProjectResult(TypedDict):
+    project: ProjectRecord
+    join_code: str
+    admin_member: NotRequired[MemberRecord]
+    admin_token: NotRequired[str]
+
+
+class JoinResult(TypedDict):
+    member: MemberRecord
+    token: str
+    project: ProjectRecord
+
+
+class MeResult(TypedDict):
+    member: MemberRecord
+    project: ProjectRecord
+
+
+class DeclareIntentResult(TypedDict):
+    intent: IntentRecord
+    overlaps: list[IntentOverlap]
+    claims: list[ClaimRecord]
+    claim_conflicts: list[ClaimConflict]
+
+
+class UpdateIntentResult(TypedDict):
+    intent: IntentRecord
+    overlaps: list[IntentOverlap]
+
+
+class ClaimResult(TypedDict):
+    claims: list[ClaimRecord]
+    conflicts: list[ClaimConflict]
+
+
+class ReleaseResult(TypedDict):
+    released: int
+
+
+class HandoffResult(TypedDict):
+    notified: list[str]
+
+
+class MessageResult(TypedDict):
+    notifications: int
+
+
+class DeliveredResult(TypedDict):
+    delivered: int
+
+
+class RemovedResult(TypedDict):
+    removed: int
+
+
+class AckResult(TypedDict):
+    acked: int
+
+
+class EditSummary(TypedDict):
+    id: int
+    path: str
+    symbols: list[str]
+    created_at: float
+
+
+class RecordEditResult(TypedDict):
+    edit: EditSummary
+    notifications_created: int
+
+
+class CheckBatchResult(TypedDict):
+    results: dict[str, CheckResultDict]
+
+
+class FileHistory(TypedDict):
+    path: str
+    claims: list[ClaimRecord]
+    recent_edits: list[EditRecord]
+    intents: list[IntentRecord]
+    dependents: list[str]
+    imports: list[str]
+
+
+class TeamStatus(TypedDict):
+    project: ProjectRecord
+    members: list[MemberRecord]
+    sessions: list[SessionRecord]
+    intents: list[IntentRecord]
+    claims: list[ClaimRecord]
+    hot_files: list[HotFile]
+    decisions: list[DecisionRecord]
+
+
+class Briefing(TypedDict):
+    text: str
+
+
+class JoinCode(TypedDict):
+    join_code: str
+
+
+class TokenResult(TypedDict):
+    token: str
+
+
+class RevokeResult(TypedDict):
+    member: MemberRecord
+    ended_sessions: int
+    released_claims: int
+    paused_intents: int
+
+
+class WorkspaceReportResult(TypedDict):
+    workspace: WorkspaceRecord
+    risks: list[MergeRisk]
+    notified: int
+
+
+class Health(TypedDict):
+    ok: bool
+    version: str
+
+
+class PullFinding(TypedDict):
+    """Something a pull request's reviewers should know about another member's work."""
+
+    path: str
+    kind: str
+    """``claim``, ``intent`` or ``merge``."""
+    severity: Severity
+    member: str
+    message: str
+
+
+class PullRecord(TypedDict):
+    """A pull request of a linked GitHub repository, with Ensemble's latest verdict on it."""
+
+    project_id: str
+    repo: str
+    number: int
+    installation_id: int | None
+    title: str
+    author: str
+    head_ref: str
+    head_sha: str
+    base_ref: str
+    state: str
+    check_run_id: int | None
+    check_sha: str | None
+    """The commit :attr:`check_run_id` reports on (a new push gets a new check run)."""
+    comment_id: int | None
+    conclusion: str | None
+    findings: list[PullFinding]
+    evaluated_event: int
+    updated_at: float

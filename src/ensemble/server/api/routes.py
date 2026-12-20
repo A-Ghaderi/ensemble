@@ -1,0 +1,288 @@
+"""HTTP routes: thin adapters from request bodies to service calls.
+
+Return annotations are the response models, so ``/api/docs`` documents the real payloads.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request
+
+from ... import __version__
+from ..records import (
+    AckResult,
+    Briefing,
+    CheckBatchResult,
+    CheckResultDict,
+    ClaimRecord,
+    ClaimResult,
+    CreateProjectResult,
+    DecisionRecord,
+    DeclareIntentResult,
+    DeliveredResult,
+    EventRecord,
+    FileHistory,
+    HandoffResult,
+    Health,
+    IntentRecord,
+    JoinCode,
+    JoinResult,
+    MeResult,
+    MergeRisk,
+    MessageResult,
+    NotificationRecord,
+    ProjectRecord,
+    RecordEditResult,
+    ReleaseResult,
+    RemovedResult,
+    RevokeResult,
+    SessionRecord,
+    TeamStatus,
+    TokenResult,
+    UpdateIntentResult,
+    WorkspaceRecord,
+    WorkspaceReportResult,
+)
+from . import schemas
+from .deps import EnsembleDep, MemberDep, limiter, require_admin
+from .limits import MESSAGE_RATE
+
+public = APIRouter(prefix="/api/v1")
+admin = APIRouter(prefix="/api/v1/admin", dependencies=[Depends(require_admin)], tags=["admin"])
+project = APIRouter(prefix="/api/v1/p/{pid}")
+
+# --------------------------------------------------------------------------- public & admin
+
+
+@public.get("/health")
+def health() -> Health:
+    return {"ok": True, "version": __version__}
+
+
+@public.post("/join")
+def join(body: schemas.JoinProject, ensemble: EnsembleDep) -> JoinResult:
+    return ensemble.projects.join(body.project_id, body.join_code, body.name)
+
+
+@admin.post("/projects")
+def create_project(body: schemas.CreateProject, ensemble: EnsembleDep) -> CreateProjectResult:
+    return ensemble.projects.create(body.name, body.policy, body.admin_name)
+
+
+@admin.post("/projects/{pid}/join-code")
+def rotate_join_code(pid: str, ensemble: EnsembleDep) -> JoinCode:
+    return {"join_code": ensemble.projects.rotate_join_code(pid)}
+
+
+# --------------------------------------------------------------------------- project & sessions
+
+
+@project.get("/me")
+def me(pid: str, member: MemberDep, ensemble: EnsembleDep) -> MeResult:
+    return {"member": member, "project": ensemble.projects.get(pid)}
+
+
+@project.post("/me/token")
+def rotate_token(member: MemberDep, ensemble: EnsembleDep) -> TokenResult:
+    """Replace the caller's token (the current one stops working immediately)."""
+    return {"token": ensemble.projects.rotate_token(member)}
+
+
+@project.post("/join-code")
+def rotate_project_join_code(member: MemberDep, ensemble: EnsembleDep) -> JoinCode:
+    """Admins: invalidate the join code (e.g. after revoking someone who knew it)."""
+    return {"join_code": ensemble.projects.rotate_join_code_as(member)}
+
+
+@project.post("/members/{name}/revoke")
+def revoke_member(name: str, member: MemberDep, ensemble: EnsembleDep) -> RevokeResult:
+    """Admins: lock a member out now (lost laptop, leaked token, left the team)."""
+    return ensemble.projects.revoke(member, name)
+
+
+@project.get("/status")
+def status(pid: str, member: MemberDep, ensemble: EnsembleDep) -> TeamStatus:
+    return ensemble.views.status(pid)
+
+
+@project.patch("/settings")
+def update_settings(body: schemas.SettingsPatch, member: MemberDep, ensemble: EnsembleDep) -> ProjectRecord:
+    return ensemble.projects.update_settings(member, body.model_dump(exclude_none=True))
+
+
+@project.post("/sessions")
+def upsert_session(body: schemas.SessionStart, member: MemberDep, ensemble: EnsembleDep) -> SessionRecord:
+    return ensemble.sessions.upsert(member, **body.model_dump())
+
+
+@project.post("/sessions/resolve")
+def resolve_session(body: schemas.SessionResolve, member: MemberDep, ensemble: EnsembleDep) -> SessionRecord:
+    return ensemble.sessions.resolve(member, body.cwd)
+
+
+@project.post("/sessions/{sid}/heartbeat")
+def heartbeat(sid: str, body: schemas.Heartbeat, member: MemberDep, ensemble: EnsembleDep) -> SessionRecord:
+    return ensemble.sessions.heartbeat(member, sid, **body.model_dump())
+
+
+@project.post("/sessions/{sid}/end")
+def end_session(sid: str, member: MemberDep, ensemble: EnsembleDep) -> SessionRecord:
+    return ensemble.sessions.end(member, sid)
+
+
+# --------------------------------------------------------------------------- intents & claims
+
+
+@project.post("/intents")
+def declare_intent(body: schemas.DeclareIntent, member: MemberDep, ensemble: EnsembleDep) -> DeclareIntentResult:
+    return ensemble.intents.declare(member, **body.model_dump())
+
+
+@project.patch("/intents/{iid}")
+def update_intent(iid: str, body: schemas.IntentPatch, member: MemberDep, ensemble: EnsembleDep) -> UpdateIntentResult:
+    return ensemble.intents.update(member, iid, **body.model_dump(exclude_none=True))
+
+
+@project.get("/intents")
+def list_intents(pid: str, member: MemberDep, ensemble: EnsembleDep, status: str | None = None) -> list[IntentRecord]:
+    return ensemble.intents.by_status(pid, status)
+
+
+@project.post("/claims")
+def create_claim(body: schemas.CreateClaim, member: MemberDep, ensemble: EnsembleDep) -> ClaimResult:
+    return ensemble.claims.create(member, **body.model_dump())
+
+
+@project.post("/claims/release")
+def release_claims(body: schemas.ReleaseClaims, member: MemberDep, ensemble: EnsembleDep) -> ReleaseResult:
+    return ensemble.claims.release(member, **body.model_dump())
+
+
+@project.get("/claims")
+def list_claims(pid: str, member: MemberDep, ensemble: EnsembleDep) -> list[ClaimRecord]:
+    return ensemble.claims.active(pid)
+
+
+@project.post("/handoff")
+def request_handoff(body: schemas.Handoff, member: MemberDep, ensemble: EnsembleDep) -> HandoffResult:
+    return ensemble.claims.request_handoff(member, body.path, body.message, body.session_id)
+
+
+# --------------------------------------------------------------------------- activity
+
+
+@project.post("/check")
+def check(body: schemas.Check, member: MemberDep, ensemble: EnsembleDep) -> CheckResultDict:
+    return ensemble.activity.check(member, body.path, body.symbols, body.session_id, notify=body.notify)
+
+
+@project.post("/check/batch")
+def check_batch(body: schemas.CheckBatch, member: MemberDep, ensemble: EnsembleDep) -> CheckBatchResult:
+    return ensemble.activity.check_batch(member, body.paths, body.session_id)
+
+
+@project.post("/edits")
+def record_edit(body: schemas.RecordEdit, member: MemberDep, ensemble: EnsembleDep) -> RecordEditResult:
+    return ensemble.activity.record_edit(member, **body.model_dump())
+
+
+@project.get("/files")
+def file_history(pid: str, path: str, member: MemberDep, ensemble: EnsembleDep) -> FileHistory:
+    return ensemble.activity.file_history(pid, path)
+
+
+@project.put("/workspaces/{key}")
+def report_workspace(
+    key: str, body: schemas.WorkspaceReport, member: MemberDep, ensemble: EnsembleDep
+) -> WorkspaceReportResult:
+    """Replace one checkout's unmerged changes (sent by `ensemble daemon`); returns predicted conflicts."""
+    report = body.model_dump()
+    files = report.pop("files")
+    return ensemble.workspaces.report(member, key, files=files, **report)
+
+
+@project.delete("/workspaces/{key}")
+def remove_workspace(key: str, member: MemberDep, ensemble: EnsembleDep) -> RemovedResult:
+    return {"removed": ensemble.workspaces.remove(member, key)}
+
+
+@project.get("/workspaces")
+def list_workspaces(pid: str, member: MemberDep, ensemble: EnsembleDep) -> list[WorkspaceRecord]:
+    return ensemble.workspaces.recent(pid)
+
+
+@project.get("/merge-risks")
+def merge_risks(member: MemberDep, ensemble: EnsembleDep) -> list[MergeRisk]:
+    """Conflicts predicted between the caller's checkouts and everyone else's unmerged work."""
+    return ensemble.workspaces.risks(member)
+
+
+# --------------------------------------------------------------------------- communication
+
+
+@project.post("/messages")
+def send_message(
+    body: schemas.SendMessage, request: Request, member: MemberDep, ensemble: EnsembleDep
+) -> MessageResult:
+    # a stricter budget than other requests: each message lands in someone's agent context, `all` in everyone's
+    cost = 3.0 if body.to.strip().lower() in ("all", "@all", "*") else 1.0
+    limiter(request).take(f"messages:{member['id']}", MESSAGE_RATE, "messages", cost)
+    return ensemble.notifications.send_message(member, body.to, body.body, body.session_id)
+
+
+@project.get("/notifications")
+def notifications(
+    member: MemberDep,
+    ensemble: EnsembleDep,
+    session_id: str | None = None,
+    mark_delivered: bool = False,
+    include_delivered: bool = False,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[NotificationRecord]:
+    return ensemble.notifications.pending(
+        member, session_id, mark_delivered=mark_delivered, include_delivered=include_delivered, limit=limit
+    )
+
+
+@project.post("/notifications/delivered")
+def mark_delivered(body: schemas.Delivered, member: MemberDep, ensemble: EnsembleDep) -> DeliveredResult:
+    """Record that these notifications were shown to the member's agent."""
+    return {"delivered": ensemble.notifications.mark_delivered(member, body.ids)}
+
+
+@project.post("/notifications/ack")
+def ack(body: schemas.Ack, member: MemberDep, ensemble: EnsembleDep) -> AckResult:
+    return ensemble.notifications.ack(member, body.ids)
+
+
+@project.post("/decisions")
+def record_decision(body: schemas.RecordDecision, member: MemberDep, ensemble: EnsembleDep) -> DecisionRecord:
+    return ensemble.decisions.record(member, body.title, body.body, body.tags)
+
+
+@project.get("/decisions")
+def list_decisions(
+    pid: str, member: MemberDep, ensemble: EnsembleDep, q: str | None = None, include_superseded: bool = False
+) -> list[DecisionRecord]:
+    return ensemble.decisions.search(pid, q, include_superseded=include_superseded)
+
+
+@project.patch("/decisions/{did}")
+def update_decision(did: str, body: schemas.DecisionPatch, member: MemberDep, ensemble: EnsembleDep) -> DecisionRecord:
+    return ensemble.decisions.update(member, did, body.status)
+
+
+# --------------------------------------------------------------------------- read models
+
+
+@project.get("/briefing")
+def briefing(member: MemberDep, ensemble: EnsembleDep, session_id: str | None = None) -> Briefing:
+    return {"text": ensemble.views.briefing(member, session_id)}
+
+
+@project.get("/events")
+def events(
+    pid: str, member: MemberDep, ensemble: EnsembleDep, after: int = 0, limit: Annotated[int, Query(ge=1, le=500)] = 100
+) -> list[EventRecord]:
+    return ensemble.views.events(pid, after, limit)

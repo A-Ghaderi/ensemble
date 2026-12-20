@@ -1,0 +1,354 @@
+"""Claude Code hook handlers that talk to the server (``ensemble hook <event>`` lands here via :mod:`.entry`).
+
+Each invocation reads the hook payload (JSON) from stdin, talks to the Ensemble server and optionally
+prints a JSON response on stdout. Guarantees:
+
+* **stdlib only** (plus the stdlib-only ``client``, ``codeintel`` and ``daemon`` link) for fast start-up;
+* **fail-open**: unconfigured repo, unreachable server or any internal error → exit 0, no output.
+  ``ENSEMBLE_FAIL_MODE=closed`` makes ``pre-tool-use`` deny edits when the server is down;
+* **never grants permissions**: we only ever emit ``deny``, ``additionalContext`` or a ``Stop`` block.
+
+When the checkout's daemon runs (see :mod:`ensemble.daemon`), team updates come from its live mirror
+instead of an HTTP poll, and edit hooks tell its watcher which edits are theirs.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from functools import cached_property
+from typing import TYPE_CHECKING, Any, Final, TypeVar
+
+from ...client import git
+from ...client.config import Config, load_config
+from ...client.errors import ApiError, Unreachable
+from ...codeintel import extract_imports
+from ...domain import HOOKED_AGENT, severity_rank
+from ...humanize import one_line
+from ...paths import repo_relative
+from ...redact import redact
+from . import edits, local
+from .entry import HookPayload, debug, main, parse_payload
+from .events import HookEvent, is_hook_event
+from .render import (
+    MAX_CONTEXT,
+    HookOutput,
+    block_output,
+    context_output,
+    deny_output,
+    format_notifications,
+    urgent_stop_reason,
+)
+from .sessions import SessionCache
+
+if TYPE_CHECKING:
+    from ...client.api import Client
+
+__all__ = [
+    "HANDLERS",
+    "MAX_CONTEXT",
+    "HookContext",
+    "HookPayload",
+    "context_output",
+    "deny_output",
+    "format_notifications",
+    "main",
+    "parse_payload",
+    "run",
+    "tool_failed",
+]
+
+DEFAULT_TIMEOUT: Final = 3.0
+TIMEOUTS: Final[Mapping[HookEvent, float]] = {"session-start": 5.0, "pre-tool-use": 2.5}
+"""HTTP timeout per event; ``pre-tool-use`` blocks the agent's edit, so it gets the tightest budget."""
+GIT_TIMEOUT: Final = 1.0
+MAX_FILE_BYTES: Final = 2_000_000
+MAX_NOTIFICATIONS: Final = 20
+FOCUS_CHARS: Final = 280
+MIN_FOCUS_CHARS: Final = 15
+URGENT: Final = "high"
+"""Notifications at or above this severity may keep the agent from stopping (``Stop`` hook)."""
+STALE_SESSION_STATUSES: Final = (403, 404)
+"""Server answers meaning "that session id is not (or no longer) yours": re-register."""
+
+T = TypeVar("T")
+
+
+def tool_failed(response: object) -> bool:
+    """Whether a ``tool_response`` reports failure (then there is no edit to record)."""
+    if isinstance(response, Mapping):
+        return response.get("success") is False or bool(response.get("error")) or bool(response.get("is_error"))
+    if isinstance(response, str):
+        return response.lstrip().lower().startswith("error")
+    return False
+
+
+# --------------------------------------------------------------------------- local helpers
+
+
+def _read_text(path: str) -> str | None:
+    """File content for code analysis, or ``None`` if unreadable or too large to analyse quickly."""
+    try:
+        if os.path.getsize(path) > MAX_FILE_BYTES:
+            return None
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _fail_closed() -> bool:
+    return os.environ.get("ENSEMBLE_FAIL_MODE", "open").lower() == "closed"
+
+
+# --------------------------------------------------------------------------- session mapping
+
+
+@dataclass
+class HookContext:
+    """Everything one hook invocation needs: its payload, the project and the session mapping."""
+
+    event: HookEvent
+    payload: HookPayload
+    cfg: Config
+    root: str
+    sessions: SessionCache
+
+    @classmethod
+    def create(cls, event: HookEvent, payload: HookPayload, cfg: Config) -> HookContext:
+        return cls(
+            event=event,
+            payload=payload,
+            cfg=cfg,
+            root=cfg.root or payload.get("cwd") or os.getcwd(),
+            sessions=SessionCache(cfg, str(payload.get("session_id") or "")),
+        )
+
+    @cached_property
+    def client(self) -> Client:
+        """The HTTP client, created (and ``urllib`` imported) only when a hook really calls the server:
+        with the daemon live, edit and prompt hooks never do."""
+        from ...client.api import Client  # noqa: PLC0415
+
+        return Client.from_config(self.cfg, timeout=TIMEOUTS.get(self.event, DEFAULT_TIMEOUT))
+
+    def register(self) -> str:
+        """Upsert the Ensemble session for this Claude session (idempotent server-side)."""
+        body: dict[str, Any] = {
+            "agent": HOOKED_AGENT,
+            "cwd": self.root,
+            "branch": git.branch(self.root, timeout=GIT_TIMEOUT),
+            "head": git.head(self.root, timeout=GIT_TIMEOUT),
+        }
+        if self.sessions.claude_session:
+            body["external_id"] = self.sessions.claude_session
+        session_id = str(self.client.upsert_session(**body)["id"])
+        self.sessions.store(session_id)
+        return session_id
+
+    def with_session(self, fn: Callable[[str], T]) -> T:
+        """Run ``fn(session_id)``; re-register once if a cached session is unknown to the server."""
+        session_id = self.sessions.load()
+        if not session_id:
+            return fn(self.register())
+        try:
+            return fn(session_id)
+        except ApiError as e:
+            if e.status not in STALE_SESSION_STATUSES:
+                raise
+            debug(f"cached session {session_id} rejected ({e}); re-registering")
+            self.sessions.drop()
+            return fn(self.register())
+
+    def via_daemon(self, action: str, body: dict[str, Any]) -> str | None:
+        """Hand a write to the checkout's daemon and read updates from its mirror: no network round trip.
+
+        ``None`` when that isn't possible (no daemon, no known session, inbox offline): then the caller
+        talks to the server itself.
+        """
+        session_id = self.sessions.load()
+        if not session_id or not local.send(self.cfg, action, {"session_id": session_id, **body}):
+            return None
+        notes = local.updates(self.cfg, session_id)
+        return format_notifications(notes[:MAX_NOTIFICATIONS]) if notes is not None else self.team_updates(session_id)
+
+    def team_updates(self, session_id: str) -> str:
+        """New notifications for the session: from the daemon's live mirror, else from the server."""
+        notes = local.updates(self.cfg, session_id)
+        if notes is None:
+            notes = self.client.notifications(session_id=session_id, mark_delivered=True, limit=MAX_NOTIFICATIONS)
+        return format_notifications(notes[:MAX_NOTIFICATIONS])
+
+    def urgent_updates(self, session_id: str) -> list[dict[str, Any]]:
+        """Undelivered notifications at :data:`URGENT` severity or above, marked delivered."""
+        notes = local.updates(self.cfg, session_id, min_severity=URGENT)
+        if notes is not None:
+            return notes
+        pending = self.client.notifications(session_id=session_id, limit=MAX_NOTIFICATIONS)
+        urgent = [n for n in pending if severity_rank(str(n.get("severity"))) >= severity_rank(URGENT)]
+        if urgent:
+            self.client.mark_delivered([n["id"] for n in urgent])
+        return urgent
+
+
+@dataclass(frozen=True)
+class EditTarget:
+    tool: str
+    path: str
+    """Repo-relative."""
+    absolute: str
+    tool_input: Mapping[str, Any]
+
+
+def edit_target(ctx: HookContext) -> EditTarget | None:
+    """The in-repo file an edit tool call targets, or ``None`` for other tools and outside paths."""
+    tool = ctx.payload.get("tool_name") or ""
+    tool_input = ctx.payload.get("tool_input")
+    if tool not in edits.EDIT_TOOLS or not isinstance(tool_input, Mapping):
+        return None
+    rel = repo_relative(edits.target_path(tool_input), ctx.root, ctx.payload.get("cwd"))
+    if not rel:
+        return None
+    return EditTarget(tool, rel, os.path.join(ctx.root, *rel.split("/")), tool_input)
+
+
+# --------------------------------------------------------------------------- handlers
+
+
+def on_session_start(ctx: HookContext) -> HookOutput | None:
+    SessionCache.prune()
+    local.ensure_running(ctx.cfg)  # live mode: starts in the background while we register
+    session_id = ctx.register()  # always upsert: refreshes branch/head and resumes an ended session
+    return context_output(ctx.event, ctx.client.briefing(session_id))
+
+
+def on_user_prompt_submit(ctx: HookContext) -> HookOutput | None:
+    prompt = str(ctx.payload.get("prompt") or "").strip()
+    share = ctx.cfg.pref("share_prompts", True) and len(prompt) >= MIN_FOCUS_CHARS
+    focus = one_line(redact(prompt), FOCUS_CHARS) if share else None  # keys pasted into prompts stay here
+    branch = git.branch(ctx.root, timeout=GIT_TIMEOUT)
+    beat = {"status": "active", "focus": focus, "branch": branch}
+    quick = ctx.via_daemon("heartbeat", beat)
+    if quick is not None:
+        return context_output(ctx.event, quick)
+
+    def run(session_id: str) -> str:
+        ctx.client.heartbeat(session_id, **beat)
+        return ctx.team_updates(session_id)
+
+    return context_output(ctx.event, ctx.with_session(run))
+
+
+def on_pre_tool_use(ctx: HookContext) -> HookOutput | None:
+    target = edit_target(ctx)
+    if target is None:
+        return None
+    local.announce(ctx.cfg, "expect", target.path)  # this edit is ours: the daemon's watcher must not report it
+    symbols = edits.pending_symbols(target.path, _read_text(target.absolute), target.tool, target.tool_input)
+    result = ctx.with_session(lambda session_id: ctx.client.check(target.path, symbols, session_id))
+    decision = result.get("decision")
+    if decision == "deny":
+        return deny_output(
+            result.get("context") or f"[Ensemble] Edit to `{target.path}` is blocked by a teammate's claim."
+        )
+    if decision == "warn":
+        return context_output(ctx.event, result.get("context") or "")
+    return None
+
+
+def on_post_tool_use(ctx: HookContext) -> HookOutput | None:
+    target = edit_target(ctx)
+    if target is None or tool_failed(ctx.payload.get("tool_response")):
+        if target is not None:
+            local.announce(ctx.cfg, "edited", target.path)
+        session_id = ctx.sessions.load()
+        notes = local.updates(ctx.cfg, session_id) if session_id else None  # never the network for other tools
+        return context_output(ctx.event, format_notifications(notes[:MAX_NOTIFICATIONS])) if notes else None
+    content = _read_text(target.absolute)
+    if content is None:
+        change = edits.AppliedEdit([], 0, 0)
+        imports = None
+    else:
+        change = edits.applied(target.path, content, target.tool, target.tool_input)
+        imports = extract_imports(ctx.root, target.path, content)
+    record: dict[str, Any] = {
+        "path": target.path,
+        "symbols": change.symbols,
+        "tool": target.tool,
+        "lines_added": change.lines_added,
+        "lines_removed": change.lines_removed,
+        "imports": imports,
+    }
+    quick = ctx.via_daemon("record_edit", record)
+    if quick is not None:
+        return context_output(ctx.event, quick)
+
+    def run(session_id: str) -> str:
+        ctx.client.record_edit(session_id=session_id, **record)
+        return ctx.team_updates(session_id)
+
+    return context_output(ctx.event, ctx.with_session(run))
+
+
+def on_stop(ctx: HookContext) -> HookOutput | None:
+    """Mark the session idle; if urgent updates arrived while the agent worked, ask it to look first.
+
+    Blocks at most once per stop (``stop_hook_active`` is set on the retry) and only for notes not
+    already shown, so the agent can never be kept in a loop. ``interrupt: false`` turns it off.
+    """
+    ctx.with_session(lambda session_id: ctx.client.heartbeat(session_id, status="idle"))
+    if ctx.payload.get("stop_hook_active") or ctx.cfg.pref("interrupt", True) is False:
+        return None
+    session_id = ctx.sessions.load()
+    urgent = ctx.urgent_updates(session_id) if session_id else []
+    return block_output(urgent_stop_reason(urgent)) if urgent else None
+
+
+def on_session_end(ctx: HookContext) -> None:
+    session_id = ctx.sessions.load()
+    if not session_id:
+        return  # never registered: nothing to end
+    try:
+        ctx.client.end_session(session_id)
+    except ApiError as e:
+        if e.status not in STALE_SESSION_STATUSES:
+            raise
+    finally:
+        ctx.sessions.drop()
+
+
+Handler = Callable[[HookContext], HookOutput | None]
+
+HANDLERS: Final[Mapping[HookEvent, Handler]] = {
+    "session-start": on_session_start,
+    "user-prompt-submit": on_user_prompt_submit,
+    "pre-tool-use": on_pre_tool_use,
+    "post-tool-use": on_post_tool_use,
+    "stop": on_stop,
+    "session-end": on_session_end,
+}
+
+
+# --------------------------------------------------------------------------- entry point
+
+
+def run(event: str, payload: HookPayload) -> HookOutput | None:
+    """Handle one hook event; returns the JSON response (or ``None`` for no output)."""
+    if not is_hook_event(event):
+        debug(f"unknown hook event {event!r}")
+        return None
+    cfg = load_config(payload.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    if not cfg.complete:
+        return None
+    try:
+        return HANDLERS[event](HookContext.create(event, payload, cfg))
+    except ApiError as e:
+        server_down = isinstance(e, Unreachable) or e.status >= 500
+        if event == "pre-tool-use" and server_down and _fail_closed():
+            return deny_output(
+                f"[Ensemble] Coordination server unreachable ({e.detail}) and ENSEMBLE_FAIL_MODE=closed, so edits "
+                "are blocked. Start/fix the server (`ensemble doctor`) or unset ENSEMBLE_FAIL_MODE to fail open."
+            )
+        debug(f"{event}: {e}")
+        return None

@@ -1,0 +1,256 @@
+"""Typed, stdlib-only HTTP client for the Ensemble API (see docs/ARCHITECTURE.md §8).
+
+Stdlib-only on purpose: hooks import this on every tool call, so it must start fast and can never
+fail on a missing third-party dependency.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any
+
+from .. import __version__
+from .config import Config
+from .errors import ApiError, Unreachable
+
+__all__ = ["JSON", "USER_AGENT", "ApiError", "Client", "Unreachable"]
+
+USER_AGENT = f"ensemble-client/{__version__}"
+
+JSON = dict[str, Any]
+"""A decoded JSON object, as returned by the API."""
+
+
+class Client:
+    def __init__(self, server: str, project_id: str = "", token: str = "", timeout: float = 10.0) -> None:
+        self.server = server.rstrip("/")
+        if urllib.parse.urlsplit(self.server).scheme not in ("http", "https"):
+            raise ApiError(0, f"server URL must start with http:// or https:// (got {server!r})")
+        self.project_id = project_id
+        self.token = token
+        self.timeout = timeout
+
+    @classmethod
+    def from_config(cls, cfg: Config, timeout: float = 10.0) -> Client:
+        return cls(cfg.server, cfg.project_id, cfg.token, timeout)
+
+    # ----------------------------------------------------------- transport
+    def request(
+        self,
+        method: str,
+        path: str,
+        body: Any = None,
+        params: dict[str, Any] | None = None,
+        token: str | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        url = self.server + path
+        if params:
+            clean = {k: v for k, v in params.items() if v is not None}
+            if clean:
+                url += "?" + urllib.parse.urlencode(clean, doseq=True)
+        data = None
+        headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        tok = self.token if token is None else token
+        if tok:
+            headers["Authorization"] = f"Bearer {tok}"
+        # The URL scheme is restricted to http(s) in __init__.
+        req = urllib.request.Request(url, data=data, method=method, headers=headers)  # noqa: S310
+        try:
+            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as resp:  # noqa: S310
+                raw = resp.read()
+                return json.loads(raw) if raw else None
+        except urllib.error.HTTPError as e:
+            try:
+                detail = json.loads(e.read() or b"{}").get("detail", e.reason)
+            except ValueError:
+                detail = str(e.reason)
+            if isinstance(detail, list):  # pydantic validation errors
+                detail = "; ".join(f"{'.'.join(str(x) for x in d.get('loc', []))}: {d.get('msg')}" for d in detail)
+            raise ApiError(e.code, str(detail)) from None
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+            raise Unreachable(f"cannot reach Ensemble server at {self.server}: {getattr(e, 'reason', e)}") from None
+
+    def _object(self, method: str, path: str, body: Any = None, **kw: Any) -> JSON:
+        result = self.request(method, path, body, **kw)
+        if not isinstance(result, dict):
+            raise ApiError(0, f"unexpected response from {path}: expected an object")
+        return result
+
+    def _list(self, method: str, path: str, body: Any = None, **kw: Any) -> list[JSON]:
+        result = self.request(method, path, body, **kw)
+        if not isinstance(result, list):
+            raise ApiError(0, f"unexpected response from {path}: expected a list")
+        return result
+
+    def _p(self, suffix: str) -> str:
+        if not self.project_id:
+            raise ApiError(0, "no project configured")
+        return f"/api/v1/p/{self.project_id}{suffix}"
+
+    # ----------------------------------------------------------- public / admin
+    def health(self) -> JSON:
+        return self._object("GET", "/api/v1/health")
+
+    def create_project(
+        self, admin_token: str, name: str, policy: str = "guarded", admin_name: str | None = None
+    ) -> JSON:
+        return self._object(
+            "POST",
+            "/api/v1/admin/projects",
+            {"name": name, "policy": policy, "admin_name": admin_name},
+            token=admin_token,
+        )
+
+    def join(self, project_id: str, join_code: str, name: str) -> JSON:
+        return self._object(
+            "POST", "/api/v1/join", {"project_id": project_id, "join_code": join_code, "name": name}, token=""
+        )
+
+    # ----------------------------------------------------------- project
+    def me(self) -> JSON:
+        return self._object("GET", self._p("/me"))
+
+    def rotate_join_code(self) -> JSON:
+        return self._object("POST", self._p("/join-code"), {})
+
+    def rotate_token(self) -> JSON:
+        return self._object("POST", self._p("/me/token"), {})
+
+    def revoke(self, name: str) -> JSON:
+        return self._object("POST", self._p(f"/members/{urllib.parse.quote(name, safe='')}/revoke"), {})
+
+    def status(self) -> JSON:
+        return self._object("GET", self._p("/status"))
+
+    def update_settings(self, **changes: Any) -> JSON:
+        return self._object("PATCH", self._p("/settings"), changes)
+
+    def upsert_session(self, **body: Any) -> JSON:
+        return self._object("POST", self._p("/sessions"), body)
+
+    def resolve_session(self, cwd: str) -> JSON:
+        return self._object("POST", self._p("/sessions/resolve"), {"cwd": cwd})
+
+    def heartbeat(self, session_id: str, **body: Any) -> JSON:
+        return self._object("POST", self._p(f"/sessions/{session_id}/heartbeat"), body)
+
+    def end_session(self, session_id: str) -> JSON:
+        return self._object("POST", self._p(f"/sessions/{session_id}/end"), {})
+
+    def declare_intent(self, **body: Any) -> JSON:
+        return self._object("POST", self._p("/intents"), body)
+
+    def update_intent(self, intent_id: str, **body: Any) -> JSON:
+        return self._object("PATCH", self._p(f"/intents/{intent_id}"), body)
+
+    def list_intents(self, status: str | None = None) -> list[JSON]:
+        return self._list("GET", self._p("/intents"), params={"status": status})
+
+    def claim(self, **body: Any) -> JSON:
+        return self._object("POST", self._p("/claims"), body)
+
+    def release(self, **body: Any) -> JSON:
+        return self._object("POST", self._p("/claims/release"), body)
+
+    def list_claims(self) -> list[JSON]:
+        return self._list("GET", self._p("/claims"))
+
+    def check(
+        self,
+        path: str,
+        symbols: list[str] | None = None,
+        session_id: str | None = None,
+        timeout: float | None = None,
+        notify: bool = True,
+    ) -> JSON:
+        """``notify=True`` means this is a real edit attempt (holders of a blocking claim are told)."""
+        return self._object(
+            "POST",
+            self._p("/check"),
+            {"path": path, "symbols": symbols or [], "session_id": session_id, "notify": notify},
+            timeout=timeout,
+        )
+
+    def check_batch(self, paths: list[str], session_id: str | None = None) -> JSON:
+        return self._object("POST", self._p("/check/batch"), {"paths": paths, "session_id": session_id})
+
+    def record_edit(self, timeout: float | None = None, **body: Any) -> JSON:
+        return self._object("POST", self._p("/edits"), body, timeout=timeout)
+
+    def file_history(self, path: str) -> JSON:
+        return self._object("GET", self._p("/files"), params={"path": path})
+
+    def request_handoff(self, path: str, message: str = "", session_id: str | None = None) -> JSON:
+        return self._object("POST", self._p("/handoff"), {"path": path, "message": message, "session_id": session_id})
+
+    def send_message(self, to: str, body: str, session_id: str | None = None) -> JSON:
+        return self._object("POST", self._p("/messages"), {"to": to, "body": body, "session_id": session_id})
+
+    def notifications(
+        self,
+        session_id: str | None = None,
+        mark_delivered: bool = False,
+        include_delivered: bool = False,
+        limit: int = 50,
+        timeout: float | None = None,
+    ) -> list[JSON]:
+        return self._list(
+            "GET",
+            self._p("/notifications"),
+            params={
+                "session_id": session_id,
+                "mark_delivered": str(mark_delivered).lower(),
+                "include_delivered": str(include_delivered).lower(),
+                "limit": limit,
+            },
+            timeout=timeout,
+        )
+
+    def mark_delivered(self, ids: list[int], timeout: float | None = None) -> JSON:
+        return self._object("POST", self._p("/notifications/delivered"), {"ids": ids}, timeout=timeout)
+
+    def report_workspace(self, key: str, report: JSON, timeout: float | None = None) -> JSON:
+        return self._object("PUT", self._p(f"/workspaces/{urllib.parse.quote(key, safe='')}"), report, timeout=timeout)
+
+    def merge_risks(self) -> list[JSON]:
+        return self._list("GET", self._p("/merge-risks"))
+
+    def workspaces(self) -> list[JSON]:
+        return self._list("GET", self._p("/workspaces"))
+
+    def stream_url(self, path: str, after: int | None = None) -> str:
+        """URL of a Server-Sent Events endpoint (``/stream`` or ``/inbox/stream``) for this project."""
+        query = f"?after={after}" if after is not None else ""
+        return self.server + self._p(path) + query
+
+    def auth_headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"} if self.token else {}
+
+    def ack(self, ids: list[int]) -> JSON:
+        return self._object("POST", self._p("/notifications/ack"), {"ids": ids})
+
+    def record_decision(self, title: str, body: str = "", tags: list[str] | None = None) -> JSON:
+        return self._object("POST", self._p("/decisions"), {"title": title, "body": body, "tags": tags or []})
+
+    def list_decisions(self, q: str | None = None, include_superseded: bool = False) -> list[JSON]:
+        return self._list(
+            "GET", self._p("/decisions"), params={"q": q, "include_superseded": str(include_superseded).lower()}
+        )
+
+    def update_decision(self, decision_id: str, status: str) -> JSON:
+        return self._object("PATCH", self._p(f"/decisions/{decision_id}"), {"status": status})
+
+    def briefing(self, session_id: str | None = None, timeout: float | None = None) -> str:
+        return str(
+            self._object("GET", self._p("/briefing"), params={"session_id": session_id}, timeout=timeout)["text"]
+        )
+
+    def events(self, after: int = 0, limit: int = 100) -> list[JSON]:
+        return self._list("GET", self._p("/events"), params={"after": after, "limit": limit})

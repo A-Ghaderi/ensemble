@@ -1,0 +1,27 @@
+# environments and caches
+.venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# build output
+build/
+dist/
+*.egg-info/
+
+# local data (never commit a database or credentials)
+*.db
+*.db-wal
+*.db-shm
+*.log
+.env
+.env.*
+
+# editors and OS
+.DS_Store
+.idea/
+.vscode/

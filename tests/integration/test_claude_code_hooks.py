@@ -1,0 +1,309 @@
+"""Tests for the Claude Code hook handlers: pure helpers, then the full lifecycle against a real server."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+
+import pytest
+
+from ensemble.client import cred_key, save_credentials
+from ensemble.integrations.claude_code import hooks
+from ensemble.integrations.claude_code.events import CLAUDE_EVENTS, HOOK_EVENTS
+from support.live_team import ENV_VARS, Member, free_port, make_team, running_server
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    with running_server(tmp_path_factory.mktemp("db") / "ensemble.db") as url:
+        yield url
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    for var in ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+
+
+@pytest.fixture
+def team(server, tmp_path, monkeypatch, capsys):
+    return make_team(server, tmp_path, monkeypatch, capsys)
+
+
+def context_of(out: dict | None) -> str:
+    assert out is not None, "expected hook output"
+    return out["hookSpecificOutput"]["additionalContext"]
+
+
+# --------------------------------------------------------------------------- pure helpers
+
+
+def test_every_event_has_a_handler_and_a_claude_name():
+    assert set(hooks.HANDLERS) == set(HOOK_EVENTS) == set(CLAUDE_EVENTS)
+
+
+def test_context_output_is_clipped_and_empty_text_is_silent():
+    assert hooks.context_output("user-prompt-submit", "  \n") is None
+    out = hooks.context_output("post-tool-use", "x" * (hooks.MAX_CONTEXT + 100))
+    assert out is not None
+    inner = out["hookSpecificOutput"]
+    assert inner["hookEventName"] == "PostToolUse"
+    assert len(inner["additionalContext"]) == hooks.MAX_CONTEXT
+    assert inner["additionalContext"].endswith("…(truncated)")
+
+
+def test_deny_output_shape():
+    assert hooks.deny_output("no") == {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": "no",
+        }
+    }
+
+
+def test_format_notifications_is_compact():
+    notes = [
+        {"severity": "info", "title": "Message from bob", "body": "please\n  ping me"},
+        {"severity": "high", "title": "Overlap", "body": "x" * 1000},
+        {"title": "No body"},
+    ]
+    text = hooks.format_notifications(notes)
+    lines = text.splitlines()
+    assert lines[0] == "[Ensemble] Team updates:"
+    assert lines[1] == "- Message from bob: please ping me"
+    assert lines[2].startswith("- (high) Overlap: ")
+    assert len(lines[2]) == len("- (high) Overlap: ") + 400
+    assert lines[3] == "- No body"
+    assert hooks.format_notifications([]) == ""
+
+
+@pytest.mark.parametrize(
+    ("response", "failed"),
+    [
+        ({"success": True}, False),
+        ({"success": False}, True),
+        ({"error": "old_string not found"}, True),
+        ({"is_error": True}, True),
+        ("Error: file not found", True),
+        ("ok", False),
+        (None, False),
+    ],
+)
+def test_tool_failed(response, failed):
+    assert hooks.tool_failed(response) is failed
+
+
+def test_parse_payload_tolerates_garbage_shapes():
+    assert hooks.parse_payload("") == {}
+    assert hooks.parse_payload("[1, 2]") == {}
+    assert hooks.parse_payload('{"cwd": "/x"}') == {"cwd": "/x"}
+
+
+# --------------------------------------------------------------------------- lifecycle
+
+
+def test_full_hook_lifecycle(team, capsys):
+    alice, bob, _ = team
+
+    briefing = context_of(alice.hook("session-start", {"source": "startup"}))
+    assert "Ensemble team briefing" in briefing
+    assert "alice" in briefing
+    assert "alice" in context_of(bob.hook("session-start", {"source": "startup"}))  # bob sees alice
+
+    # alice edits compute_tax: nothing in the way, so the pre hook is silent
+    pre, post = alice.edit("src/billing.py", "rate = 0.2", "rate = Decimal('0.2')")
+    assert pre is None
+    assert post is None
+    history = alice.client().file_history("src/billing.py")
+    assert history["recent_edits"][0]["symbols"] == ["compute_tax"]
+    assert history["recent_edits"][0]["member_name"] == "alice"
+
+    # bob touching the same function gets a precise heads-up (but is not blocked)
+    pre, _ = bob.edit("src/billing.py", "return amount * rate", "return round(amount * rate, 2)")
+    ctx = context_of(pre)
+    assert "permissionDecision" not in pre["hookSpecificOutput"]
+    assert pre["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
+    assert "alice" in ctx
+    assert "src/billing.py" in ctx
+
+    # alice's next edit reports bob's change as a team update
+    _, post = alice.edit("src/billing.py", 'return f"{total:.2f}"', 'return f"{total:,.2f}"')
+    assert "[Ensemble] Team updates:" in context_of(post)
+    assert "bob" in context_of(post)
+
+    # an exclusive claim blocks the other member's edit
+    assert alice.cli("claim", "src/core.py", "--exclusive", "--reason", "rewriting the runner") == 0
+    pre, post = bob.edit("src/core.py", "return 1", "return 2")
+    out = pre["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
+    assert post is None
+    assert "alice" in out["permissionDecisionReason"]
+    assert "blocked" in out["permissionDecisionReason"]
+    assert (bob.repo / "src" / "core.py").read_text() == "def run():\n    return 1\n"
+
+    # messages are delivered into the next prompt, exactly once; the prompt becomes the focus
+    assert bob.cli("msg", "alice", "please", "ping", "me", "before", "merging") == 0
+    prompt = {"prompt": "Refactor the invoice totals to use Decimal everywhere"}
+    ctx = context_of(alice.hook("user-prompt-submit", prompt))
+    assert "Message from bob" in ctx
+    assert "please ping me before merging" in ctx
+    assert alice.hook("user-prompt-submit", {"prompt": "ok"}) is None
+    sessions = {s["member_name"]: s for s in alice.client().status()["sessions"]}
+    assert sessions["alice"]["focus"] == prompt["prompt"]
+
+    alice.hook("stop")
+    assert {s["member_name"]: s for s in alice.client().status()["sessions"]}["alice"]["status"] == "idle"
+
+    # session end releases alice's auto claims (but not her manual claim) and drops the cache
+    claims = alice.client().list_claims()
+    assert any(c["member_name"] == "alice" and c["source"] == "auto" for c in claims)
+    assert alice.hook("session-end", {"reason": "exit"}) is None
+    claims = alice.client().list_claims()
+    assert not any(c["member_name"] == "alice" and c["source"] == "auto" for c in claims)
+    assert any(c["member_name"] == "alice" and c["pattern"] == "src/core.py" for c in claims)
+    assert not list((alice.home / "ensemble" / "sessions").glob("*.json"))
+    capsys.readouterr()
+
+
+def test_pre_tool_use_ignores_paths_outside_repo_and_git_dir(team, tmp_path):
+    alice, _, _ = team
+    for path in (tmp_path / "elsewhere.py", alice.repo / ".git" / "config"):
+        payload = {"tool_name": "Write", "tool_input": {"file_path": str(path), "content": "x"}}
+        assert alice.hook("pre-tool-use", payload) is None
+    payload = {"tool_name": "Bash", "tool_input": {"command": "ls"}}
+    assert alice.hook("pre-tool-use", payload) is None
+
+
+def test_stale_cached_session_is_re_registered(team):
+    alice, _, _ = team
+    alice.hook("session-start")
+    cache = next((alice.home / "ensemble" / "sessions").glob("*.json"))
+    cache.write_text(json.dumps({"session_id": "ses_gone"}))
+    assert alice.hook("user-prompt-submit", {"prompt": "Investigate flaky checkout tests"}) is None
+    sid = json.loads(cache.read_text())["session_id"]
+    assert sid != "ses_gone"
+    assert any(s["id"] == sid for s in alice.client().status()["sessions"])
+
+
+def test_post_tool_use_skips_failed_tools(team):
+    alice, _, _ = team
+    path = alice.repo / "src" / "core.py"
+    payload = {
+        "tool_name": "Edit",
+        "tool_input": {"file_path": str(path), "old_string": "1", "new_string": "2"},
+        "tool_response": {"success": False, "error": "old_string not found"},
+    }
+    assert alice.hook("post-tool-use", payload) is None
+    assert alice.client().file_history("src/core.py")["recent_edits"] == []
+
+
+def test_debug_log_records_each_invocation(team, monkeypatch):
+    alice, _, _ = team
+    monkeypatch.setenv("ENSEMBLE_DEBUG", "1")
+    alice.hook("stop")
+    log = (alice.home / "ensemble" / "hook.log").read_text()
+    assert "stop: no output in" in log
+
+
+# --------------------------------------------------------------------------- failure modes
+
+
+@pytest.fixture
+def offline_repo(tmp_path, monkeypatch):
+    """A configured repo whose server is not running."""
+    server = f"http://127.0.0.1:{free_port()}"
+    repo = tmp_path / "repo"
+    (repo / ".ensemble").mkdir(parents=True)
+    (repo / ".ensemble" / "config.json").write_text(json.dumps({"server": server, "project_id": "prj_x"}))
+    member = Member("carol", repo, tmp_path / "home", monkeypatch)
+    member.activate()
+    save_credentials({cred_key(server, "prj_x"): {"token": "tok", "member": "carol"}})
+    return member
+
+
+def _write_payload(member: Member) -> dict:
+    return {"tool_name": "Write", "tool_input": {"file_path": str(member.repo / "a.py"), "content": "x = 1\n"}}
+
+
+def test_hooks_fail_open_when_server_unreachable(offline_repo):
+    started = time.monotonic()
+    for event in HOOK_EVENTS:
+        assert offline_repo.hook(event, {**_write_payload(offline_repo), "prompt": "hello world, refactor x"}) is None
+    assert time.monotonic() - started < 10
+
+
+def test_fail_closed_mode_denies_edits(offline_repo, monkeypatch):
+    monkeypatch.setenv("ENSEMBLE_FAIL_MODE", "closed")
+    out = offline_repo.hook("pre-tool-use", _write_payload(offline_repo))["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
+    assert "unreachable" in out["permissionDecisionReason"]
+    assert offline_repo.hook("user-prompt-submit", {"prompt": "something long enough"}) is None
+
+
+def test_hooks_are_silent_without_config_or_with_garbage_input(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "home"))
+    for stdin in ("not json", "", json.dumps({"cwd": str(tmp_path), "session_id": "x"})):
+        stdout = io.StringIO()
+        assert hooks.main("pre-tool-use", io.StringIO(stdin), stdout) == 0
+        assert stdout.getvalue() == ""
+    assert hooks.main("no-such-event", io.StringIO("{}"), io.StringIO()) == 0
+
+
+def test_hook_runs_as_a_real_process(team):
+    alice, bob, _ = team
+    alice.cli("claim", "src/core.py", "--exclusive")
+    bob.activate()
+
+    def run(rel: str) -> subprocess.CompletedProcess:
+        tool_input = {"file_path": str(bob.repo / rel), "old_string": "return 1", "new_string": "return 3"}
+        payload = {
+            "session_id": "proc-1",
+            "cwd": str(bob.repo),
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Edit",
+            "tool_input": tool_input,
+        }
+        return subprocess.run(
+            [sys.executable, "-m", "ensemble", "hook", "pre-tool-use"],
+            check=False,
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=dict(os.environ),
+            timeout=30,
+        )
+
+    allowed = run("src/billing.py")
+    assert allowed.returncode == 0
+    assert allowed.stdout == ""
+    assert allowed.stderr == ""
+    denied = run("src/core.py")
+    assert denied.returncode == 0
+    assert denied.stderr == ""
+    assert json.loads(denied.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_credentials_in_a_prompt_never_leave_the_machine(team, monkeypatch):
+    from ensemble.client.api import Client
+
+    alice, _, _ = team
+    alice.hook("session-start")
+    sent: list[dict] = []
+    real = Client.heartbeat
+
+    def spy(self, session_id, **body):
+        sent.append(body)
+        return real(self, session_id, **body)
+
+    monkeypatch.setattr(Client, "heartbeat", spy)
+    key = "ghp_" + "a1B2c3D4e5" * 4
+    alice.hook("user-prompt-submit", {"prompt": f"use my token {key} to call the GitHub API"})
+    assert sent, "the prompt hook sent no heartbeat"
+    assert key not in sent[-1]["focus"]
+    assert "[redacted]" in sent[-1]["focus"]

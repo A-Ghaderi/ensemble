@@ -1,0 +1,331 @@
+"""Wire Ensemble into a repo's Claude Code configuration: hooks in ``.claude/settings*.json``, MCP in ``.mcp.json``.
+
+These files belong to the user and often hold other tools' settings, so every change is a merge:
+only entries that are recognisably ours (a hook command containing :data:`HOOK_MARKER`, the
+:data:`MCP_SERVER_NAME` server) are ever added or removed, and re-running is a no-op.
+
+The merging is done by pure functions over JSON objects; :func:`install`, :func:`uninstall` and
+:func:`inspect` are the only functions that touch the file system, and they return a report instead
+of printing so any front end (the CLI today) decides how to present the outcome.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Final, Literal, get_args
+
+from .edits import EDIT_TOOL_MATCHER
+from .events import CLAUDE_EVENTS, ClaudeEvent, HookEvent
+
+JsonObject = dict[str, Any]
+
+Scope = Literal["project", "local"]
+"""``project``: ``.claude/settings.json`` (committed, runs ``ensemble`` from PATH);
+``local``: ``.claude/settings.local.json`` (per clone, runs this interpreter)."""
+SCOPES: Final[tuple[Scope, ...]] = get_args(Scope)
+
+SETTINGS_DIR: Final = ".claude"
+SETTINGS_FILES: Final[Mapping[Scope, str]] = {"project": "settings.json", "local": "settings.local.json"}
+MCP_FILE: Final = ".mcp.json"
+MCP_SERVER_NAME: Final = "ensemble"
+ALL_TOOLS: Final = "*"
+HOOK_MARKER: Final = "ensemble hook"
+STATUSLINE_MARKER: Final = "ensemble statusline"
+StatusLineOutcome = Literal["installed", "kept"]
+"""``kept``: the user already has their own status line, which we never replace."""
+"""Substring identifying our hook commands (in both scopes' command forms)."""
+
+
+@dataclass(frozen=True)
+class HookSpec:
+    event: HookEvent
+    matcher: str | None
+    """Tool-name regex for tool events; ``None`` fires on every occurrence."""
+    timeout: int
+    """Seconds Claude Code waits for the hook (the hook's own HTTP timeouts are shorter)."""
+
+    @property
+    def claude_event(self) -> ClaudeEvent:
+        return CLAUDE_EVENTS[self.event]
+
+
+HOOK_SPECS: Final[tuple[HookSpec, ...]] = (
+    HookSpec("session-start", None, 10),
+    HookSpec("user-prompt-submit", None, 10),
+    HookSpec("pre-tool-use", EDIT_TOOL_MATCHER, 5),
+    HookSpec("post-tool-use", ALL_TOOLS, 10),  # every tool: team updates reach the agent within one step
+    HookSpec("stop", None, 10),
+    HookSpec("session-end", None, 10),
+)
+
+
+class SettingsFileError(Exception):
+    """A settings file exists but is not something we can safely merge into (the user must fix it)."""
+
+
+# --------------------------------------------------------------------------- pure merging
+
+
+def hook_command(event: HookEvent, scope: Scope) -> str:
+    if scope == "local":
+        return f'"{sys.executable}" -m ensemble hook {event}'
+    return f"ensemble hook {event}"
+
+
+def statusline_command(scope: Scope) -> str:
+    if scope == "local":
+        return f'"{sys.executable}" -m ensemble statusline'
+    return "ensemble statusline"
+
+
+def is_ensemble_statusline(value: object) -> bool:
+    return isinstance(value, Mapping) and STATUSLINE_MARKER in str(value.get("command", ""))
+
+
+def with_statusline(settings: Mapping[str, Any], scope: Scope) -> tuple[JsonObject, StatusLineOutcome]:
+    """*settings* showing Ensemble in Claude Code's status line, unless the user has their own there."""
+    current = settings.get("statusLine")
+    if current and not is_ensemble_statusline(current):
+        return dict(settings), "kept"
+    return {**settings, "statusLine": {"type": "command", "command": statusline_command(scope)}}, "installed"
+
+
+def without_statusline(settings: Mapping[str, Any]) -> tuple[JsonObject, bool]:
+    if not is_ensemble_statusline(settings.get("statusLine")):
+        return dict(settings), False
+    return {k: v for k, v in settings.items() if k != "statusLine"}, True
+
+
+def mcp_entry(scope: Scope) -> JsonObject:
+    if scope == "local":
+        return {"command": sys.executable, "args": ["-m", "ensemble", "mcp"]}
+    return {"command": "ensemble", "args": ["mcp"]}
+
+
+def is_ensemble_hook(hook: object) -> bool:
+    return isinstance(hook, Mapping) and HOOK_MARKER in str(hook.get("command", ""))
+
+
+def strip_hooks(settings: Mapping[str, Any]) -> tuple[JsonObject, int]:
+    """*settings* without our hook entries, and how many were removed.
+
+    Groups and events left empty are dropped; anything we don't recognise is kept verbatim.
+    """
+    result = dict(settings)
+    hooks = settings.get("hooks")
+    if not isinstance(hooks, Mapping):
+        return result, 0
+    removed = 0
+    kept_events: JsonObject = {}
+    for event, groups in hooks.items():
+        if not isinstance(groups, list):
+            kept_events[event] = groups
+            continue
+        kept_groups: list[Any] = []
+        for group in groups:
+            if isinstance(group, Mapping) and isinstance(group.get("hooks"), list):
+                kept = [h for h in group["hooks"] if not is_ensemble_hook(h)]
+                removed += len(group["hooks"]) - len(kept)
+                if not kept:
+                    continue
+                group = {**group, "hooks": kept}  # noqa: PLW2901 (rebuild the group without our hooks)
+            kept_groups.append(group)
+        if kept_groups:
+            kept_events[event] = kept_groups
+    if kept_events:
+        result["hooks"] = kept_events
+    else:
+        del result["hooks"]
+    return result, removed
+
+
+def add_hooks(settings: Mapping[str, Any], scope: Scope) -> JsonObject:
+    """*settings* with one hook group per :data:`HOOK_SPECS` entry appended (call :func:`strip_hooks` first)."""
+    result = dict(settings)
+    hooks: JsonObject = dict(result.get("hooks") or {})
+    for spec in HOOK_SPECS:
+        group: JsonObject = {} if spec.matcher is None else {"matcher": spec.matcher}
+        group["hooks"] = [{"type": "command", "command": hook_command(spec.event, scope), "timeout": spec.timeout}]
+        existing = hooks.get(spec.claude_event)
+        hooks[spec.claude_event] = [*(existing if isinstance(existing, list) else []), group]
+    result["hooks"] = hooks
+    return result
+
+
+def installed_events(settings: Mapping[str, Any]) -> tuple[str, ...]:
+    """Claude Code events in *settings* that run one of our hooks."""
+    hooks = settings.get("hooks")
+    if not isinstance(hooks, Mapping):
+        return ()
+    return tuple(
+        event
+        for event, groups in hooks.items()
+        if isinstance(groups, list)
+        and any(
+            is_ensemble_hook(h)
+            for g in groups
+            if isinstance(g, Mapping) and isinstance(g.get("hooks"), list)
+            for h in g["hooks"]
+        )
+    )
+
+
+def _mcp_servers(mcp: Mapping[str, Any], path: str) -> JsonObject:
+    servers = mcp.get("mcpServers", {})
+    if not isinstance(servers, Mapping):
+        raise SettingsFileError(f"{path}: 'mcpServers' must be a JSON object")
+    return dict(servers)
+
+
+def with_mcp_server(mcp: Mapping[str, Any], scope: Scope, path: str = MCP_FILE) -> JsonObject:
+    return {**mcp, "mcpServers": {**_mcp_servers(mcp, path), MCP_SERVER_NAME: mcp_entry(scope)}}
+
+
+def without_mcp_server(mcp: Mapping[str, Any], path: str = MCP_FILE) -> JsonObject | None:
+    """*mcp* without our server, or ``None`` when nothing else would be left (delete the file)."""
+    servers = _mcp_servers(mcp, path)
+    servers.pop(MCP_SERVER_NAME, None)
+    if not servers and set(mcp) <= {"mcpServers"}:
+        return None
+    return {**mcp, "mcpServers": servers}
+
+
+# --------------------------------------------------------------------------- files
+
+
+def settings_path(root: str, scope: Scope) -> str:
+    return os.path.join(root, SETTINGS_DIR, SETTINGS_FILES[scope])
+
+
+def mcp_path(root: str) -> str:
+    return os.path.join(root, MCP_FILE)
+
+
+def read_json_object(path: str) -> JsonObject:
+    """The JSON object stored at *path* (``{}`` when the file does not exist)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except ValueError as e:
+        raise SettingsFileError(f"{path} is not valid JSON ({e}); fix it and retry") from None
+    if not isinstance(data, dict):
+        raise SettingsFileError(f"{path} must contain a JSON object")
+    return data
+
+
+def write_json_object(path: str, data: Mapping[str, Any]) -> None:
+    """Atomically replace *path* with *data* (pretty-printed, trailing newline)."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+# --------------------------------------------------------------------------- operations
+
+
+@dataclass(frozen=True)
+class InstallReport:
+    scope: Scope
+    settings_path: str
+    hooks_installed: int
+    replaced_existing: bool
+    """Our hooks were already in this file (an update rather than a fresh install)."""
+    moved_from: str | None
+    """The other scope's settings file, if our hooks were removed from it to avoid double-firing."""
+    mcp_path: str
+    mcp_changed: bool
+    statusline: StatusLineOutcome | None = None
+    """Set when a status line was requested."""
+
+
+@dataclass(frozen=True)
+class UninstallReport:
+    hooks_removed: tuple[tuple[str, int], ...]
+    """``(settings path, hooks removed)`` for every file that changed."""
+    mcp_path: str | None
+    """The MCP config our server was removed from, if it was registered."""
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.hooks_removed or self.mcp_path)
+
+
+@dataclass(frozen=True)
+class InstallState:
+    hook_events: Mapping[Scope, tuple[str, ...]]
+    """Claude Code events running our hooks, per scope (scopes without any are omitted)."""
+    mcp_registered: bool
+
+
+def install(root: str, scope: Scope, *, statusline: bool = False) -> InstallReport:
+    """Install (or refresh) our hooks in *scope* and register the MCP server. Idempotent.
+
+    With *statusline*, also show Ensemble in Claude Code's status line (never replacing the user's own).
+    """
+    target = settings_path(root, scope)
+    settings, replaced = strip_hooks(read_json_object(target))
+    settings = add_hooks(settings, scope)
+    outcome: StatusLineOutcome | None = None
+    if statusline:
+        settings, outcome = with_statusline(settings, scope)
+    write_json_object(target, settings)
+
+    moved_from = None
+    other = settings_path(root, "local" if scope == "project" else "project")
+    if os.path.exists(other):
+        other_settings, removed = strip_hooks(read_json_object(other))
+        if removed:
+            write_json_object(other, other_settings)
+            moved_from = other
+
+    mcp_file = mcp_path(root)
+    mcp = read_json_object(mcp_file)
+    mcp_changed = _mcp_servers(mcp, mcp_file).get(MCP_SERVER_NAME) != mcp_entry(scope)
+    if mcp_changed:
+        write_json_object(mcp_file, with_mcp_server(mcp, scope, mcp_file))
+    return InstallReport(scope, target, len(HOOK_SPECS), bool(replaced), moved_from, mcp_file, mcp_changed, outcome)
+
+
+def uninstall(root: str) -> UninstallReport:
+    """Remove our hooks from both scopes and our MCP server; everything else is left untouched."""
+    removed: list[tuple[str, int]] = []
+    for scope in SCOPES:
+        path = settings_path(root, scope)
+        if not os.path.exists(path):
+            continue
+        settings, count = strip_hooks(read_json_object(path))
+        settings, had_statusline = without_statusline(settings)
+        if count or had_statusline:
+            write_json_object(path, settings)
+        if count:
+            removed.append((path, count))
+
+    mcp_file = mcp_path(root)
+    mcp = read_json_object(mcp_file)
+    if MCP_SERVER_NAME not in _mcp_servers(mcp, mcp_file):
+        return UninstallReport(tuple(removed), None)
+    remaining = without_mcp_server(mcp, mcp_file)
+    if remaining is None:
+        os.remove(mcp_file)
+    else:
+        write_json_object(mcp_file, remaining)
+    return UninstallReport(tuple(removed), mcp_file)
+
+
+def inspect(root: str) -> InstallState:
+    """What is currently installed under *root* (read-only)."""
+    events = {scope: installed_events(read_json_object(settings_path(root, scope))) for scope in SCOPES}
+    mcp_file = mcp_path(root)
+    return InstallState(
+        hook_events={scope: found for scope, found in events.items() if found},
+        mcp_registered=MCP_SERVER_NAME in _mcp_servers(read_json_object(mcp_file), mcp_file),
+    )

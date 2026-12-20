@@ -1,0 +1,75 @@
+/* Design tokens: type, radii, layout sizes, motion, and the colour palette of each theme.
+   Every colour in the other stylesheets comes from a variable defined here. */
+
+:root {
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --sidebar: 232px;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0c0f;
+  --bg-2: #0e1014;
+  --panel: #12151a;
+  --panel-2: #171b21;
+  --hover: #1c2129;
+  --border: #22272f;
+  --border-2: #2d333d;
+  --text: #e7e9ec;
+  --text-2: #a9b0bb;
+  --text-3: #8a919d;
+  --accent: #8b95ff;
+  --accent-bg: rgba(139, 149, 255, .14);
+  --accent-strong: #6e7bff;
+  --on-accent: #0a0c0f;
+  --green: #3fb950;
+  --green-bg: rgba(63, 185, 80, .14);
+  --yellow: #d6a33a;
+  --yellow-bg: rgba(214, 163, 58, .14);
+  --orange: #f0883e;
+  --orange-bg: rgba(240, 136, 62, .15);
+  --red: #ff6b61;
+  --red-bg: rgba(248, 81, 73, .16);
+  --blue: #58a6ff;
+  --blue-bg: rgba(88, 166, 255, .14);
+  --purple: #bc8cff;
+  --purple-bg: rgba(188, 140, 255, .14);
+  --shadow: 0 1px 0 rgba(255, 255, 255, .02) inset, 0 8px 24px rgba(0, 0, 0, .35);
+  --toast-shadow: 0 12px 32px rgba(0, 0, 0, .5);
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f7f9;
+  --bg-2: #eef0f3;
+  --panel: #ffffff;
+  --panel-2: #f8f9fb;
+  --hover: #f0f2f5;
+  --border: #e3e6eb;
+  --border-2: #d3d8df;
+  --text: #11161d;
+  --text-2: #4a5361;
+  --text-3: #626b78;
+  --accent: #4b55d6;
+  --accent-bg: rgba(75, 85, 214, .09);
+  --accent-strong: #3f49c9;
+  --on-accent: #ffffff;
+  --green: #1a7f37;
+  --green-bg: rgba(26, 127, 55, .1);
+  --yellow: #8a5d00;
+  --yellow-bg: rgba(191, 135, 0, .12);
+  --orange: #b54708;
+  --orange-bg: rgba(188, 76, 0, .1);
+  --red: #c8232c;
+  --red-bg: rgba(207, 34, 46, .09);
+  --blue: #0969da;
+  --blue-bg: rgba(9, 105, 218, .09);
+  --purple: #8250df;
+  --purple-bg: rgba(130, 80, 223, .1);
+  --shadow: 0 1px 2px rgba(16, 24, 40, .05);
+  --toast-shadow: 0 12px 32px rgba(16, 24, 40, .16);
+}

@@ -1,0 +1,102 @@
+/* Layout: the sign-in screen, the app shell (sidebar, top bar), view grids and panels. */
+
+/* ------------------------------------------------------------------ sign in */
+.signin { min-height: 100vh; display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(1200px 600px at 50% -10%, var(--accent-bg), transparent 60%), var(--bg); }
+.signin-card {
+  width: min(440px, 100%); display: flex; flex-direction: column; gap: 16px; padding: 28px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow);
+}
+.signin-brand { display: flex; align-items: center; gap: 12px; }
+.signin-brand h1 { font-size: 20px; }
+.signin-help { color: var(--text-2); font-size: 13px; }
+.signin-actions { display: flex; justify-content: space-between; align-items: center; }
+
+/* ------------------------------------------------------------------ layout */
+.app { display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); min-height: 100vh; }
+.sidebar {
+  position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 8px;
+  padding: 14px 10px; background: var(--bg-2); border-right: 1px solid var(--border);
+}
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; }
+.brand-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.brand-name { font-weight: 700; letter-spacing: -.01em; }
+.brand-project { color: var(--text-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav a {
+  display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: var(--radius-sm);
+  color: var(--text-2); text-decoration: none; font-weight: 500;
+}
+.nav a:hover { background: var(--hover); color: var(--text); }
+.nav a[aria-current="page"] { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+.nav a[aria-current="page"] [data-icon] { color: var(--accent); }
+.nav-label { flex: 1; }
+.nav-badge {
+  min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; font-size: 11px; font-weight: 600;
+  display: inline-grid; place-items: center; background: var(--panel-2); color: var(--text-2); border: 1px solid var(--border);
+}
+.nav-badge.alert { background: var(--red-bg); color: var(--red); border-color: transparent; }
+.nav-badge.accent { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
+.sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 6px 0; border-top: 1px solid var(--border); }
+.sidebar-actions { display: flex; gap: 4px; }
+.me { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
+.me .me-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conn { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+.conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--yellow); }
+.conn[data-state="live"] .conn-dot { background: var(--green); box-shadow: 0 0 0 3px var(--green-bg); }
+.conn[data-state="connecting"] .conn-dot { animation: pulse 1.2s infinite; }
+.conn[data-state="down"] .conn-dot { background: var(--red); }
+
+.main { min-width: 0; padding: 20px 28px 48px; outline: none; }
+.topbar { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 18px; }
+.topbar h1 { font-size: 20px; }
+.topbar-sub { color: var(--text-3); font-size: 13px; margin-top: 2px; }
+.topbar-meta { display: flex; align-items: center; gap: 12px; }
+.policy-pill {
+  font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; text-transform: capitalize;
+  background: var(--accent-bg); color: var(--accent);
+}
+.policy-pill[data-policy="strict"] { background: var(--red-bg); color: var(--red); }
+.policy-pill[data-policy="advisory"] { background: var(--green-bg); color: var(--green); }
+
+.view { display: flex; flex-direction: column; gap: 16px; animation: fade .18s var(--ease); }
+@keyframes fade { from { transform: translateY(3px); } to { transform: none; } }
+.grid { display: grid; gap: 16px; align-items: start; }
+.grid-overview { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+.grid-files { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+.grid-decisions { grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); }
+.grid-messages { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+.grid-settings { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.sticky { position: sticky; top: 16px; }
+
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); min-width: 0; }
+.panel-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; min-height: 52px; }
+.panel-head.wrap { flex-wrap: wrap; }
+.panel-head h2 { font-size: 14px; }
+.panel-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.count { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.subhead { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); font-weight: 600; margin-top: 4px; }
+.empty { padding: 28px 16px; text-align: center; color: var(--text-3); font-size: 13px; }
+.empty strong { display: block; color: var(--text-2); font-weight: 600; margin-bottom: 2px; }
+
+/* ------------------------------------------------------------------ responsive */
+@media (max-width: 1280px) {
+  .grid-overview { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1100px) {
+  .grid-files, .grid-decisions, .grid-messages, .grid-settings { grid-template-columns: minmax(0, 1fr); }
+  .sticky { position: static; }
+}
+@media (max-width: 900px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { position: sticky; top: 0; z-index: 40; height: auto; flex-direction: row; align-items: center; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--border); overflow-x: auto; }
+  .brand { padding: 0 8px 0 0; }
+  .brand-project { display: none; }
+  .nav { flex-direction: row; }
+  .nav a { padding: 0 10px; gap: 6px; }
+  .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .sidebar-foot { margin: 0 0 0 auto; flex-direction: row; align-items: center; border-top: 0; padding: 0; }
+  .me .me-name, #conn-label { display: none; }
+  .main { padding: 16px; }
+}

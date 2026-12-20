@@ -1,0 +1,252 @@
+"""Which definitions (functions, classes, methods) a change touches.
+
+Python is parsed with :mod:`ast` for exact results. Other languages use definition regexes plus brace
+(C-family, Go, Rust, JS/TS, Java/Kotlin/Swift) or indentation (Ruby) matching: not a compiler, but
+precise enough to tell "same function" from "same file", which is what collision detection needs.
+
+Symbols are qualified with their container: ``Invoice.total``, ``Server.Handle`` (Go receivers).
+"""
+
+from __future__ import annotations
+
+import ast
+import difflib
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from ..paths import suffix
+
+MAX_SYMBOLS = 20
+
+MAX_ANALYZE_BYTES = 2_000_000
+
+
+@dataclass
+class Definition:
+    name: str  # qualified, e.g. "Invoice.total"
+    start: int  # 1-based inclusive
+    end: int  # 1-based inclusive
+
+
+# --------------------------------------------------------------------------- definitions
+
+
+def _python_defs(source: str) -> list[Definition] | None:
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return None
+    out: list[Definition] = []
+
+    def visit(node: ast.AST, prefix: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                name = f"{prefix}{child.name}"
+                start = min([child.lineno] + [d.lineno for d in child.decorator_list])
+                out.append(Definition(name, start, child.end_lineno or child.lineno))
+                visit(child, name + ".")
+            elif isinstance(child, (ast.Assign, ast.AnnAssign)) and not prefix:
+                targets = child.targets if isinstance(child, ast.Assign) else [child.target]
+                for t in targets:
+                    if isinstance(t, ast.Name) and t.id.isupper():
+                        out.append(Definition(t.id, child.lineno, child.end_lineno or child.lineno))
+
+    visit(tree, "")
+    return out
+
+
+_BRACE_DEF_PATTERNS = [
+    # JS / TS
+    re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)"),
+    re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)"),
+    re.compile(
+        r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>"
+    ),
+    re.compile(r"^\s*(?:export\s+)?(?:interface|enum|type)\s+([A-Za-z_$][\w$]*)"),
+    # Go: methods are qualified by receiver type (Recv.Method), plain funcs by name
+    re.compile(r"^\s*func\s+\(\s*(?:\w+\s+)?\*?\s*([A-Za-z_]\w*)(?:\[[^\]]*\])?\s*\)\s*([A-Za-z_]\w*)"),
+    re.compile(r"^\s*func\s+([A-Za-z_]\w*)"),
+    re.compile(r"^\s*type\s+([A-Za-z_]\w*)\s+(?:struct|interface)"),
+    # Rust
+    re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*)"),
+    re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait|mod)\s+([A-Za-z_]\w*)"),
+    re.compile(r"^\s*impl(?:<[^>]*>)?\s+(?:[\w:<>]+\s+for\s+)?([A-Za-z_]\w*)"),
+    # Java / Kotlin / C# / Swift / C-family
+    re.compile(
+        r"^\s*(?:(?:public|private|protected|internal|static|final|abstract|sealed|data|open|override|partial)\s+)*"
+        r"(?:class|interface|enum|record|struct|object)\s+([A-Za-z_]\w*)"
+    ),
+    re.compile(
+        r"^\s*(?:(?:public|private|protected|internal|static|final|abstract|synchronized|override|async|virtual)\s+)+"
+        r"[\w<>\[\],.? ]+\s+([A-Za-z_]\w*)\s*\([^;]*$"
+    ),
+    re.compile(r"^\s*(?:fun|func)\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?([A-Za-z_]\w*)\s*\("),
+    # JS/TS class methods: `  async foo(a, b) {`
+    re.compile(
+        r"^\s+(?:(?:public|private|protected|static|async|get|set|readonly)\s+)*([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::\s*[^{]+)?\{\s*$"
+    ),
+]
+_KEYWORDS = {"if", "for", "while", "switch", "catch", "return", "function", "else", "do", "try", "with", "new"}
+_RUBY_DEF = re.compile(r"^(\s*)(?:def\s+(?:self\.)?([A-Za-z_]\w*[?!=]?)|class\s+([A-Z]\w*)|module\s+([A-Z]\w*))")
+
+
+def _strip_strings(line: str) -> str:
+    line = re.sub(r'"(?:\\.|[^"\\])*"', '""', line)
+    line = re.sub(r"'(?:\\.|[^'\\])*'", "''", line)
+    line = re.sub(r"`(?:\\.|[^`\\])*`", "``", line)
+    return re.sub(r"//.*$", "", line)
+
+
+def _brace_defs(source: str) -> list[Definition]:
+    lines = source.splitlines()
+    defs: list[tuple[str, int, int]] = []  # name, start, end
+    for idx, line in enumerate(lines):
+        for pat in _BRACE_DEF_PATTERNS:
+            m = pat.match(line)
+            if m and m.group(1) not in _KEYWORDS:
+                end = _brace_block_end(lines, idx)
+                name = f"{m.group(1)}.{m.group(2)}" if (m.lastindex or 0) >= 2 else m.group(1)
+                defs.append((name, idx + 1, end))
+                break
+    # qualify nested definitions with their container (Class.method)
+    out: list[Definition] = []
+    for name, start, end in defs:
+        parents = [d for d in defs if d[1] < start and d[2] >= end and d[0] != name]
+        qualified = f"{max(parents, key=lambda d: d[1])[0]}.{name}" if parents else name
+        out.append(Definition(qualified, start, end))
+    return out
+
+
+def _brace_block_end(lines: list[str], start_idx: int) -> int:
+    depth = 0
+    opened = False
+    for idx in range(start_idx, min(len(lines), start_idx + 5000)):
+        text = _strip_strings(lines[idx])
+        for ch in text:
+            if ch == "{":
+                depth += 1
+                opened = True
+            elif ch == "}":
+                depth -= 1
+                if opened and depth <= 0:
+                    return idx + 1
+        if not opened and idx > start_idx + 3:
+            # declaration without a body (e.g. abstract method / type alias)
+            return start_idx + 1
+        if not opened and text.rstrip().endswith(";"):
+            return idx + 1
+    return start_idx + 1 if not opened else len(lines)
+
+
+def _indent_defs(source: str) -> list[Definition]:
+    """Ruby-ish (``def``/``end``) fallback, also used for unparsable Python."""
+    lines = source.splitlines()
+    defs = []
+    py_def = re.compile(r"^(\s*)(?:async\s+)?(?:def|class)\s+([A-Za-z_]\w*)")
+    for idx, line in enumerate(lines):
+        m = py_def.match(line)
+        name = m.group(2) if m else None
+        indent = len(m.group(1)) if m else 0
+        if not m:
+            r = _RUBY_DEF.match(line)
+            if r:
+                name = r.group(2) or r.group(3) or r.group(4)
+                indent = len(r.group(1))
+        if not name:
+            continue
+        end = len(lines)
+        for j in range(idx + 1, len(lines)):
+            s = lines[j]
+            if s.strip() and (len(s) - len(s.lstrip())) <= indent and not s.lstrip().startswith(("#", ")", "]", "}")):
+                end = j if s.strip() != "end" else j + 1
+                break
+        defs.append((name, idx + 1, end, indent))
+    out = []
+    for name, start, end, indent in defs:
+        parents = [d for d in defs if d[1] < start and d[2] >= end and d[3] < indent]
+        qualified = f"{max(parents, key=lambda d: d[1])[0]}.{name}" if parents else name
+        out.append(Definition(qualified, start, end))
+    return out
+
+
+def definitions(source: str, path: str) -> list[Definition]:
+    if len(source) > MAX_ANALYZE_BYTES:
+        return []
+    ext = suffix(path)
+    if ext in (".py", ".pyi"):
+        defs = _python_defs(source)
+        return defs if defs is not None else _indent_defs(source)
+    if ext in (".rb", ".rake"):
+        return _indent_defs(source)
+    return _brace_defs(source)
+
+
+def symbols_at(source: str, path: str, ranges: Iterable[tuple[int, int]]) -> list[str]:
+    """Innermost definitions overlapping any of the 1-based inclusive line *ranges*."""
+    defs = definitions(source, path)
+    found: list[str] = []
+    for lo, hi in ranges:
+        hits = [d for d in defs if d.start <= hi and d.end >= lo]
+        # keep only the innermost hits (drop containers of other hits)
+        inner = [
+            d
+            for d in hits
+            if not any(
+                o is not d and o.start >= d.start and o.end <= d.end and o.name.startswith(d.name + ".") for o in hits
+            )
+        ]
+        for d in inner:
+            if d.name not in found:
+                found.append(d.name)
+    return found[:MAX_SYMBOLS]
+
+
+def locate(content: str, snippet: str) -> tuple[int, int] | None:
+    """1-based inclusive line range of the first occurrence of *snippet* in *content*."""
+    if not snippet:
+        return None
+    pos = content.find(snippet)
+    if pos < 0:
+        return None
+    start = content.count("\n", 0, pos) + 1
+    return start, start + snippet.count("\n")
+
+
+def changed_ranges(old: str, new: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """Changed line ranges of a rewrite, in (old, new) coordinates."""
+    matcher = difflib.SequenceMatcher(a=old.splitlines(), b=new.splitlines(), autojunk=False)
+    old_ranges: list[tuple[int, int]] = []
+    new_ranges: list[tuple[int, int]] = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag != "equal":
+            old_ranges.append((i1 + 1, max(i1 + 1, i2)))
+            new_ranges.append((j1 + 1, max(j1 + 1, j2)))
+    return old_ranges, new_ranges
+
+
+def line_delta(old: str, new: str) -> tuple[int, int]:
+    """``(added, removed)`` line counts between two texts."""
+    added = removed = 0
+    for line in difflib.ndiff(old.splitlines(), new.splitlines()):
+        if line.startswith("+ "):
+            added += 1
+        elif line.startswith("- "):
+            removed += 1
+    return added, removed
+
+
+def symbols_of_snippets(path: str, content: str, snippets: Iterable[str]) -> list[str]:
+    """Symbols enclosing where each snippet occurs in *content* (snippets not found are ignored)."""
+    ranges = [r for r in (locate(content, s) for s in snippets) if r]
+    return symbols_at(content, path, ranges) if ranges else []
+
+
+def symbols_of_rewrite(path: str, old: str, new: str) -> list[str]:
+    """Symbols touched by replacing *old* with *new* wholesale (in either version)."""
+    if not old:
+        return []  # a brand-new file can't collide at symbol level
+    old_ranges, new_ranges = changed_ranges(old, new)
+    found = symbols_at(old, path, old_ranges)
+    found += [s for s in symbols_at(new, path, new_ranges) if s not in found]
+    return found[:MAX_SYMBOLS]
