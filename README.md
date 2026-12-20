@@ -22,6 +22,8 @@ ensemble up
 ensemble demo    # optional: a pretend teammate shows what your agent will be told
 ```
 
+<img src="docs/demo.svg" alt="ensemble up, then ensemble demo: a pretend teammate edits total() and the agent is warned before editing the same function" width="760">
+
 Then start your agents in the repo as usual. `ensemble up` starts a small server on this machine,
 creates a project, and connects every agent it finds: Claude Code, plus Codex, Gemini CLI and Cursor
 when they're installed. Give each agent its own checkout (`git worktree add ../your-repo-2`, then
@@ -111,6 +113,7 @@ ensemble plan "add CSV export" --to alex,sara  # split a task into parts that do
 ensemble msg sara "I'll take the API side"   # a message her agent sees on its next step
 ensemble dashboard                           # the live dashboard
 ensemble feedback                            # rate warnings that were wrong; see how often they miss
+ensemble mute docs/ --for 2h                 # no warnings about docs/ for two hours (or --from NAME, --kind KIND)
 ensemble update                              # the latest version, installed the way you installed it
 ensemble help --all                          # everything else
 ```
@@ -183,9 +186,12 @@ Server setup: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#github-app-optional). Then
 | Every prompt | Receives new team updates that matter to it (someone changed a file it is working on, a message, a new decision). |
 | Before each edit | `allow` (silent), `warn` (context added: who, what, when, which symbol), or `deny` (exclusive claim, with how to resolve it). |
 | After each edit | Edit recorded with symbols and line deltas, a lease on the file is renewed, the import graph is updated, and affected teammates are notified. |
-| After any tool call | New team notes, read from the local daemon in about a millisecond. |
+| After any tool call | New team notes, read from the local daemon's inbox (no server call). |
 | Before stopping | If an urgent note arrived during the turn (say, a predicted merge conflict), it is asked to read it first. Happens once per turn. |
-| Deliberately | MCP tools: `declare_intent`, `check_conflicts`, `claim`, `release`, `send_message`, `request_handoff`, `complete_intent`, `record_decision`, `team_status`, `file_history`, `inbox`. |
+| Deliberately | MCP tools: `declare_intent`, `check_conflicts`, `claim`, `release`, `send_message`, `request_handoff`, `complete_intent`, `record_decision`, `team_status`, `file_history`, `inbox`, `rate_warning`. |
+
+What it costs: about 1,000 extra input tokens per request in Claude Code (mostly cached), and 35 to 65 ms
+per hook. Warnings and updates add text only when something overlaps. Measurements: [docs/OVERHEAD.md](docs/OVERHEAD.md).
 
 ## Other agents
 
@@ -333,6 +339,7 @@ the MCP entry and the install the hooks will run, and prints the fix for each fa
 | Git sync: "someone else also syncs as NAME" | Two people got the same name from `git config user.name`: one of you runs `ensemble up --as another-name`. |
 | `doctor`: "too old for the server" | `ensemble update` on this machine. If the *server* is too old, whoever runs it updates it. |
 | A warning was wrong | Tell Ensemble: your agent can call `rate_warning`, or run `ensemble feedback` to see recent warnings and rate one. `ensemble status` shows how often warnings were judged not useful. |
+| Too many warnings | Mute what you don't need for a while: `ensemble mute PATH`, `--from NAME` or `--kind KIND` (edit, intent, claim, dependency, semantic, merge), for `--for 4h` by default. Mutes are yours alone and end by themselves, and a refused edit always shows. Rating helps too: when most of the team's ratings of a kind in the last 14 days say "not useful" (at least 5 ratings, 60%), low and medium warnings of that kind stop for everyone (`ensemble settings --auto-quiet off` turns this off). `ensemble mute --list` shows both. |
 
 **Join codes.** One code serves the whole team and stays valid until an admin rotates it
 (`ensemble join-code rotate`, e.g. after `ensemble revoke`). Each person joins once per machine.

@@ -23,6 +23,7 @@ class SettingsDict(TypedDict):
     notification_dedupe_minutes: float
     github_repo: str
     github_allow: str
+    auto_quiet: bool
 
 
 # Inclusive bounds for numeric settings.
@@ -55,6 +56,8 @@ class ProjectSettings:
     github_allow: str = ""
     """Who may join with ``ensemble login`` (GitHub): ``collaborators`` (push access to ``github_repo``)
     and/or GitHub logins, comma-separated. Empty: join codes only."""
+    auto_quiet: bool = True
+    """Stop low and medium warnings of a kind the team keeps rating not useful (see ``noise.py``)."""
 
     @classmethod
     def from_stored(cls, raw: Mapping[str, Any] | None) -> ProjectSettings:
@@ -70,6 +73,8 @@ class ProjectSettings:
             values.pop("github_repo", None)
         if not isinstance(values.get("github_allow", ""), str) or _clean_allow(values.get("github_allow", "")) is None:
             values.pop("github_allow", None)
+        if not isinstance(values.get("auto_quiet", True), bool):
+            values.pop("auto_quiet")
         return cls(**values)
 
     def with_changes(self, changes: Mapping[str, object]) -> ProjectSettings:
@@ -98,6 +103,9 @@ class ProjectSettings:
                     )
                 updates[key] = allow
                 continue
+            elif key == "auto_quiet":
+                if not isinstance(value, bool):
+                    raise InvalidInput("auto_quiet must be true or false")
             elif key in LIMITS:
                 low, high = LIMITS[key]
                 if not _is_number(value) or not low <= cast(float, value) <= high:

@@ -14,12 +14,21 @@ GitHub Release whose notes are the version's CHANGELOG section.
    Optionally require a reviewer, so every publish needs a click.
 4. **Branch protection** on `main`: require the `ci` checks to pass.
 
+5. **VS Code extension (optional).** Every release attaches `ensemble-vscode-x.y.z.vsix` to the GitHub
+   Release. To also publish it to the stores: create a publisher at
+   https://marketplace.visualstudio.com/manage (its id goes in `editors/vscode/package.json` as
+   `publisher`), make a personal access token with *Marketplace: Manage*, and store it as the repository
+   secret `VSCE_PAT`. For Open VSX (used by VSCodium, Cursor and Windsurf), sign in at open-vsx.org,
+   create the same namespace, and store a token as `OVSX_PAT`. Without these secrets the store step is
+   skipped.
+
 The Docker image needs no setup: the workflow pushes it to `ghcr.io/<owner>/<repo>` with the built-in
 token. Make the package public under *Packages* if others should be able to pull it.
 
 ## Cutting a release
 
-1. Bump `__version__` in `src/ensemble/__init__.py` (the only place the version lives).
+1. Bump `__version__` in `src/ensemble/__init__.py`, and `version` in `editors/vscode/package.json` to
+   match (the workflow checks).
 2. Move the `Unreleased` entries in `CHANGELOG.md` into a new `## [x.y.z] - YYYY-MM-DD` section.
 3. Check locally: `make check`, `make eval`, and `python -m build && twine check --strict dist/*`.
 4. Commit, then tag and push: `git tag vx.y.z && git push origin main vx.y.z`.

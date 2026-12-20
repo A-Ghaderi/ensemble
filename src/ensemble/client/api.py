@@ -301,6 +301,17 @@ class Client:
     def my_warnings(self, days: float = 7) -> list[JSON]:
         return self._list("GET", self._p("/feedback/mine"), params={"days": days})
 
+    def mute(self, path: str = "", member: str = "", kind: str = "", minutes: float = 240) -> JSON:
+        return self._object(
+            "POST", self._p("/mutes"), {"path": path, "member": member, "kind": kind, "minutes": minutes}
+        )
+
+    def mutes(self) -> list[JSON]:
+        return self._list("GET", self._p("/mutes"))
+
+    def unmute(self, mute_id: int | None = None) -> JSON:
+        return self._object("DELETE", self._p("/mutes" if mute_id is None else f"/mutes/{mute_id}"))
+
     def record_decision(self, title: str, body: str = "", tags: list[str] | None = None) -> JSON:
         return self._object("POST", self._p("/decisions"), {"title": title, "body": body, "tags": tags or []})
 

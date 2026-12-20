@@ -7,7 +7,7 @@ from typing import Final
 
 from ...domain import EXTERNAL_EDIT_TOOL, Severity, severity_rank
 from ...paths import any_symbol_overlap, matches, normalize_path, symbols_overlap
-from ..conflicts import evaluate, owned_by
+from ..conflicts import Conflict, decide, evaluate, owned_by, render_context
 from ..errors import InvalidInput
 from ..records import (
     CheckBatchResult,
@@ -34,6 +34,7 @@ EVENT_CONFLICTS: Final = 5
 
 AgentEditHook = Callable[[MemberRecord, SessionRecord, str, list[str], Sequence[str] | None], None]
 WarningLog = Callable[[MemberRecord, str | None, str, Sequence[ConflictDict]], str]
+NoiseFilter = Callable[[MemberRecord, str, list[Conflict]], list[Conflict]]
 """Records a warning shown before an edit; returns its reference (``w12``) for feedback."""
 
 
@@ -70,6 +71,7 @@ class ActivityService:
         on_agent_edit: AgentEditHook | None = None,
         *,
         warnings: WarningLog | None = None,
+        noise: NoiseFilter | None = None,
     ) -> None:
         self.ctx = ctx
         self.store = ctx.store
@@ -78,6 +80,8 @@ class ActivityService:
         self.on_agent_edit = on_agent_edit
         """Told of every edit an agent makes (inferred intents)."""
         self.warnings = warnings
+        self.noise = noise
+        """Drops conflicts the member muted or the team quieted (``noise.py``)."""
 
     # ------------------------------------------------------------------ checks
 
@@ -112,6 +116,12 @@ class ActivityService:
                 project_id, path, exclude_member=actor["id"], exclude_root=session["cwd"] if session else None
             ),
         )
+        if self.noise is not None and result.conflicts:
+            kept = self.noise(actor, path, result.conflicts)
+            if len(kept) != len(result.conflicts):
+                result.conflicts = kept
+                result.decision = decide(kept, settings.policy)
+                result.context = render_context(result)
         summary = {
             "path": path,
             "session_id": session_id,

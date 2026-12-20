@@ -19,6 +19,7 @@ _BROADCAST_ALIASES = frozenset({BROADCAST_RECIPIENT, "@all", "*"})
 
 
 NotifyHook = Callable[[str, str, str, Severity, str, str, JSONObject], None]
+NotifyFilter = Callable[[str, str, str, Severity, JSONObject], bool]
 
 
 class NotificationService:
@@ -27,6 +28,8 @@ class NotificationService:
         self.store = ctx.store
         self.on_notify: NotifyHook | None = None
         """Told of every notification queued (team alerts)."""
+        self.wanted: NotifyFilter | None = None
+        """Whether the recipient wants a notification (mutes, auto-quiet); team alerts still hear of it."""
 
     def notify(
         self,
@@ -53,6 +56,9 @@ class NotificationService:
             window = self.ctx.settings(project_id).dedupe_window if dedupe_window is None else dedupe_window
             if self.store.notifications.exists_since(project_id, member_id, dedupe, now - window):
                 return False
+        if self.wanted is not None and not self.wanted(project_id, member_id, kind, severity, ref):
+            self._alert(project_id, member_id, kind, severity, title, body, ref)
+            return False
         if session_id and not self.store.sessions.is_live(session_id):
             session_id = None
         self.store.notifications.insert(
@@ -67,12 +73,24 @@ class NotificationService:
             dedupe_key=dedupe,
             created_at=now,
         )
+        self._alert(project_id, member_id, kind, severity, title, body, ref)
+        return True
+
+    def _alert(
+        self,
+        project_id: str,
+        member_id: str,
+        kind: NotificationKind,
+        severity: Severity,
+        title: str,
+        body: str,
+        ref: JSONObject,
+    ) -> None:
         if self.on_notify is not None:
             try:
                 self.on_notify(project_id, member_id, kind, severity, title, body, ref)
             except Exception:  # alerts must never break the write path
                 log.exception("alert hook failed")
-        return True
 
     def broadcast(
         self, actor: MemberRecord, *, kind: NotificationKind, severity: Severity, title: str, body: str, ref: JSONObject

@@ -10,6 +10,11 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
 
 ### Fixed
+- `ensemble up` on an install without the `server` extra says which extra to install. It used to start a
+  server that crashed (the `mcp` extra brings uvicorn but not FastAPI) and then ask whether the port was
+  in use. When the server does fail to start, `up` shows the last line of its log.
+- `ensemble up` checks `--agents` before it sets anything up, and accepts `claude` (Claude Code is always
+  set up).
 - Hooks and the MCP server work with any install, including `pip install` into a virtualenv that is
   not on `PATH`: committed entries run a launcher that uses the install each clone recorded
   (`git config ensemble.python`), and fail visibly instead of silently when there is none.
@@ -39,6 +44,9 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 - `ensemble serve` suggests `ensemble up --server` to create a project, as the README does.
 
 ### Changed
+- Warnings and team updates end with a one-line reminder about teammates' quoted text instead of the
+  full notice (40% fewer tokens). The briefing, and anything flagged as a possible injection, still
+  carry the full notice.
 - The license is Apache-2.0 (it was MIT), matching the GitHub repository.
 - `ensemble` and `ensemble --help` show the eight commands people use every day, grouped by when you
   need them. `ensemble help --all` lists every command; `ensemble help COMMAND` shows one.
@@ -57,6 +65,18 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
   ("may duplicate or collide with your work").
 
 ### Added
+- Releases attach the VS Code extension (`ensemble-vscode-x.y.z.vsix`) to the GitHub Release, and
+  publish it to the Visual Studio Marketplace and Open VSX when their tokens are set up.
+- The README shows what `ensemble up` and `ensemble demo` print (`docs/demo.svg`, made by
+  `scripts/demo_svg.py` from a real run).
+- `ensemble mute` / `unmute`: stop your own warnings about a path, a teammate or a kind of warning for a
+  while (4 hours by default, at most 30 days). A refused edit is never muted.
+- Auto-quiet: when at least 5 of the team's ratings of a kind of warning in the last 14 days exist and
+  60% or more say "not useful", low and medium warnings of that kind stop for everyone until ratings
+  recover. The `auto_quiet` setting (on by default) turns it off. `status`, `feedback` and
+  `mute --list` show what is quieted.
+- [docs/OVERHEAD.md](docs/OVERHEAD.md) and `evals/overhead/measure.py`: what Ensemble adds to an agent's
+  context, how long its hooks take, and the token difference on real Claude Code sessions.
 - Git sync, for teams without a server: `ensemble up --git-sync` commits `.ensemble/team.json`; each
   teammate runs `ensemble up` in their clone. Every machine runs its own server, and each person's work
   is pushed to a hidden ref of their own on the repository's remote (`refs/ensemble/v1/members/<name>`)

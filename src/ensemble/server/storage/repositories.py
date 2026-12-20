@@ -783,6 +783,27 @@ class Feedback(_Repo):
         return {str(r["ref"]): bool(r["useful"]) for r in rows}
 
 
+class Mutes(_Repo):
+    """What a member asked not to be warned about, until when."""
+
+    def insert(self, values: Mapping[str, object]) -> int:
+        return self.db.insert("mutes", dict(values))
+
+    def active(self, project_id: str, member_id: str, now: float) -> list[Row]:
+        return self.db.all(
+            "SELECT * FROM mutes WHERE project_id = ? AND member_id = ? AND ends_at > ? ORDER BY id",
+            (project_id, member_id, now),
+        )
+
+    def delete(self, project_id: str, member_id: str, mute_id: int | None = None) -> int:
+        """Remove one of the member's mutes (*mute_id*), or all of them; returns how many."""
+        if mute_id is None:
+            return self.db.execute("DELETE FROM mutes WHERE project_id = ? AND member_id = ?", (project_id, member_id))
+        return self.db.execute(
+            "DELETE FROM mutes WHERE project_id = ? AND member_id = ? AND id = ?", (project_id, member_id, mute_id)
+        )
+
+
 class Store:
     """All repositories over one database, plus its transaction boundary."""
 
@@ -804,6 +825,7 @@ class Store:
         self.webhooks = Webhooks(db)
         self.warnings = Warnings(db)
         self.feedback = Feedback(db)
+        self.mutes = Mutes(db)
 
     @contextmanager
     def transaction(self) -> Iterator[None]:

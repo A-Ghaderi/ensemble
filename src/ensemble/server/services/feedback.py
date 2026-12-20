@@ -11,7 +11,7 @@ Only the person (or their agent) who was warned rates it; rating again replaces 
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Final
 
 from ...humanize import truncate
@@ -44,9 +44,11 @@ def parse_ref(ref: str) -> tuple[str, int]:
 
 
 class FeedbackService:
-    def __init__(self, ctx: ServiceContext) -> None:
+    def __init__(self, ctx: ServiceContext, quiet_kinds: Callable[[str], list[str]] | None = None) -> None:
         self.ctx = ctx
         self.store = ctx.store
+        self.quiet_kinds = quiet_kinds
+        """The kinds auto-quiet stopped in a project (shown in the summary)."""
 
     # ------------------------------------------------------------------ warnings shown before an edit
 
@@ -150,6 +152,7 @@ class FeedbackService:
             "not_useful": len(not_useful),
             "by_kind": by_kind,
             "reasons": reasons[:RECENT_REASONS],
+            "quiet": self.quiet_kinds(project_id) if self.quiet_kinds is not None else [],
         }
 
     def recent(self, actor: MemberRecord, days: float = 7, limit: int = 20) -> list[RatedWarning]:

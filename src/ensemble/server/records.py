@@ -456,6 +456,18 @@ class FeedbackSummary(TypedDict):
     not_useful: int
     by_kind: list[KindFeedback]
     reasons: list[FeedbackReason]
+    quiet: list[str]
+    """Kinds whose low and medium warnings are stopped because the team rated them not useful."""
+
+
+class MuteRecord(TypedDict):
+    """Warnings a member asked not to get until ``ends_at``: those matching every field that is set."""
+
+    id: int
+    path: str
+    about: str
+    kind: str
+    ends_at: float
 
 
 class RatedWarning(TypedDict):

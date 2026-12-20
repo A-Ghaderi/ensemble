@@ -35,6 +35,7 @@ from ..records import (
     MeResult,
     MergeRisk,
     MessageResult,
+    MuteRecord,
     NotificationRecord,
     ProjectRecord,
     RatedWarning,
@@ -336,6 +337,27 @@ def my_warnings(
 ) -> list[RatedWarning]:
     """The caller's recent warnings, with their references and how they rated them."""
     return ensemble.feedback.recent(member, days)
+
+
+@project.post("/mutes")
+def mute(body: schemas.Mute, member: MemberDep, ensemble: EnsembleDep) -> MuteRecord:
+    """Stop the caller's warnings about a path, a teammate or a kind (all that are given) for a while."""
+    return ensemble.noise.mute(member, path=body.path, member=body.member, kind=body.kind, minutes=body.minutes)
+
+
+@project.get("/mutes")
+def mutes(member: MemberDep, ensemble: EnsembleDep) -> list[MuteRecord]:
+    return ensemble.noise.mutes(member)
+
+
+@project.delete("/mutes")
+def unmute_all(member: MemberDep, ensemble: EnsembleDep) -> RemovedResult:
+    return {"removed": ensemble.noise.unmute(member)}
+
+
+@project.delete("/mutes/{mute_id}")
+def unmute(mute_id: int, member: MemberDep, ensemble: EnsembleDep) -> RemovedResult:
+    return {"removed": ensemble.noise.unmute(member, mute_id)}
 
 
 # --------------------------------------------------------------------------- read models

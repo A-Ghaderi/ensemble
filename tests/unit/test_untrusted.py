@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from ensemble.redact import MARK, redact
-from ensemble.untrusted import CLOSE, FLAG, NOTICE, OPEN, clean, code, quote, suspicious, with_notice
+from ensemble.untrusted import CLOSE, FLAG, NOTICE, OPEN, REMINDER, clean, code, quote, suspicious, with_notice
 
 # What teammates really write to each other, including the words an over-eager detector trips on.
 BENIGN = [
@@ -126,7 +126,9 @@ def test_quotes_are_clipped_and_empty_text_stays_empty():
 
 def test_the_notice_is_added_only_when_quoted_text_is_present():
     assert with_notice("plain") == "plain"
-    assert with_notice(f"x {OPEN}y{CLOSE}").endswith(NOTICE)
+    assert with_notice(f"x {OPEN}y{CLOSE}").endswith(REMINDER)  # the short one: the briefing had NOTICE
+    assert with_notice(f"x {OPEN}{FLAG} y{CLOSE}").endswith(NOTICE)  # flagged text gets the full notice again
+    assert len(REMINDER) < len(NOTICE) / 2
 
 
 # Fake credentials are assembled from pieces so secret scanners (and GitHub push protection) don't flag

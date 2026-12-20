@@ -54,7 +54,10 @@ def serve(a: argparse.Namespace) -> int:
 
         from ...server.app import create_app  # noqa: PLC0415 (lazy: see above)
     except ImportError:
-        raise CliError("server dependencies missing: pip install 'ensemble-agents[server]'") from None
+        raise CliError(
+            'server dependencies missing: install "ensemble-agents[server]" the way you installed ensemble '
+            "(pip, pipx or uv tool)"
+        ) from None
     token = a.admin_token or _read_token_file(a.admin_token_file) or os.environ.get("ENSEMBLE_ADMIN_TOKEN")
     if not token:
         token = "adm_" + secrets.token_urlsafe(24)

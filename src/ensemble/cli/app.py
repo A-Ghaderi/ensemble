@@ -24,6 +24,7 @@ from .commands import (
     deploy,
     internal,
     live,
+    noise,
     plan,
     quickstart,
     server,
@@ -54,7 +55,8 @@ OVERVIEW: Final = (
 
 GROUPS: Final = (
     ("Get started", ("up", "demo", "join", "login", "install", "repo")),
-    ("Every day", ("status", "plan", "msg", "inbox", "dashboard", "who", "conflicts", "feedback", "sync")),
+    ("Every day", ("status", "plan", "msg", "inbox", "dashboard", "who", "conflicts", "feedback", "mute", "unmute",
+                   "sync")),
     ("Coordinating by hand (agents do this themselves)",
      ("intent", "intent-done", "intents", "claim", "release", "check", "decide", "decisions")),
     ("Team admin", ("settings", "alerts", "join-code", "revoke", "token")),
@@ -95,6 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
         setup,
         team,
         coordinate,
+        noise,
         plan,
         access,
         live,

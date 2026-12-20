@@ -5,6 +5,7 @@
   "version": "0.1.0",
   "publisher": "ensemble",
   "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/A-Ghaderi/ensemble" },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Other"],
   "main": "./extension.js",

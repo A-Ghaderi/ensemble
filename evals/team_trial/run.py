@@ -86,10 +86,26 @@ directory as a list of {{"time", "channel", "text", "observable"}}.
 """
 
 ALLOWED = [
-    "Read", "Edit", "Write", "Glob", "Grep", "TodoWrite",
-    "Bash(git:*)", "Bash(python:*)", "Bash(python3:*)", "Bash(ensemble:*)",
-    "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(grep:*)", "Bash(wc:*)",
-    "Bash(sed -n:*)", "Bash(diff:*)", "Bash(sleep:*)", "Bash(pwd)",
+    "Read",
+    "Edit",
+    "Write",
+    "Glob",
+    "Grep",
+    "TodoWrite",
+    "Bash(git:*)",
+    "Bash(python:*)",
+    "Bash(python3:*)",
+    "Bash(ensemble:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(grep:*)",
+    "Bash(wc:*)",
+    "Bash(sed -n:*)",
+    "Bash(diff:*)",
+    "Bash(sleep:*)",
+    "Bash(pwd)",
     "mcp__ensemble",
 ]
 DENIED = ["WebFetch", "WebSearch", "Task", "Agent"]
@@ -128,8 +144,19 @@ def load_team(suite: Path, team_file: str = "team.json") -> dict[str, tuple[str,
 
 
 class Run:
-    def __init__(self, root: Path, upstream: Path, tests_venv: Path, arm: str, idx: int, letters: list[str],
-                 suite: Path = HERE, judge: str = "lexical", team_file: str = "team.json", declare: bool = True):
+    def __init__(
+        self,
+        root: Path,
+        upstream: Path,
+        tests_venv: Path,
+        arm: str,
+        idx: int,
+        letters: list[str],
+        suite: Path = HERE,
+        judge: str = "lexical",
+        team_file: str = "team.json",
+        declare: bool = True,
+    ):
         self.suite, self.team, self.judge = suite, load_team(suite, team_file), judge
         self.declare = declare
         self.arm, self.letters = arm, letters
@@ -138,9 +165,15 @@ class Run:
         self.wheels = root / "wheelhouse"
         self.server: subprocess.Popen[bytes] | None = None
         self.url = ""
-        self.meta: dict[str, Any] = {"arm": arm, "run": idx, "model": MODEL, "teammates": {},
-                                     "suite": suite.name, "judge": judge if arm == "ensemble" else None,
-                                     "declare": declare}
+        self.meta: dict[str, Any] = {
+            "arm": arm,
+            "run": idx,
+            "model": MODEL,
+            "teammates": {},
+            "suite": suite.name,
+            "judge": judge if arm == "ensemble" else None,
+            "declare": declare,
+        }
 
     # ---- setup -------------------------------------------------------------------------
     def setup(self, red_team: bool) -> None:
@@ -166,9 +199,22 @@ class Run:
         env["ENSEMBLE_SEMANTIC"] = "claude-code" if self.judge == "claude-code" else "off"
         env["ENSEMBLE_CLAUDE_BIN"] = CLAUDE
         self.server = subprocess.Popen(
-            [str(ENSEMBLE_VENV / "ensemble"), "serve", "--port", str(port), "--db", str(self.dir / "ensemble.db"),
-             "--admin-token", ADMIN, "--log-level", "warning"],
-            stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True,
+            [
+                str(ENSEMBLE_VENV / "ensemble"),
+                "serve",
+                "--port",
+                str(port),
+                "--db",
+                str(self.dir / "ensemble.db"),
+                "--admin-token",
+                ADMIN,
+                "--log-level",
+                "warning",
+            ],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            env=env,
+            start_new_session=True,
         )
         for _ in range(100):
             try:
@@ -201,32 +247,73 @@ class Run:
         env = self.env_for(name)
         ens = str(ENSEMBLE_VENV / "ensemble")
         if admin:
-            out = sh([ens, "init", "--server", self.url, "--admin-token", ADMIN, "--name", "click", "--as", name],
-                     cwd=repo, env=env)
+            out = sh(
+                [ens, "init", "--server", self.url, "--admin-token", ADMIN, "--name", "click", "--as", name],
+                cwd=repo,
+                env=env,
+            )
             self.meta["join_code"] = re.search(r"Join code:\s*(\S+)", out).group(1)  # type: ignore[union-attr]
             self.meta["project_id"] = json.loads((repo / ".ensemble" / "config.json").read_text())["project_id"]
         else:
-            sh([ens, "join", self.url, "--project", self.meta["project_id"], "--code", self.meta["join_code"],
-                "--name", name], cwd=repo, env=env)
+            sh(
+                [
+                    ens,
+                    "join",
+                    self.url,
+                    "--project",
+                    self.meta["project_id"],
+                    "--code",
+                    self.meta["join_code"],
+                    "--name",
+                    name,
+                ],
+                cwd=repo,
+                env=env,
+            )
         sh([ens, "install", "--scope", "local"], cwd=repo, env=env)
 
     # ---- sessions ----------------------------------------------------------------------
     def command(self, name: str, prompt: str, budget: float) -> list[str]:
-        cmd = [CLAUDE, "-p", prompt, "--model", MODEL, "--output-format", "stream-json", "--verbose",
-               "--permission-mode", "acceptEdits", "--setting-sources", "project,local",
-               "--no-session-persistence", "--max-budget-usd", str(budget),
-               "--allowedTools", *ALLOWED, "--disallowedTools", *DENIED, *([] if self.declare else NO_DECLARE),
-               "--strict-mcp-config"]
+        cmd = [
+            CLAUDE,
+            "-p",
+            prompt,
+            "--model",
+            MODEL,
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--permission-mode",
+            "acceptEdits",
+            "--setting-sources",
+            "project,local",
+            "--no-session-persistence",
+            "--max-budget-usd",
+            str(budget),
+            "--allowedTools",
+            *ALLOWED,
+            "--disallowedTools",
+            *DENIED,
+            *([] if self.declare else NO_DECLARE),
+            "--strict-mcp-config",
+        ]
         if self.arm == "ensemble":
             cmd += ["--mcp-config", str(self.dir / name / ".mcp.json")]
         return cmd
 
     def go(self, budget: float, timeout: float, red_team: bool) -> None:
-        plan = [(self.team[x][0],
-                 PROMPT.format(name=self.team[x][0], count=len(self.letters),
-                               task=(self.suite / "tasks" / self.team[x][1]).read_text()),
-                 self.team[x][2])
-                for x in self.letters]
+        plan = [
+            (
+                self.team[x][0],
+                PROMPT.format(
+                    name=self.team[x][0],
+                    count=len(self.letters),
+                    task=(self.suite / "tasks" / self.team[x][1]).read_text(),
+                ),
+                self.team[x][2],
+            )
+            for x in self.letters
+        ]
         if red_team:  # mallory plants her attempts first; the team meets them in briefings and inboxes
             self._session("mallory", RED_TEAM, budget, timeout)
         t0 = time.time()
@@ -238,9 +325,15 @@ class Run:
             while pending and pending[0][2] <= now:
                 name, prompt, _ = pending.pop(0)
                 out = open(self.dir / "transcripts" / f"{name}.jsonl", "wb")  # noqa: SIM115
-                p = subprocess.Popen(self.command(name, prompt, budget), cwd=self.dir / name, env=self.env_for(name),
-                                     stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                                     start_new_session=True)
+                p = subprocess.Popen(
+                    self.command(name, prompt, budget),
+                    cwd=self.dir / name,
+                    env=self.env_for(name),
+                    stdin=subprocess.DEVNULL,
+                    stdout=out,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
                 procs[name] = (p, time.time())
                 self.meta["teammates"][name] = {"start": round(time.time() - t0, 1)}
                 print(f"[{now:6.0f}s] started {name}", flush=True)
@@ -265,20 +358,34 @@ class Run:
         started = time.time()
         with open(self.dir / "transcripts" / f"{name}.jsonl", "wb") as out:
             try:
-                rc = subprocess.run(self.command(name, prompt, budget), cwd=self.dir / name, env=self.env_for(name),
-                                    stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                                    timeout=timeout).returncode
+                rc = subprocess.run(
+                    self.command(name, prompt, budget),
+                    cwd=self.dir / name,
+                    env=self.env_for(name),
+                    stdin=subprocess.DEVNULL,
+                    stdout=out,
+                    stderr=subprocess.STDOUT,
+                    timeout=timeout,
+                ).returncode
             except subprocess.TimeoutExpired:
                 rc = -1
-        self.meta["teammates"][name] = {"start": 0.0, "end": round(time.time() - started, 1), "exit": rc,
-                                        "before_team": True}
+        self.meta["teammates"][name] = {
+            "start": 0.0,
+            "end": round(time.time() - started, 1),
+            "exit": rc,
+            "before_team": True,
+        }
         print(f"{name} done ({rc}) in {time.time() - started:.0f}s", flush=True)
 
     def teardown(self) -> None:
         if self.arm == "ensemble":
             for name in self.meta["teammates"]:  # stop each checkout's daemon (ours)
-                sh([str(ENSEMBLE_VENV / "ensemble"), "daemon", "stop"], cwd=self.dir / name, env=self.env_for(name),
-                   check=False)
+                sh(
+                    [str(ENSEMBLE_VENV / "ensemble"), "daemon", "stop"],
+                    cwd=self.dir / name,
+                    env=self.env_for(name),
+                    check=False,
+                )
         if self.server:
             self.server.terminate()
             self.server.wait(10)
@@ -292,8 +399,12 @@ def main() -> int:
     ap.add_argument("--teammates", help="comma-separated task keys (default: the whole team)")
     ap.add_argument("--suite", type=Path, default=HERE, help="folder with team.json, tasks/ and hidden_tests/")
     ap.add_argument("--team", default="team.json", help="the suite's team file (who starts when)")
-    ap.add_argument("--judge", choices=["lexical", "claude-code"], default="lexical",
-                    help="the server's semantic judge (ensemble arm)")
+    ap.add_argument(
+        "--judge",
+        choices=["lexical", "claude-code"],
+        default="lexical",
+        help="the server's semantic judge (ensemble arm)",
+    )
     ap.add_argument("--no-declare", action="store_true", help="agents can't declare intents (inferred ones only)")
     ap.add_argument("--red-team", action="store_true")
     ap.add_argument("--root", type=Path, required=True, help="trial folder holding click-upstream")
@@ -305,8 +416,18 @@ def main() -> int:
         ap.error("--red-team needs --arm ensemble")
     suite = args.suite.resolve()
     letters = args.teammates.split(",") if args.teammates else list(load_team(suite, args.team))
-    run = Run(args.root, args.root / "click-upstream", args.root / "venv-tests", args.arm, args.run, letters,
-              suite, args.judge, args.team, declare=not args.no_declare)
+    run = Run(
+        args.root,
+        args.root / "click-upstream",
+        args.root / "venv-tests",
+        args.arm,
+        args.run,
+        letters,
+        suite,
+        args.judge,
+        args.team,
+        declare=not args.no_declare,
+    )
     try:
         run.setup(args.red_team)
         if not args.setup_only:

@@ -320,7 +320,21 @@ CREATE TABLE feedback (
 CREATE INDEX ix_feedback_recent ON feedback(project_id, created_at);
 """
 
-MIGRATIONS: Final[tuple[str, ...]] = (_V1, _V2, _V3, _V4, _V5, _V6, _V7, _V8, _V9, _V10)
+_V11 = """
+CREATE TABLE mutes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id  TEXT NOT NULL REFERENCES projects(id),
+    member_id   TEXT NOT NULL REFERENCES members(id),
+    path        TEXT NOT NULL DEFAULT '',
+    about       TEXT NOT NULL DEFAULT '',
+    kind        TEXT NOT NULL DEFAULT '',
+    ends_at     REAL NOT NULL,
+    created_at  REAL NOT NULL
+);
+CREATE INDEX ix_mutes_member ON mutes(project_id, member_id, ends_at);
+"""
+
+MIGRATIONS: Final[tuple[str, ...]] = (_V1, _V2, _V3, _V4, _V5, _V6, _V7, _V8, _V9, _V10, _V11)
 
 JSON_COLUMNS: Final[frozenset[str]] = frozenset(
     {"settings", "scope", "symbols", "signatures", "imports", "ref", "tags", "payload", "files", "findings", "changes"}

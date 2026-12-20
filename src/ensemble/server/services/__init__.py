@@ -26,6 +26,7 @@ from .decisions import DecisionService
 from .feedback import FeedbackService
 from .github import GitHubService
 from .intents import IntentService
+from .noise import NoiseService
 from .notifications import NotificationService
 from .projects import ProjectService
 from .sessions import SessionService
@@ -55,14 +56,21 @@ class Ensemble:
         self.notifications = NotificationService(ctx)
         self.alerts = AlertService(ctx, post or post_json)
         self.notifications.on_notify = self.alerts.consider
+        self.noise = NoiseService(ctx)
+        self.notifications.wanted = self.noise.wanted
         self.projects = ProjectService(ctx, github_users)
         self.sessions = SessionService(ctx)
         self.claims = ClaimService(ctx, self.notifications)
         self.intents = IntentService(ctx, self.claims, self.notifications)
         self.workspaces = WorkspaceService(ctx, self.notifications)
-        self.feedback = FeedbackService(ctx)
+        self.feedback = FeedbackService(ctx, self.noise.quiet_kinds)
         self.activity = ActivityService(
-            ctx, self.notifications, self.workspaces, self.intents.track_edit, warnings=self.feedback.record_warning
+            ctx,
+            self.notifications,
+            self.workspaces,
+            self.intents.track_edit,
+            warnings=self.feedback.record_warning,
+            noise=self.noise.filter_conflicts,
         )
         self.decisions = DecisionService(ctx, self.notifications)
         self.views = ViewService(ctx, self.projects, self.sessions, self.notifications)

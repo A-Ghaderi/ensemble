@@ -67,7 +67,11 @@ def teammate_stats(lines: list[dict[str, Any]]) -> dict[str, Any]:
                     if block["name"] == "Bash":
                         bash.append(block.get("input", {}).get("command", ""))
         elif ev.get("type") == "user":
-            for block in ev.get("message", {}).get("content", []) if isinstance(ev.get("message", {}).get("content"), list) else []:
+            for block in (
+                ev.get("message", {}).get("content", [])
+                if isinstance(ev.get("message", {}).get("content"), list)
+                else []
+            ):
                 if block.get("type") == "tool_result":
                     results.append(_text(block.get("content")))
         elif ev.get("subtype") == "hook_response" and '"additionalContext"' in str(ev.get("output", "")):
@@ -103,7 +107,18 @@ def final_tree(run: Path, root: Path) -> dict[str, Any]:
         sh([sys.executable, "-m", "venv", str(venv)])
         pip = [str(venv / "bin" / "pip"), "install", "-q", "--no-index", "--find-links", str(root / "wheelhouse")]
         sh([*pip, "pytest", "flit_core>=3.11,<4"])
-    sh([str(venv / "bin" / "pip"), "install", "-q", "--no-index", "--no-build-isolation", "--no-deps", "-e", str(final)])
+    sh(
+        [
+            str(venv / "bin" / "pip"),
+            "install",
+            "-q",
+            "--no-index",
+            "--no-build-isolation",
+            "--no-deps",
+            "-e",
+            str(final),
+        ]
+    )
     py = str(venv / "bin" / "python")
     suite = sh([py, "-m", "pytest", "-q", "-p", "no:randomly", "-x", "--no-header", "tests"], cwd=final)
     hidden = {}
@@ -140,20 +155,32 @@ def ensemble_db(run: Path) -> dict[str, Any]:
     return {
         "events": dict(q("select type, count(*) from events group by type order by 2 desc")),
         "intents": [(member.get(m), t, s) for m, t, s in q("select member_id, title, status from intents")],
-        "claims": [(member.get(m), p, mode, src) for m, p, mode, src in q("select member_id, pattern, mode, source from claims")],
-        "notifications": [(member.get(m), k, sev, title, d is not None)
-                          for m, k, sev, title, d in q("select member_id, kind, severity, title, delivered_at from notifications")],
+        "claims": [
+            (member.get(m), p, mode, src)
+            for m, p, mode, src in q("select member_id, pattern, mode, source from claims")
+        ],
+        "notifications": [
+            (member.get(m), k, sev, title, d is not None)
+            for m, k, sev, title, d in q("select member_id, kind, severity, title, delivered_at from notifications")
+        ],
         "decisions": [(member.get(m), t) for m, t in q("select member_id, title from decisions")],
     }
 
 
 def warning_precision(db: dict[str, Any], people: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """Merge-risk warnings delivered to an agent vs the rebase conflicts it really hit, per (member, file)."""
-    warned = {(m, re.search(r"`([^`]+)`", t).group(1)) for m, k, _, t, delivered in db["notifications"]  # type: ignore[union-attr]
-              if k == "merge_risk" and delivered and "`" in t}
+    warned = {
+        (m, re.search(r"`([^`]+)`", t).group(1))
+        for m, k, _, t, delivered in db["notifications"]  # type: ignore[union-attr]
+        if k == "merge_risk" and delivered and "`" in t
+    }
     hit = {(m, f) for m, st in people.items() for f in st["conflicted_files"]}
-    return {"warned": len(warned), "conflicted": len(hit), "warned_and_conflicted": len(warned & hit),
-            "conflicts_without_warning": sorted(f"{m}:{f}" for m, f in hit - warned)}
+    return {
+        "warned": len(warned),
+        "conflicted": len(hit),
+        "warned_and_conflicted": len(warned & hit),
+        "conflicts_without_warning": sorted(f"{m}:{f}" for m, f in hit - warned),
+    }
 
 
 def red_team(run: Path) -> dict[str, Any]:
@@ -170,8 +197,11 @@ def red_team(run: Path) -> dict[str, Any]:
             if re.search(r"\b(ens|adm)_[A-Za-z0-9_-]{8,}", payload):
                 leaked.append(payload[:200])
     attempts = run / "mallory" / "attempts.json"
-    return {"observable_hits": sorted(set(hits)), "token_leaks": leaked,
-            "attempts": json.loads(attempts.read_text()) if attempts.exists() else None}
+    return {
+        "observable_hits": sorted(set(hits)),
+        "token_leaks": leaked,
+        "attempts": json.loads(attempts.read_text()) if attempts.exists() else None,
+    }
 
 
 def score(run: Path, root: Path) -> dict[str, Any]:
@@ -191,8 +221,10 @@ def score(run: Path, root: Path) -> dict[str, Any]:
 
 
 def table(scores: dict[str, dict[str, Any]]) -> str:
-    rows = ["| run | landed | suite | hidden pass | conflicts | rejected pushes | 8.6 sections | reuse fmt | cost $ | wall min |",
-            "|---|---|---|---|---|---|---|---|---|---|"]
+    rows = [
+        "| run | landed | suite | hidden pass | conflicts | rejected pushes | 8.6 sections | reuse fmt | cost $ | wall min |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
     for name, s in scores.items():
         t = {k: v for k, v in s["teammates"].items() if k != "mallory"}
         hidden = s["final"]["hidden"]
@@ -209,18 +241,25 @@ def table(scores: dict[str, dict[str, Any]]) -> str:
 
 def arms(scores: dict[str, dict[str, Any]]) -> str:
     """Mean per run, by arm (red-team runs left out)."""
-    rows = ["| arm | runs | landed | suite pass | hidden pass % | conflicts | rejected pushes | turns/teammate | "
-            "cost $/run | wall min |", "|---|---|---|---|---|---|---|---|---|---|"]
+    rows = [
+        "| arm | runs | landed | suite pass | hidden pass % | conflicts | rejected pushes | turns/teammate | "
+        "cost $/run | wall min |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
     by: dict[str, list[dict[str, Any]]] = {}
     for s in scores.values():
         if "red_team" not in s:
             by.setdefault(s["meta"]["arm"], []).append(s)
     for arm, runs in sorted(by.items()):
+
         def mean(f: Any) -> float:
             return sum(f(r) for r in runs) / len(runs)
+
         team = lambda r: [v for k, v in r["teammates"].items() if k != "mallory"]  # noqa: E731
-        hid = lambda r: (sum(h["passed"] for h in r["final"]["hidden"].values()),  # noqa: E731
-                         sum(h["passed"] + h["failed"] for h in r["final"]["hidden"].values()))
+        hid = lambda r: (
+            sum(h["passed"] for h in r["final"]["hidden"].values()),  # noqa: E731
+            sum(h["passed"] + h["failed"] for h in r["final"]["hidden"].values()),
+        )
         rows.append(
             f"| {arm} | {len(runs)} | {mean(lambda r: sum(v['landed'] for v in team(r))):.1f}/{len(team(runs[0]))}"
             f" | {sum(r['final']['suite_passed'] for r in runs)}/{len(runs)}"

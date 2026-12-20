@@ -25,6 +25,7 @@ SETTINGS_FLAGS = (
     "session_expire_minutes",
     "github_repo",
     "github_allow",
+    "auto_quiet",
 )
 """Project settings exposed as ``--kebab-case`` flags of ``ensemble settings``."""
 
@@ -74,7 +75,7 @@ def register(r: Registry) -> None:
     p.add_argument("--test", action="store_true", help="send a test message")
     p = r.add("settings", settings, "show or change project settings (admin)", json=True)
     p.add_argument("--policy", choices=POLICIES)
-    for name in SETTINGS_FLAGS[1:-2]:
+    for name in SETTINGS_FLAGS[1:-3]:
         p.add_argument("--" + name.replace("_", "-"), type=float)
     p.add_argument(
         "--github-repo",
@@ -87,6 +88,11 @@ def register(r: Registry) -> None:
         metavar="WHO",
         help="who may join with `ensemble login`: 'collaborators' (push access to the linked repo) and/or "
         "GitHub logins, comma-separated ('' for join codes only)",
+    )
+    p.add_argument(
+        "--auto-quiet",
+        choices=("on", "off"),
+        help="stop low and medium warnings of a kind the team keeps rating not useful (default on)",
     )
 
 
@@ -264,7 +270,9 @@ def alerts(a: argparse.Namespace) -> int:
 
 def settings(a: argparse.Namespace) -> int:
     client = require_project().client
-    changes = {name: value for name in SETTINGS_FLAGS if (value := getattr(a, name)) is not None}
+    changes: dict[str, object] = {name: value for name in SETTINGS_FLAGS if (value := getattr(a, name)) is not None}
+    if "auto_quiet" in changes:
+        changes["auto_quiet"] = changes["auto_quiet"] == "on"
     project = client.update_settings(**changes) if changes else client.me()["project"]
     if a.json:
         dump_json(project["settings"])

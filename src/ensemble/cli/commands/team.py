@@ -116,6 +116,19 @@ def _warnings_line(client: Client) -> None:
     if summary.get("warnings"):
         out()
         out(style.dim(feedback_line(summary) + "   (rate them: ensemble feedback)"))
+    if summary.get("quiet"):
+        kinds = ", ".join(summary["quiet"])
+        out(style.dim(f"Quieted, mostly rated not useful: low and medium {kinds} warnings   (ensemble mute --list)"))
+    try:
+        mutes = client.mutes()
+    except ApiError:
+        return  # a server from before mutes existed
+    if mutes:
+        out(
+            style.dim(
+                f"You muted {len(mutes)} kind{'s' if len(mutes) != 1 else ''} of warning   (ensemble mute --list)"
+            )
+        )
 
 
 def feedback_line(summary: Mapping[str, Any]) -> str:
@@ -153,6 +166,8 @@ def feedback(a: argparse.Namespace) -> int:
         out(style.dim(f"    {k['kind']}: {k['warnings']} warning{plural}, {k['not_useful']} not useful"))
     for r in summary["reasons"]:
         out(f"  {style.dim(r['ref'])} {r['member']}: {r['reason']}")
+    for kind in summary.get("quiet", []):
+        out(style.yellow(f"  Quieted: low and medium {kind} warnings (most ratings in 14 days said not useful)"))
     if mine:
         out()
         out(style.dim("  Rate one: ensemble feedback REF --not-useful --reason 'why'  (or --useful)"))

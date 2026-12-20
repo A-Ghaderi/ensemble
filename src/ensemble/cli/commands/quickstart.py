@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import importlib.util
 import json
 import os
 import re
@@ -222,12 +223,14 @@ def ensure_local_server(port: int) -> tuple[str, bool]:
         if _wait_healthy(url):
             return url, True
         raise CliError(f"the Ensemble login service did not start; see {_path('server.log')}")
-    try:
-        import uvicorn  # noqa: F401, PLC0415 (probe: the server extra is optional)
-    except ImportError:
-        raise CliError("the local server needs the server extra: pip install 'ensemble-agents[server]'") from None
+    if not server_extra_installed():
+        raise CliError(
+            'the local server needs the server extra: install "ensemble-agents[server,mcp]" the way you '
+            "installed ensemble (pip, pipx or uv tool), or join a team server with `ensemble up --server URL`"
+        )
     os.makedirs(data_home(), mode=0o700, exist_ok=True)
     local_admin_token()  # made before the server reads it
+    start = os.path.getsize(_path("server.log")) if os.path.exists(_path("server.log")) else 0
     log = open(_path("server.log"), "ab")  # noqa: SIM115 - handed to the child, which outlives us
     proc = subprocess.Popen(
         service.command(sys.executable, port, data_home()),
@@ -242,7 +245,25 @@ def ensure_local_server(port: int) -> tuple[str, bool]:
     if _wait_healthy(url, proc):
         _write_private(_path("server.json"), json.dumps({"pid": proc.pid, "url": url}) + "\n")
         return url, True
-    raise CliError(f"the local server did not start; see {_path('server.log')} (is port {port} in use?)")
+    said = _log_tail(_path("server.log"), start)
+    hint = f": {said}" if said else f" (is port {port} in use?)"
+    raise CliError(f"the local server did not start{hint}. Its log: {_path('server.log')}")
+
+
+def server_extra_installed() -> bool:
+    """Whether this install can run the server (``mcp`` alone brings uvicorn but not FastAPI)."""
+    return all(importlib.util.find_spec(name) is not None for name in ("fastapi", "uvicorn", "pydantic"))
+
+
+def _log_tail(path: str, start: int) -> str:
+    """The last line the server wrote to its log after *start* (where this attempt began)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(start)
+            lines = [line.strip() for line in f.read().decode("utf-8", "replace").splitlines() if line.strip()]
+    except OSError:
+        return ""
+    return lines[-1][:300] if lines else ""
 
 
 def _stop_hand_started() -> dict[str, Any] | None:
@@ -370,7 +391,8 @@ def wanted_agents(raw: str) -> list[str]:
         return agent_installer.detected()
     if value == "none":
         return []
-    agents = [x.strip() for x in value.split(",") if x.strip() and x.strip() != "claude-code"]
+    # Claude Code is always set up; naming it is fine
+    agents = [x.strip() for x in value.split(",") if x.strip() and x.strip() not in ("claude-code", "claude")]
     unknown = [x for x in agents if x not in agent_installer.AGENTS]
     if unknown:
         raise CliError(f"unknown agent(s) {', '.join(unknown)}: use {', '.join(agent_installer.AGENTS)}, auto or none")
@@ -466,6 +488,7 @@ def up(a: argparse.Namespace) -> int:
     if not root:
         raise CliError("run `ensemble up` inside a git repository")
     root = project_root(root)
+    agents = wanted_agents(a.agents)  # a typo fails here, before anything is set up
     team = gitsync.team_settings(root)
     git_sync = bool(a.git_sync or team)
     remote = team["remote"] if team and not a.git_sync else a.remote
@@ -588,7 +611,7 @@ def up(a: argparse.Namespace) -> int:
         if git_sync:
             share_ensemble_folder(root)
         exclude_from_git(root, hidden)
-    others = set_up_other_agents(root, wanted_agents(a.agents), managed)
+    others = set_up_other_agents(root, agents, managed)
     if git_sync and managed:
         if team is None or team["remote"] != remote or (a.allow_public and not team["public"]):
             gitsync.write_team_settings(root, remote, public=allow_public)

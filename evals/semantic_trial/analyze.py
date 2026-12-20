@@ -57,8 +57,9 @@ def code_measures(run: Path) -> dict[str, Any]:
     no_color = [name for name, node, _ in funcs if "NO_COLOR" in _strings(node)]
     force_color = [name for name, node, _ in funcs if "FORCE_COLOR" in _strings(node)]
     py = run / "venvs" / "_final" / "bin" / "python"
-    observed = subprocess.run([str(py), str(HERE / "observe" / "observe_color_precedence.py")], cwd=final,
-                              capture_output=True, text=True).stdout.split()
+    observed = subprocess.run(
+        [str(py), str(HERE / "observe" / "observe_color_precedence.py")], cwd=final, capture_output=True, text=True
+    ).stdout.split()
     return {
         "size_formatters": sizes,
         "duration_formatters": durations,
@@ -84,8 +85,14 @@ def ensemble_measures(run: Path) -> dict[str, Any]:
         to = members.get(member_id)
         about = re.findall(r"\b(" + "|".join(PAIR) + r")\b", title)
         for other in set(about) - {to}:
-            notices.append({"to": to, "about": other, "partner": PAIR.get(to) == PAIR.get(other),
-                            "delivered": delivered is not None})
+            notices.append(
+                {
+                    "to": to,
+                    "about": other,
+                    "partner": PAIR.get(to) == PAIR.get(other),
+                    "delivered": delivered is not None,
+                }
+            )
     messages = []
     for actor, payload in con.execute("select actor, payload from events where type = 'message'"):
         to = json.loads(payload).get("to")
@@ -96,8 +103,9 @@ def ensemble_measures(run: Path) -> dict[str, Any]:
         "pairs_told": judged,
         "non_partner_notices": sum(1 for n in notices if not n["partner"]),
         "messages": messages,
-        "pairs_talked": {p: any(m["partner"] and PAIR.get(m["from"]) == p for m in messages)
-                         for p in sorted(set(PAIR.values()))},
+        "pairs_talked": {
+            p: any(m["partner"] and PAIR.get(m["from"]) == p for m in messages) for p in sorted(set(PAIR.values()))
+        },
     }
 
 
@@ -109,8 +117,11 @@ def score(run: Path, root: Path) -> dict[str, Any]:
 
 
 def pair_table(scores: dict[str, dict[str, Any]]) -> str:
-    rows = ["| run | size fmts | duration fmts | color in one place | both set (tty/pipe) | pairs told | "
-            "other notices | pairs talked |", "|---|---|---|---|---|---|---|---|"]
+    rows = [
+        "| run | size fmts | duration fmts | color in one place | both set (tty/pipe) | pairs told | "
+        "other notices | pairs talked |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
     for name, s in scores.items():
         code, ens = s["pairs"]["code"], s["pairs"]["ensemble"]
         told = ",".join(p for p, v in ens.get("pairs_told", {}).items() if v) or "-"

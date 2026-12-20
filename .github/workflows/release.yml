@@ -33,6 +33,18 @@ jobs:
           python -m pip install build twine
           python -m build
           python -m twine check --strict dist/*
+      - name: The VS Code extension has the same version
+        run: |
+          ext=$(python -c "import json;print(json.load(open('editors/vscode/package.json'))['version'])")
+          test "$ext" = "${{ steps.version.outputs.version }}" || { echo "editors/vscode is $ext"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Package the VS Code extension
+        working-directory: editors/vscode
+        run: |
+          cp ../../LICENSE .
+          npx --yes @vscode/vsce@3 package --out "../../dist/ensemble-vscode-${{ steps.version.outputs.version }}.vsix"
       - uses: actions/upload-artifact@v4
         with:
           name: dist
@@ -51,6 +63,8 @@ jobs:
         with:
           name: dist
           path: dist/
+      - name: Only the Python package goes to PyPI
+        run: rm -f dist/*.vsix
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   docker:
@@ -91,3 +105,26 @@ jobs:
         run: |
           awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ || /^\[[^]]+\]: / {on=0} on' CHANGELOG.md > notes.md
           gh release create "$GITHUB_REF_NAME" dist/* --title "Ensemble $VERSION" --notes-file notes.md
+
+  vscode-marketplace:
+    # Optional: runs only once the publisher tokens are set up (RELEASING.md). The .vsix is on the
+    # GitHub Release either way.
+    needs: [build, github-release]
+    runs-on: ubuntu-latest
+    env:
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Visual Studio Marketplace
+        if: env.VSCE_PAT != ''
+        run: npx --yes @vscode/vsce@3 publish --packagePath dist/*.vsix
+      - name: Open VSX (VSCodium, Cursor, Windsurf)
+        if: env.OVSX_PAT != ''
+        run: npx --yes ovsx@0 publish dist/*.vsix --pat "$OVSX_PAT"

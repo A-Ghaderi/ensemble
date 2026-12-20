@@ -44,7 +44,7 @@ def test_parser_exposes_every_documented_command():
         "serve", "init", "join", "install", "uninstall", "doctor", "dashboard", "status", "who", "intents",
         "inbox", "decisions", "claim", "release", "intent", "intent-done", "msg", "decide", "check", "settings",
         "daemon", "statusline", "conflicts", "hook", "mcp", "token", "revoke", "join-code", "up", "down", "deploy",
-        "run", "login", "alerts", "plan", "repo", "help", "update", "feedback", "demo", "sync",
+        "run", "login", "alerts", "plan", "repo", "help", "update", "feedback", "demo", "sync", "mute", "unmute",
     }  # fmt: skip
 
 
@@ -329,6 +329,29 @@ def test_up_outside_a_repo_says_what_to_do(tmp_path, monkeypatch, capsys):
     assert "inside a git repository" in capsys.readouterr().err
 
 
+def test_up_refuses_a_bad_flag_before_setting_anything_up(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["up", "--agents", "windsurf"]) == 2
+    assert "unknown agent" in capsys.readouterr().err
+    assert not (tmp_path / ".ensemble").exists()
+    assert not (tmp_path / "data").exists()  # no server was started
+
+
+def test_up_without_the_server_extra_says_how_to_get_it(tmp_path, monkeypatch, capsys):
+    """From a clean install with only the `mcp` extra: it brings uvicorn, so `up` used to start a server
+    that crashed on importing FastAPI and then blamed the port."""
+    from ensemble.cli.commands import quickstart
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(quickstart, "server_extra_installed", lambda: False)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["up", "--agents", "none"]) == 2
+    assert "ensemble-agents[server,mcp]" in capsys.readouterr().err
+
+
 def test_a_missing_mcp_extra_is_reported_not_a_traceback(tmp_path, monkeypatch, capsys):
     """From the newcomer trial: the documented client install lacked the `mcp` extra, so the MCP server
     crashed with a traceback while `doctor` reported everything fine."""
@@ -410,6 +433,7 @@ def test_up_sets_up_the_agents_this_machine_has(tmp_path, monkeypatch, capsys, r
     assert quickstart.wanted_agents("auto") == ["cursor"]
     assert quickstart.wanted_agents("none") == []
     assert quickstart.wanted_agents("claude-code, codex") == ["codex"]
+    assert quickstart.wanted_agents("claude") == []  # always set up: naming it is fine
     with pytest.raises(CliError, match="unknown agent"):
         quickstart.wanted_agents("windsurf")
 

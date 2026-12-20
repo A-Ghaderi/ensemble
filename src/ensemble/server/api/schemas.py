@@ -47,6 +47,7 @@ class SettingsPatch(Body):
     notification_dedupe_minutes: float | None = None
     github_repo: str | None = Field(default=None, max_length=2000)
     github_allow: str | None = Field(default=None, max_length=2000)
+    auto_quiet: bool | None = None
 
 
 class AlertChannel(Body):
@@ -176,6 +177,13 @@ class RateWarning(Body):
     ref: str = Field(min_length=2, max_length=20)
     useful: bool
     reason: Prose = Field(default="", max_length=2000)
+
+
+class Mute(Body):
+    path: Ident = Field(default="", max_length=500)
+    member: str = Field(default="", max_length=39)
+    kind: str = Field(default="", max_length=20)
+    minutes: float = Field(default=240, ge=1, le=30 * 24 * 60)
 
 
 class RecordDecision(Body):
