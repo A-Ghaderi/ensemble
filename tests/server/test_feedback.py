@@ -43,7 +43,9 @@ def test_rating_counts_toward_the_team_summary(team):
     team.svc.feedback.rate(team.m("aref"), ref, False, "sara's change is in another function")
     summary = team.svc.feedback.summary(team.pid)
     assert (summary["warnings"], summary["rated"], summary["not_useful"]) == (1, 1, 1)
-    assert summary["by_kind"] == [{"kind": "edit", "warnings": 1, "rated": 1, "not_useful": 1}]
+    assert summary["by_kind"] == [
+        {"kind": "edit", "warnings": 1, "rated": 1, "not_useful": 1, "acted": 0, "collided": 0}
+    ]
     assert summary["reasons"][0]["member"] == "aref"
     assert "another function" in summary["reasons"][0]["reason"]
     # rating again replaces the earlier answer
@@ -78,6 +80,41 @@ def test_warning_notifications_are_rated_by_their_id(team):
     message = next(n for n in team.inbox("sara") if n["kind"] == "message")
     with pytest.raises(InvalidInput):
         svc.feedback.rate(team.m("sara"), f"n{message['id']}", False)
+
+
+def test_a_warning_counts_as_acted_on_when_the_agent_reacts_to_it(team, clock):
+    warn_aref(team)
+    clock.advance(minutes=2)
+    team.svc.notifications.send_message(team.m("aref"), "sara", "I'll wait for your compute_tax change")
+    summary = team.svc.feedback.summary(team.pid)
+    assert (summary["shown"], summary["acted"], summary["collided"]) == (1, 1, 0)
+    assert summary["by_kind"][0]["acted"] == 1
+
+
+def test_reactions_must_be_soon_and_to_the_right_person(team, clock):
+    warn_aref(team)
+    team.svc.notifications.send_message(team.m("aref"), "mike", "unrelated")  # not who the warning was about
+    clock.advance(minutes=45)
+    team.svc.notifications.send_message(team.m("aref"), "sara", "much later")  # too late to count
+    assert team.svc.feedback.summary(team.pid)["acted"] == 0
+
+
+def test_outcomes_from_events():
+    from ensemble.server.services.feedback import Shown, outcome
+
+    shown = Shown("edit", "aref", 1000.0, frozenset({"sara"}), "billing/invoice.py")
+
+    def ev(type_, actor, at, **payload):
+        return {"id": 1, "project_id": "p", "type": type_, "actor": actor, "payload": payload, "created_at": at}
+
+    assert outcome(shown, [ev("intent.abandoned", "aref", 1100)]) == (True, False)
+    assert outcome(shown, [ev("intent.abandoned", "sara", 1100)]) == (False, False)  # someone else's
+    assert outcome(shown, [ev("message", "aref", 1100, to="all")]) == (True, False)
+    assert outcome(shown, [ev("intent.updated", "aref", 900)]) == (False, False)  # before the warning
+    merge = ev("merge.predicted", "sara", 5000, path="billing/invoice.py", members=["sara", "aref"])
+    assert outcome(shown, [merge]) == (False, True)  # ignored, and then it really collided
+    elsewhere = ev("merge.predicted", "sara", 5000, path="docs/x.md", members=["sara", "aref"])
+    assert outcome(shown, [elsewhere]) == (False, False)
 
 
 def test_agents_see_the_reference_next_to_warning_notifications():

@@ -7,6 +7,8 @@ Columns are always listed explicitly so the API never leaks a column by accident
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any, cast
@@ -550,6 +552,15 @@ class Notifications(_Repo):
         )
         return cast(list[NotificationRecord], rows)
 
+    def shown_since(self, project_id: str, kinds: Sequence[str], since: float) -> list[Row]:
+        """Notifications of *kinds* an agent was actually given since *since*, with the recipient's name."""
+        return self.db.all(
+            "SELECT n.id, n.kind, n.severity, n.ref, n.delivered_at, m.name AS member_name FROM notifications n "
+            "JOIN members m ON m.id = n.member_id WHERE n.project_id = ? AND n.delivered_at > ? "
+            f"AND n.kind IN ({placeholders(kinds)}) ORDER BY n.id",
+            (project_id, since, *kinds),
+        )
+
     def detach_undelivered(self, session_id: str) -> None:
         """Hand a closing session's unread notifications to its member's next session."""
         self.db.execute(
@@ -607,6 +618,14 @@ class Events(_Repo):
 
     def last_id(self, project_id: str) -> int:
         return int(self.db.scalar("SELECT COALESCE(MAX(id), 0) FROM events WHERE project_id = ?", (project_id,)))
+
+    def of_types(self, project_id: str, types: Sequence[str], since: float) -> list[EventRecord]:
+        rows = self.db.all(
+            f"SELECT {_EVENT_COLUMNS} FROM events WHERE project_id = ? AND created_at > ? "
+            f"AND type IN ({placeholders(types)}) ORDER BY id",
+            (project_id, since, *types),
+        )
+        return cast(list[EventRecord], rows)
 
 
 class Workspaces(_Repo):
@@ -746,6 +765,14 @@ class Warnings(_Repo):
         )
         return {str(r["kind"]): int(r["n"]) for r in rows}
 
+    def since(self, project_id: str, since: float) -> list[Row]:
+        """Warnings shown since *since*, with the warned member's name."""
+        return self.db.all(
+            "SELECT w.*, m.name AS member_name FROM warnings w JOIN members m ON m.id = w.member_id "
+            "WHERE w.project_id = ? AND w.created_at > ? ORDER BY w.id",
+            (project_id, since),
+        )
+
     def for_member(self, project_id: str, member_id: str, since: float, limit: int) -> list[Row]:
         return self.db.all(
             "SELECT * FROM warnings WHERE project_id = ? AND member_id = ? AND created_at > ? "
@@ -804,6 +831,139 @@ class Mutes(_Repo):
         )
 
 
+class Lifecycle(_Repo):
+    """Data that leaves: activity older than a project's retention, and everything about a forgotten member.
+
+    Deletes run children first (claims before intents, intents before sessions) so foreign keys hold.
+    """
+
+    def prune(self, project_id: str, cutoff: float) -> dict[str, int]:
+        p = (project_id, cutoff)
+        gone = {
+            "edits": self.db.execute("DELETE FROM edits WHERE project_id = ? AND created_at < ?", p),
+            "notifications": self.db.execute("DELETE FROM notifications WHERE project_id = ? AND created_at < ?", p),
+            "events": self.db.execute("DELETE FROM events WHERE project_id = ? AND created_at < ?", p),
+            "warnings": self.db.execute("DELETE FROM warnings WHERE project_id = ? AND created_at < ?", p),
+            "feedback": self.db.execute("DELETE FROM feedback WHERE project_id = ? AND created_at < ?", p),
+            "mutes": self.db.execute("DELETE FROM mutes WHERE project_id = ? AND ends_at < ?", p),
+            "workspaces": self.db.execute("DELETE FROM workspaces WHERE project_id = ? AND updated_at < ?", p),
+            "claims": self.db.execute(
+                "DELETE FROM claims WHERE project_id = ? AND COALESCE(released_at, expires_at) < ?", p
+            ),
+        }
+        gone["intents"] = self.db.execute(
+            "DELETE FROM intents WHERE project_id = ? AND updated_at < ? AND status IN ('done', 'abandoned') "
+            "AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.intent_id = intents.id)",
+            p,
+        )
+        self.db.execute(
+            "UPDATE sessions SET focus = NULL WHERE project_id = ? AND status = 'ended' AND last_seen < ?", p
+        )
+        gone["sessions"] = self.db.execute(
+            "DELETE FROM sessions WHERE project_id = ? AND status = 'ended' AND last_seen < ? "
+            "AND NOT EXISTS (SELECT 1 FROM intents i WHERE i.session_id = sessions.id) "
+            "AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.session_id = sessions.id) "
+            "AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.session_id = sessions.id) "
+            "AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.session_id = sessions.id)",
+            p,
+        )
+        return {k: v for k, v in gone.items() if v}
+
+    def member_rows(self, project_id: str, member_id: str) -> dict[str, list[Row]]:
+        """Everything stored about one member, for an export."""
+        q = (project_id, member_id)
+        out = {
+            table: self.db.all(f"SELECT * FROM {table} WHERE project_id = ? AND member_id = ?", q)
+            for table in (
+                "sessions",
+                "intents",
+                "claims",
+                "edits",
+                "notifications",
+                "decisions",
+                "workspaces",
+                "warnings",
+                "feedback",
+                "mutes",
+            )
+        }
+        name = self.db.scalar("SELECT name FROM members WHERE id = ?", (member_id,))
+        out["events"] = self.db.all(
+            "SELECT * FROM events WHERE project_id = ? AND actor = ? ORDER BY id", (project_id, name)
+        )
+        return out
+
+    def project_rows(self, project_id: str) -> dict[str, list[Row]]:
+        """Everything a project holds except secrets (token and join code hashes), for an admin's export."""
+        out = {
+            table: self.db.all(f"SELECT * FROM {table} WHERE project_id = ?", (project_id,))
+            for table in (
+                "sessions",
+                "intents",
+                "claims",
+                "edits",
+                "deps",
+                "notifications",
+                "decisions",
+                "events",
+                "workspaces",
+                "warnings",
+                "feedback",
+                "mutes",
+            )
+        }
+        out["members"] = self.db.all(
+            "SELECT id, name, role, created_at, revoked_at FROM members WHERE project_id = ?", (project_id,)
+        )
+        return out
+
+    def forget(self, project_id: str, member_id: str, name: str, new_name: str) -> dict[str, int]:
+        """Delete what *member_id* did and was told; their decisions stay, credited to *new_name*."""
+        q = (project_id, member_id)
+        gone: dict[str, int] = {}
+        for table in ("claims", "edits", "notifications", "warnings", "feedback", "mutes", "workspaces"):
+            gone[table] = self.db.execute(f"DELETE FROM {table} WHERE project_id = ? AND member_id = ?", q)
+        self.db.execute("DELETE FROM github_identities WHERE member_id = ?", (member_id,))
+        self.db.execute(  # any claim still tied to one of their intents, before the intents go
+            "DELETE FROM claims WHERE intent_id IN (SELECT id FROM intents WHERE project_id = ? AND member_id = ?)", q
+        )
+        gone["intents"] = self.db.execute("DELETE FROM intents WHERE project_id = ? AND member_id = ?", q)
+        self.db.execute(
+            "UPDATE notifications SET session_id = NULL WHERE session_id IN "
+            "(SELECT id FROM sessions WHERE project_id = ? AND member_id = ?)",
+            q,
+        )
+        self.db.execute(
+            "UPDATE edits SET session_id = NULL WHERE session_id IN "
+            "(SELECT id FROM sessions WHERE project_id = ? AND member_id = ?)",
+            q,
+        )
+        gone["sessions"] = self.db.execute("DELETE FROM sessions WHERE project_id = ? AND member_id = ?", q)
+        gone["events"] = self.db.execute("DELETE FROM events WHERE project_id = ? AND actor = ?", (project_id, name))
+        # what they wrote to others: messages, and their name inside other events
+        sent = [
+            int(r["id"])
+            for r in self.db.all(
+                "SELECT id, ref FROM notifications WHERE project_id = ? AND kind IN ('message', 'handoff_request')",
+                (project_id,),
+            )
+            if isinstance(r["ref"], dict) and name in (r["ref"].get("from"), r["ref"].get("by"))
+        ]
+        if sent:
+            gone["notifications"] += self.db.execute(
+                f"DELETE FROM notifications WHERE id IN ({placeholders(sent)})", tuple(sent)
+            )
+        # the name as a whole word, also inside text such as "sara edited compute_tax"
+        word = re.compile(rf"(?<![\w.-]){re.escape(name)}(?![\w-])")
+        for row in self.db.all("SELECT id, payload FROM events WHERE project_id = ?", (project_id,)):
+            text = json.dumps(row["payload"])
+            if word.search(text):
+                scrubbed = json.loads(word.sub(new_name, text))
+                self.db.update("events", "id", row["id"], {"payload": scrubbed})
+        self.db.update("members", "id", member_id, {"name": new_name})
+        return {k: v for k, v in gone.items() if v}
+
+
 class Store:
     """All repositories over one database, plus its transaction boundary."""
 
@@ -826,6 +986,7 @@ class Store:
         self.warnings = Warnings(db)
         self.feedback = Feedback(db)
         self.mutes = Mutes(db)
+        self.lifecycle = Lifecycle(db)
 
     @contextmanager
     def transaction(self) -> Iterator[None]:

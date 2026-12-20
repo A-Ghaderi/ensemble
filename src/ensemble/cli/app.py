@@ -26,6 +26,7 @@ from .commands import (
     live,
     noise,
     plan,
+    privacy,
     quickstart,
     server,
     setup,
@@ -61,6 +62,7 @@ GROUPS: Final = (
      ("intent", "intent-done", "intents", "claim", "release", "check", "decide", "decisions")),
     ("Team admin", ("settings", "alerts", "join-code", "revoke", "token")),
     ("Running a server", ("serve", "deploy", "down", "init")),
+    ("Your data", ("privacy", "export", "forget")),
     ("Other", ("doctor", "update", "run", "uninstall", "statusline", "help")),
     ("Run by agents and hooks, not by hand", ("hook", "mcp", "daemon")),
 )  # fmt: skip
@@ -99,6 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
         coordinate,
         noise,
         plan,
+        privacy,
         access,
         live,
         internal,

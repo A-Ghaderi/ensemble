@@ -45,6 +45,7 @@ class SettingsPatch(Body):
     session_idle_minutes: float | None = None
     session_expire_minutes: float | None = None
     notification_dedupe_minutes: float | None = None
+    retention_days: float | None = None
     github_repo: str | None = Field(default=None, max_length=2000)
     github_allow: str | None = Field(default=None, max_length=2000)
     auto_quiet: bool | None = None
@@ -177,6 +178,10 @@ class RateWarning(Body):
     ref: str = Field(min_length=2, max_length=20)
     useful: bool
     reason: Prose = Field(default="", max_length=2000)
+
+
+class Forget(Body):
+    name: str = Field(default="", max_length=39)
 
 
 class Mute(Body):

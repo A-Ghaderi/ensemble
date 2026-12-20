@@ -12,12 +12,14 @@ every few seconds; ``ensemble sync`` runs one by hand):
    server would use. Overlaps, merge-conflict predictions and notifications then come from the local
    server exactly as they would from a team server, on both sides.
 
-Everyone who can push to the repository can write these refs, the same trust as the code itself. What
-is shared is what a team server would see (file paths, line ranges, intents, messages), never code; a
-checkout's folder and host name are left out. Expect teammates' work to arrive within about half a
-minute while both daemons run (``SYNC_ACTIVE`` each way plus a push).
+Everyone who can push to the repository can write these refs, so each snapshot is signed with a key of
+the machine that made it (:mod:`ensemble.daemon.signing`); teammates pin that key the first time they see
+a name and refuse snapshots on that name's ref that it did not sign. What is shared is what a team server
+would see (file paths, line ranges, intents, messages), never code; a checkout's folder and host name are
+left out. Expect teammates' work to arrive within about half a minute while both daemons run
+(``SYNC_ACTIVE`` each way plus a push).
 
-Standard library only: the daemon loads it.
+Standard library only (and ``ssh-keygen`` for signatures): the daemon loads it.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ from typing import Any, Final
 from .. import __version__
 from ..client import ApiError, Client, Config
 from ..paths import REPO_CONFIG_DIR
+from . import signing
 
 log = logging.getLogger("ensemble.sync")
 
@@ -49,6 +52,7 @@ TEAM_FILE: Final = "team.json"
 REF_PREFIX: Final = "refs/ensemble/v1/members/"
 FETCHED_PREFIX: Final = "refs/ensemble-sync/v1/members/"
 SNAPSHOT: Final = "snapshot.json"
+SIGNATURE: Final = "snapshot.sig"
 MAX_SNAPSHOT_BYTES: Final = 2_000_000
 EDIT_WINDOW: Final = 30 * 60.0
 """Edits shared for this long (and imported only if this recent): what counts as someone's recent work."""
@@ -217,6 +221,10 @@ class SyncError(Exception):
     """A round could not run (git refused, the remote is unreachable, …); the message says why."""
 
 
+class Untrusted(SyncError):
+    """A snapshot on a teammate's ref that their machine did not sign: it is not mirrored."""
+
+
 # --------------------------------------------------------------------------- git
 
 
@@ -263,10 +271,14 @@ class Transport:
             return False
         return True
 
-    def publish(self, member: str, payload: bytes) -> str:
-        """Write *payload* as this member's snapshot and push it; returns the commit."""
+    def publish(self, member: str, payload: bytes, signature: bytes | None = None) -> str:
+        """Write *payload* (and its *signature*) as this member's snapshot and push it; returns the commit."""
         blob = self.git("hash-object", "-w", "--stdin", data=payload).decode().strip()
-        tree = self.git("mktree", data=f"100644 blob {blob}\t{SNAPSHOT}\n".encode()).decode().strip()
+        entries = f"100644 blob {blob}\t{SNAPSHOT}\n"
+        if signature:
+            sig = self.git("hash-object", "-w", "--stdin", data=signature).decode().strip()
+            entries += f"100644 blob {sig}\t{SIGNATURE}\n"
+        tree = self.git("mktree", data=entries.encode()).decode().strip()
         commit = self.git("commit-tree", "--no-gpg-sign", tree, "-m", f"Ensemble: {member}'s work").decode().strip()
         self.git("push", "--quiet", "--no-verify", self.remote, f"+{commit}:{REF_PREFIX}{member}")
         return commit
@@ -287,14 +299,23 @@ class Transport:
         return found
 
     def read(self, commit: str) -> dict[str, Any]:
+        return self.read_signed(commit)[0]
+
+    def read_signed(self, commit: str) -> tuple[dict[str, Any], bytes, bytes | None]:
+        """The snapshot in *commit*, its bytes as signed, and its signature (``None``: unsigned)."""
         spec = f"{commit}:{SNAPSHOT}"
         size = int(self.git("cat-file", "-s", spec).decode().strip() or 0)
         if size > MAX_SNAPSHOT_BYTES:
             raise SyncError(f"snapshot {commit[:7]} is too large ({size} bytes)")
-        data = json.loads(self.git("cat-file", "blob", spec))
+        raw = self.git("cat-file", "blob", spec)
+        data = json.loads(raw)
         if not isinstance(data, dict):
             raise SyncError(f"snapshot {commit[:7]} is not a JSON object")
-        return data
+        try:
+            signature: bytes | None = self.git("cat-file", "blob", f"{commit}:{SIGNATURE}")[:4096]
+        except SyncError:
+            signature = None
+        return data, raw, signature
 
 
 # --------------------------------------------------------------------------- what one member shares
@@ -329,6 +350,7 @@ def export(client: Client, me: str, state: dict[str, Any], now: float) -> dict[s
         "ensemble": __version__,
         "member": me,
         "machine": machine_id(),
+        "key": signing.public_key(),
         "project": client.project_id,
         "at": now,
         "sessions": sessions,
@@ -409,6 +431,8 @@ class Mirror:
     edit_cursor: int = 0
     message_cursor: int = 0
     seen_at: float = 0.0
+    key: str = ""
+    """The public key their snapshots are signed with, pinned the first time (``""``: unsigned so far)."""
     error: str = ""
 
     @classmethod
@@ -618,8 +642,14 @@ class Syncer:
         if not (force or changed or now - float(mine.get("published_at", 0)) >= KEEPALIVE):
             return
         payload = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()
+        signature = signing.sign(payload)
+        if signature is None:
+            report.problems.append(
+                "your work is shared unsigned, so teammates can't tell it from someone posing as you: "
+                "install OpenSSH's ssh-keygen (8.1 or newer)"
+            )
         try:
-            self.transport.publish(self.me, payload)
+            mine["commit"] = self.transport.publish(self.me, payload, signature)
         except SyncError as error:
             report.problems.append(f"sharing your work failed: {error}")
             mine["error"] = str(error)
@@ -642,12 +672,19 @@ class Syncer:
                     report.problems.append(
                         f"someone else also syncs as {name!r}: pick another name here with `ensemble up --as NAME`"
                     )
+                elif state.get("mine", {}).get("commit") not in (None, commit):
+                    report.problems.append(
+                        f"the snapshot on your ref ({REF_PREFIX}{name}) was not written by this machine; your "
+                        "next round replaces it, but someone who can push to the repository may be posing as you"
+                    )
                 continue
             m = Mirror.load(mirrors.get(name) or {})
             try:
                 report.teammates[name] = self._mirror_one(name, commit, m)
             except (SyncError, ApiError, ValueError, KeyError, TypeError) as error:
                 m.error = str(error)[:300]
+                if isinstance(error, Untrusted):
+                    report.problems.append(m.error)
                 report.teammates[name] = f"failed: {m.error}"
                 log.warning("mirroring %s failed: %s", name, error)
             mirrors[name] = m.dump()
@@ -662,11 +699,12 @@ class Syncer:
         now = self.clock()
         if commit == m.commit:
             return "unchanged"  # a machine that stopped syncing: its sessions go idle here, as on a server
-        snap = self.transport.read(commit)
+        snap, raw, signature = self.transport.read_signed(commit)
         if int(snap.get("format") or 0) > FORMAT:
             raise SyncError(f"{name} uses a newer Ensemble ({snap.get('ensemble')}): run `ensemble update`")
         if snap.get("member") != name:
             raise SyncError(f"the snapshot on {name}'s ref names {snap.get('member')!r}")
+        authenticate(name, m, snap, raw, signature)
         client = self._teammate(name, m)
         mirror(client, self.me, m, snap, now)
         m.commit, m.error = commit, ""
@@ -688,6 +726,45 @@ class Syncer:
             raise
         m.token = str(joined["token"])
         return Client(self.cfg.server, self.cfg.project_id, m.token)
+
+
+def authenticate(name: str, m: Mirror, snap: Mapping[str, Any], raw: bytes, signature: bytes | None) -> None:
+    """Raise :class:`Untrusted` unless the snapshot comes from the machine *name* synced from before.
+
+    The first signed snapshot seen for a name pins its key (trust on first use). Once pinned, a snapshot
+    must be signed by that key and be newer than the last one mirrored (an old one pushed again is a
+    replay). Unsigned snapshots are taken only from a name that never signed (an older Ensemble, or a
+    machine without ssh-keygen)."""
+    key = str(snap.get("key") or "")
+    if m.key:
+        valid = bool(signature) and key == m.key and signing.verify(raw, signature or b"", m.key) is not False
+        if not valid:
+            raise Untrusted(
+                f"a snapshot on {name}'s ref was not signed by the machine {name} synced from before, so it "
+                f"was ignored. If {name} moved to another machine or reinstalled, run `ensemble sync --trust "
+                f"{name}`; if not, someone who can push to the repository may be posing as them"
+            )
+        if float(snap.get("at") or 0) < m.seen_at:
+            raise Untrusted(f"an older snapshot of {name}'s was pushed again (a replay?), so it was ignored")
+        return
+    if signature and key:
+        if signing.verify(raw, signature, key) is False:
+            raise Untrusted(f"the snapshot on {name}'s ref has a signature that doesn't match it, so it was ignored")
+        m.key = key
+
+
+def trust(project_id: str, name: str) -> bool:
+    """Forget the key pinned for *name*, so their next snapshot pins a new one. False if *name* is unknown."""
+    with _locked(project_id, wait=GIT_TIMEOUT) as got:
+        if not got:
+            raise SyncError("another sync is running; try again")
+        state = load_state(project_id)
+        raw = (state.get("mirrors") or {}).get(name)
+        if not isinstance(raw, dict):
+            return False
+        raw.update(key="", commit="", error="")
+        _write_private(state_path(project_id), state)
+        return True
 
 
 @contextlib.contextmanager
@@ -745,7 +822,8 @@ def describe(state: Mapping[str, Any], now: float) -> list[str]:
     for name, raw in sorted((state.get("mirrors") or {}).items()):
         m = Mirror.load(raw)
         seen = f"work from {_ago(now - m.seen_at)} ago" if m.seen_at else "nothing yet"
-        lines.append(f"  {name}: {seen}" + (f" (error: {m.error})" if m.error else ""))
+        unsigned = " (unsigned)" if m.seen_at and not m.key else ""
+        lines.append(f"  {name}: {seen}{unsigned}" + (f" (error: {m.error})" if m.error else ""))
     lines += [f"  problem: {p}" for p in state.get("problems") or []]
     return lines
 

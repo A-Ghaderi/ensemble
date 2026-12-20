@@ -135,7 +135,12 @@ def feedback_line(summary: Mapping[str, Any]) -> str:
     sent, bad = int(summary.get("warnings", 0)), int(summary.get("not_useful", 0))
     days = int(summary.get("days", 30))
     share = f" ({round(100 * bad / sent)}%)" if sent and bad else ""
-    return f"Warnings, last {days} days: {sent} · marked not useful: {bad}{share}"
+    line = f"Warnings, last {days} days: {sent}"
+    shown = int(summary.get("shown", 0))
+    if shown:
+        acted, collided = int(summary.get("acted", 0)), int(summary.get("collided", 0))
+        line += f" · acted on: {acted} of {shown} shown · later collided: {collided}"
+    return line + f" · marked not useful: {bad}{share}"
 
 
 def feedback(a: argparse.Namespace) -> int:
@@ -163,7 +168,12 @@ def feedback(a: argparse.Namespace) -> int:
     out("  " + feedback_line(summary))
     for k in summary["by_kind"]:
         plural = "" if k["warnings"] == 1 else "s"
-        out(style.dim(f"    {k['kind']}: {k['warnings']} warning{plural}, {k['not_useful']} not useful"))
+        out(
+            style.dim(
+                f"    {k['kind']}: {k['warnings']} warning{plural}, acted on {k.get('acted', 0)}, "
+                f"collided later {k.get('collided', 0)}, {k['not_useful']} not useful"
+            )
+        )
     for r in summary["reasons"]:
         out(f"  {style.dim(r['ref'])} {r['member']}: {r['reason']}")
     for kind in summary.get("quiet", []):

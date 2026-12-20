@@ -21,6 +21,7 @@ class SettingsDict(TypedDict):
     session_idle_minutes: float
     session_expire_minutes: float
     notification_dedupe_minutes: float
+    retention_days: float
     github_repo: str
     github_allow: str
     auto_quiet: bool
@@ -34,6 +35,7 @@ LIMITS: Final[dict[str, tuple[float, float]]] = {
     "session_idle_minutes": (1, 24 * 60),
     "session_expire_minutes": (5, 7 * 24 * 60),
     "notification_dedupe_minutes": (0, 24 * 60),
+    "retention_days": (1, 3650),
 }
 
 
@@ -50,6 +52,9 @@ class ProjectSettings:
     session_expire_minutes: float = 240
     """After this much silence a session ends and its leases are released."""
     notification_dedupe_minutes: float = 15
+    retention_days: float = 90
+    """Activity older than this is deleted: edits, notifications, events, warnings and their ratings,
+    finished intents and claims, ended sessions (and their focus). Decisions stay."""
     github_repo: str = ""
     """``owner/name`` of the GitHub repository whose pull requests the Ensemble GitHub App checks
     (empty: not linked)."""

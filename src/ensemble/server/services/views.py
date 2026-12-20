@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Final
 
 from ...domain import OPEN_INTENT_STATUSES
@@ -38,8 +39,11 @@ class ViewService:
         projects: ProjectService,
         sessions: SessionService,
         notifications: NotificationService,
+        prune: Callable[[str], object] | None = None,
     ) -> None:
         self.ctx = ctx
+        self.prune = prune
+        """Retention (``privacy.py``): run from here because the status is read often, by everyone."""
         self.store = ctx.store
         self.projects = projects
         self.sessions = sessions
@@ -48,6 +52,8 @@ class ViewService:
     def status(self, project_id: str) -> TeamStatus:
         """Everything live in the project, for dashboards and `ensemble status`."""
         self.sessions.sweep(project_id)
+        if self.prune is not None:
+            self.prune(project_id)
         return {
             "project": self.projects.get(project_id),
             "members": self.store.members.in_project(project_id),

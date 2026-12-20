@@ -47,6 +47,9 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 - `ensemble serve` suggests `ensemble up --server` to create a project, as the README does.
 
 ### Changed
+- Prompts are shared at the new `task` level by default: only the sentence that says what to do
+  (≤200 characters), with emails, URLs, home folders and long numbers masked. The old default sent up
+  to 1000 characters; `ensemble privacy --prompts full` brings that back.
 - Warnings and team updates end with a one-line reminder about teammates' quoted text instead of the
   full notice (40% fewer tokens). The briefing, and anything flagged as a possible injection, still
   carry the full notice.
@@ -68,6 +71,19 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
   ("may duplicate or collide with your work").
 
 ### Added
+- Git sync snapshots are signed (`ssh-keygen -Y sign`, with a key made on each machine). Teammates pin a
+  name's key the first time they see it and ignore snapshots on that name's ref it didn't sign, or old
+  ones pushed again, so someone who can push to the repository can no longer pose as a teammate.
+  `ensemble sync --trust NAME` accepts a teammate's new key after they move machines.
+- `ensemble status` and `ensemble feedback` judge warnings by what agents did, since agents rarely rate
+  them (none did in the dogfood trial): how many warned agents reacted within 30 minutes (a message to
+  the teammate, a handoff request, a changed or dropped plan), and how many warned pairs later had a
+  predicted merge conflict on the same file anyway.
+- `ensemble privacy` shows what leaves your machine and changes it; `ensemble export` downloads what the
+  server stores about you (`--all`: the project, admins); `ensemble forget` deletes your activity and
+  messages, retires your name and, with git sync, removes your snapshot from the remote.
+- Retention: activity older than `retention_days` (default 90) is deleted. Decisions are kept.
+
 - The dogfood trial ([docs/DOGFOOD_TRIAL.md](docs/DOGFOOD_TRIAL.md), `evals/dogfood_trial`): three agents
   change Ensemble's own code at once over git sync, compared with no Ensemble.
 - Releases attach the VS Code extension (`ensemble-vscode-x.y.z.vsix`) to the GitHub Release, and

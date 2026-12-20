@@ -26,9 +26,8 @@ from ...client.errors import ApiError, Unreachable
 from ...codeintel import extract_imports
 from ...daemon import gitsync
 from ...domain import HOOKED_AGENT, Agent, severity_rank
-from ...humanize import one_line
 from ...paths import repo_relative
-from ...redact import redact
+from ...redact import redact, shared_focus
 from . import edits, local
 from .entry import HookPayload, debug, main, parse_payload
 from .events import HookEvent, is_hook_event
@@ -66,7 +65,6 @@ TIMEOUTS: Final[Mapping[HookEvent, float]] = {"session-start": 5.0, "pre-tool-us
 GIT_TIMEOUT: Final = 1.0
 MAX_FILE_BYTES: Final = 2_000_000
 MAX_NOTIFICATIONS: Final = 20
-FOCUS_CHARS: Final = 1000
 MIN_FOCUS_CHARS: Final = 15
 URGENT: Final = "high"
 """Notifications at or above this severity may keep the agent from stopping (``Stop`` hook)."""
@@ -236,8 +234,8 @@ def on_session_start(ctx: HookContext) -> HookOutput | None:
 
 def on_user_prompt_submit(ctx: HookContext) -> HookOutput | None:
     prompt = str(ctx.payload.get("prompt") or "").strip()
-    share = ctx.cfg.pref("share_prompts", True) and len(prompt) >= MIN_FOCUS_CHARS
-    focus = one_line(redact(prompt), FOCUS_CHARS) if share else None  # keys pasted into prompts stay here
+    # what teammates see of this prompt: its task sentence by default (``share_prompts``, redact.py)
+    focus = shared_focus(prompt, ctx.cfg.pref("share_prompts", "task")) if len(prompt) >= MIN_FOCUS_CHARS else None
     branch = git.branch(ctx.root, timeout=GIT_TIMEOUT)
     beat = {"status": "active", "focus": focus, "branch": branch}
     quick = ctx.via_daemon("heartbeat", beat)

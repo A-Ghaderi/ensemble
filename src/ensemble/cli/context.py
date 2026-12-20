@@ -13,7 +13,7 @@ from typing import Any
 from ..client import Client, Config, cred_key, git, load_config, load_credentials, save_credentials
 from ..paths import REPO_CONFIG_DIR, REPO_CONFIG_FILE, find_repo_root, repo_relative, to_repo_pattern
 
-DEFAULT_PREFS: dict[str, Any] = {"share_prompts": True}
+DEFAULT_PREFS: dict[str, Any] = {"share_prompts": "task"}
 
 
 class CliError(Exception):

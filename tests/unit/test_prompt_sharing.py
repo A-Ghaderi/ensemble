@@ -1,0 +1,54 @@
+"""How much of a prompt becomes the session's focus that teammates see."""
+
+from __future__ import annotations
+
+import pytest
+
+from ensemble.redact import share_level, shared_focus, task_of
+
+LONG = (
+    "You are bob, one of 3 developers changing this checkout at the same time. "
+    "Add input validation to total() in shop/cart.py. Here is the traceback:\n"
+    "File /Users/bob/shop/cart.py, line 3, customer bob@example.com, order 12345678"
+)
+
+
+def test_task_is_the_first_sentence_that_says_what_to_do():
+    assert task_of(LONG) == "Add input validation to total() in shop/cart.py."
+    assert (
+        task_of("hi! fix the flaky test in tests/test_api.py please")
+        == "fix the flaky test in tests/test_api.py please"
+    )
+    assert len(task_of("x" * 500)) == 200
+
+
+def test_levels():
+    assert share_level(True) == "task"  # the old stored default
+    assert share_level(None) == "task"
+    assert share_level("full") == "full"
+    assert share_level(False) == share_level("off") == "off"
+
+
+def test_what_teammates_see_at_each_level():
+    assert shared_focus(LONG, "task") == "Add input validation to total() in shop/cart.py."
+    assert shared_focus(LONG, "off") is None
+    full = shared_focus(LONG, "full")
+    assert full is not None
+    assert "traceback" in full
+    assert "\n" not in full
+
+
+@pytest.mark.parametrize(
+    ("prompt", "hidden"),
+    [
+        ("Email jane.doe@acme.com about the invoice export", "jane.doe@acme.com"),
+        ("Fix the bug in https://ci.acme.internal/job/123 output", "ci.acme.internal"),
+        ("Read /Users/jane/projects/x and fix the import", "/Users/jane"),
+        ("Refund order 9876543210 for the customer", "9876543210"),
+        ("Use the key sk-ant-abcdefghijklmnopqrstuvwxyz to call the API", "sk-ant-"),
+    ],
+)
+def test_task_level_masks_personal_details_and_secrets(prompt, hidden):
+    focus = shared_focus(prompt, "task")
+    assert focus is not None
+    assert hidden not in focus

@@ -23,6 +23,7 @@ SETTINGS_FLAGS = (
     "intent_claim_hours",
     "session_idle_minutes",
     "session_expire_minutes",
+    "retention_days",
     "github_repo",
     "github_allow",
     "auto_quiet",

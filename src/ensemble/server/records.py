@@ -437,6 +437,11 @@ class KindFeedback(TypedDict):
     warnings: int
     rated: int
     not_useful: int
+    acted: int
+    """Shown warnings after which the agent reacted: messaged the teammate, asked for a handoff, or
+    changed or dropped its intent (within :data:`~ensemble.server.services.feedback.ACT_WINDOW`)."""
+    collided: int
+    """Shown warnings followed by a predicted merge conflict on that file between the same people."""
 
 
 class FeedbackReason(TypedDict):
@@ -458,6 +463,10 @@ class FeedbackSummary(TypedDict):
     reasons: list[FeedbackReason]
     quiet: list[str]
     """Kinds whose low and medium warnings are stopped because the team rated them not useful."""
+    shown: int
+    """Warnings an agent was actually given (notifications count once delivered)."""
+    acted: int
+    collided: int
 
 
 class MuteRecord(TypedDict):

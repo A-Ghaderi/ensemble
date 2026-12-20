@@ -45,6 +45,7 @@ def test_parser_exposes_every_documented_command():
         "inbox", "decisions", "claim", "release", "intent", "intent-done", "msg", "decide", "check", "settings",
         "daemon", "statusline", "conflicts", "hook", "mcp", "token", "revoke", "join-code", "up", "down", "deploy",
         "run", "login", "alerts", "plan", "repo", "help", "update", "feedback", "demo", "sync", "mute", "unmute",
+            "privacy", "export", "forget",
     }  # fmt: skip
 
 
@@ -74,7 +75,7 @@ def test_init_and_join_write_config_and_credentials(team, server):
         entry = json.loads(creds_file.read_text())[cred_key(server, pid)]
         assert entry["member"] == m.name
         assert entry["token"]
-        assert entry["prefs"] == {"share_prompts": True}
+        assert entry["prefs"] == {"share_prompts": "task"}
         assert creds_file.stat().st_mode & 0o777 == 0o600
     assert alice.client().me()["member"]["role"] == "admin"
     assert bob.client().me()["member"]["role"] == "member"
@@ -243,6 +244,25 @@ def test_token_rotation_saves_the_new_token_and_revoke_locks_a_member_out(team, 
     assert bob.cli("status") == 2  # token rejected
     assert alice.cli("join-code", "rotate") == 0
     assert "new join code" in capsys.readouterr().out
+
+
+def test_privacy_export_and_forget(team, server, capsys):
+    _, bob, pid = team
+    assert bob.cli("privacy", "--prompts", "off", "--signatures", "off") == 0
+    entry = json.loads((bob.home / "ensemble" / "credentials.json").read_text())[cred_key(server, pid)]
+    assert entry["prefs"] == {"share_prompts": "off", "share_signatures": False}
+    assert "nothing of your prompts" in capsys.readouterr().out
+
+    out_file = bob.repo / "mine.json"
+    assert bob.cli("export", "-o", str(out_file)) == 0
+    assert json.loads(out_file.read_text())["member"] == "bob"
+    assert out_file.stat().st_mode & 0o777 == 0o600
+    assert bob.cli("export", "--all") == 2  # admins only
+    capsys.readouterr()
+
+    assert bob.cli("forget", "--yes") == 0
+    assert "forgotten-" in capsys.readouterr().out
+    assert bob.cli("status") == 2  # the old token died with the name
 
 
 # --------------------------------------------------------------------------- up / down

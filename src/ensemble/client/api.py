@@ -301,6 +301,12 @@ class Client:
     def my_warnings(self, days: float = 7) -> list[JSON]:
         return self._list("GET", self._p("/feedback/mine"), params={"days": days})
 
+    def export(self, everything: bool = False) -> JSON:
+        return self._object("GET", self._p("/export"), params={"all": "true" if everything else "false"})
+
+    def forget(self, name: str = "") -> JSON:
+        return self._object("POST", self._p("/forget"), {"name": name})
+
     def mute(self, path: str = "", member: str = "", kind: str = "", minutes: float = 240) -> JSON:
         return self._object(
             "POST", self._p("/mutes"), {"path": path, "member": member, "kind": kind, "minutes": minutes}

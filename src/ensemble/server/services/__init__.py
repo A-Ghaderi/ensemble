@@ -28,6 +28,7 @@ from .github import GitHubService
 from .intents import IntentService
 from .noise import NoiseService
 from .notifications import NotificationService
+from .privacy import PrivacyService
 from .projects import ProjectService
 from .sessions import SessionService
 from .views import ViewService
@@ -73,7 +74,8 @@ class Ensemble:
             noise=self.noise.filter_conflicts,
         )
         self.decisions = DecisionService(ctx, self.notifications)
-        self.views = ViewService(ctx, self.projects, self.sessions, self.notifications)
+        self.privacy = PrivacyService(ctx)
+        self.views = ViewService(ctx, self.projects, self.sessions, self.notifications, prune=self.privacy.maybe_prune)
         self.github = GitHubService(ctx, self.workspaces, github)
 
 

@@ -5,7 +5,7 @@ Return annotations are the response models, so ``/api/docs`` documents the real 
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request
 
@@ -337,6 +337,20 @@ def my_warnings(
 ) -> list[RatedWarning]:
     """The caller's recent warnings, with their references and how they rated them."""
     return ensemble.feedback.recent(member, days)
+
+
+@project.get("/export")
+def export(
+    member: MemberDep, ensemble: EnsembleDep, everything: Annotated[bool, Query(alias="all")] = False
+) -> dict[str, Any]:
+    """Everything stored about the caller (``all``: the whole project, admins)."""
+    return ensemble.privacy.export(member, everything=everything)
+
+
+@project.post("/forget")
+def forget(body: schemas.Forget, member: MemberDep, ensemble: EnsembleDep) -> dict[str, Any]:
+    """Remove the caller's data (or, admins, a named member's) and retire the name."""
+    return ensemble.privacy.forget(member, body.name or None)
 
 
 @project.post("/mutes")

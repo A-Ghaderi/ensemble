@@ -87,3 +87,58 @@ def _compiled() -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str]]:
 
 def has_secret(text: str | None) -> bool:
     return bool(text) and redact(text) != text
+
+
+# --------------------------------------------------------------------------- prompts as a session's focus
+
+SHARE_LEVELS: Final = ("task", "full", "off")
+"""What a prompt shares (the ``share_prompts`` pref): its task sentence (default), up to 1000 characters
+of it, or nothing."""
+TASK_CHARS: Final = 200
+FULL_CHARS: Final = 1000
+_PREAMBLE: Final = re.compile(
+    r"(?i)^\s*(?:you are|you're|act as|pretend|as an? \w+ (?:engineer|developer)|hi|hello|hey)\b"
+)
+_SENTENCE: Final = re.compile(r"(?<=[.!?])\s+|\n+")
+_PERSONAL: Final = (
+    (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "[email]"),
+    (re.compile(r"\bhttps?://\S+"), "[url]"),
+    (re.compile(r"(?:/Users|/home|[A-Za-z]:\\Users)[/\\][^/\\\s]+"), "~"),
+    (re.compile(r"\b\d{6,}\b"), "[number]"),
+)
+
+
+def share_level(pref: object) -> str:
+    """The ``share_prompts`` pref as a level. ``True`` was the stored default before levels existed, so
+    it means the new default, ``task``; ``False`` means ``off``."""
+    if pref is False or pref == "off":
+        return "off"
+    return "full" if pref == "full" else "task"
+
+
+def task_of(prompt: str) -> str:
+    """The sentence of *prompt* that says what the work is: the first one that isn't a greeting or a
+    role ("You are …"), on one line, at most :data:`TASK_CHARS`. Pasted logs and code after it stay here."""
+    parts = [p.strip() for p in _SENTENCE.split(prompt.strip()) if p.strip()]
+    task = next((p for p in parts if not _PREAMBLE.match(p)), parts[0] if parts else "")
+    task = " ".join(task.split())
+    return task if len(task) <= TASK_CHARS else task[: TASK_CHARS - 1].rstrip() + "…"
+
+
+def mask_personal(text: str) -> str:
+    """Email addresses, URLs, home-folder names and long numbers (ids, phone numbers) masked."""
+    for pattern, mark in _PERSONAL:
+        text = pattern.sub(mark, text)
+    return text
+
+
+def shared_focus(prompt: str, pref: object) -> str | None:
+    """What of *prompt* becomes the session's focus under the ``share_prompts`` pref (``None``: nothing).
+    Secrets are always removed; at ``task``, personal details too."""
+    level = share_level(pref)
+    if level == "off" or not prompt.strip():
+        return None
+    if level == "full":
+        text = " ".join(redact(prompt).split())
+        return text[:FULL_CHARS]
+    return mask_personal(redact(task_of(prompt))) or None

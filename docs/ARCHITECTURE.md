@@ -110,7 +110,7 @@ otherwise a lexical identifier-overlap fallback. Overlaps create notifications f
 | Hook | Behaviour |
 |---|---|
 | `SessionStart` | Register/resume session (external id = Claude `session_id`, branch, cwd). Inject **team briefing**: who's active and on what, claims, active decisions, unread notifications, + short protocol instructions for using MCP tools. |
-| `UserPromptSubmit` | Heartbeat; set session `focus` from prompt (truncated, can be disabled with `share_prompts: false`). Inject unread notifications + changes relevant to my files since last prompt. |
+| `UserPromptSubmit` | Heartbeat; set session `focus` from prompt (`share_prompts`: `task`, the default, keeps the sentence that says what to do, ≤200 chars, with emails, URLs, home folders and long numbers masked; `full` keeps ≤1000 chars; `off` sends none). Inject unread notifications + changes relevant to my files since last prompt. |
 | `PreToolUse` (`Edit\|Write\|MultiEdit\|NotebookEdit`) | Resolve repo-relative path + touched symbols (from `old_string` location / file content) → `POST /check`. `deny` → `permissionDecision: deny` with an actionable reason; `warn` → `additionalContext`; `allow` → no output. |
 | `PostToolUse` (all tools) | After an edit: record it (symbols, signatures, line deltas; without a declared intent the server infers one from the prompt and edits), refresh the auto soft-claim (TTL 20 min), upload the file's imports for the dep graph; sent through the daemon when it runs. After any tool: inject new notifications, read from the daemon's local inbox mirror (no network round trip). |
 | `Stop` | Heartbeat → session `idle`. If an urgent (≥ high) note arrived during the turn, block the stop once so the agent reads it (skipped when `stop_hook_active`, or with pref `interrupt: false`). |
@@ -243,7 +243,7 @@ single-use 60 s tickets (`POST /stream-ticket`) instead of tokens in URLs. Per-m
 * User credentials `~/.config/ensemble/credentials.json` (0600):
   `{"<server>|<project_id>": {"token": "…", "member": "aref"}}`. Env overrides:
   `ENSEMBLE_SERVER`, `ENSEMBLE_PROJECT`, `ENSEMBLE_TOKEN`.
-* Local prefs in the same credentials entry: `share_prompts` and `share_signatures` (both default true).
+* Local prefs in the same credentials entry: `share_prompts` (`task` | `full` | `off`, default `task`; the old `true` means `task`) and `share_signatures` (default true). `ensemble privacy` shows and changes them.
 * Versions: clients send `User-Agent: ensemble-client/<version>`; a server refuses one older than its
   `MIN_CLIENT` with 426 and the update command, and answers every request with `X-Ensemble-Version`.
   `GET /api/v1/health` gives `version`, `min_client` and `build` (version plus install time), which
@@ -274,6 +274,20 @@ round every 10 s while agents work (60 s otherwise; `ensemble sync` runs one by 
 Whoever can read the remote can read the snapshots, so `up --git-sync` asks the remote anonymously
 (`git ls-remote` over https, credentials disabled) and refuses one anyone can read, unless the team
 records `"public": true` with `--allow-public`.
+
+**Who wrote a snapshot.** Anyone who can push can write any member's ref, so snapshots are signed:
+each machine makes an Ed25519 key on first use (`$XDG_DATA_HOME/ensemble/sync/signing_key`, 0600), puts
+the public half in the snapshot (`key`) and commits `snapshot.sig`, an `ssh-keygen -Y sign` signature
+of `snapshot.json` in the namespace `ensemble-sync`. A teammate's machine pins the key from the first
+signed snapshot it mirrors for a name (trust on first use) and from then on refuses, without mirroring,
+a snapshot on that ref that the pinned key didn't sign, and a signed one older than the last it
+mirrored (a replay). It reports both as problems naming `ensemble sync --trust NAME`, which forgets the
+pinned key so the next snapshot pins a new one (someone moved machines or reinstalled). A machine that
+finds a snapshot on its own ref that it didn't publish reports that too, and its next round replaces
+it. Without `ssh-keygen` (OpenSSH 8.1+) snapshots go out unsigned, with a warning; a name that never
+signed is mirrored as before and shown as "(unsigned)" by `ensemble sync --status`. First contact is
+not protected: someone who writes a name's ref before its owner ever syncs gets their key pinned, and
+the owner's real snapshots are then refused, visibly, until teammates run `--trust`.
 
 A snapshot older than 15 minutes ends that teammate's sessions here (their machine stopped). A file
 lock makes one round at a time per project on a machine (several worktrees share a project). Two

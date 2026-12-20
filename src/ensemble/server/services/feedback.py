@@ -7,17 +7,25 @@ Two things are rated, each by a short reference shown next to it:
 * ``n<id>``: a notification that warned (an overlapping intent, an edit that affects you, a merge risk).
 
 Only the person (or their agent) who was warned rates it; rating again replaces the earlier answer.
+
+Agents rarely rate (none did in the dogfood trial), so the summary also says what happened after each
+warning, from data the server has anyway: whether the agent *acted* on it (messaged the teammate, asked
+for a handoff, changed or dropped its intent) and whether the file later *collided* (a predicted merge
+conflict between the same people). See :func:`outcome`.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Final
 
+from ...domain import BROADCAST_RECIPIENT
 from ...humanize import truncate
 from ..errors import InvalidInput, NotFound
 from ..records import (
     ConflictDict,
+    EventRecord,
     FeedbackReason,
     FeedbackRecord,
     FeedbackSummary,
@@ -33,6 +41,11 @@ REASON_LIMIT: Final = 1000
 SUMMARY_DAYS: Final = 30
 RECENT_REASONS: Final = 5
 DAY: Final = 86400.0
+ACT_WINDOW: Final = 30 * 60.0
+"""How soon after a warning a reaction counts as acting on it."""
+COLLIDE_WINDOW: Final = DAY
+"""How long after a warning a predicted merge conflict on its file counts as the warning coming true."""
+REACTIONS: Final = ("message", "handoff.requested", "intent.updated", "intent.abandoned")
 
 
 def parse_ref(ref: str) -> tuple[str, int]:
@@ -41,6 +54,49 @@ def parse_ref(ref: str) -> tuple[str, int]:
     if len(text) < 2 or text[0] not in "wn" or not text[1:].isdigit():
         raise InvalidInput("a warning reference looks like w12 (before an edit) or n34 (a notification)")
     return text[0], int(text[1:])
+
+
+@dataclass
+class Shown:
+    """One warning an agent was given: when, to whom, about whom (empty: unknown) and which file."""
+
+    kind: str
+    member: str
+    at: float
+    about: frozenset[str]
+    path: str
+
+
+def outcome(shown: Shown, events: Sequence[EventRecord]) -> tuple[bool, bool]:
+    """(acted, collided) for one warning, from what happened afterwards.
+
+    *Acted*: within :data:`ACT_WINDOW` the warned member's agent messaged someone it was warned about (or
+    everyone), asked for a handoff, or changed or dropped its intent. *Collided*: within
+    :data:`COLLIDE_WINDOW` a merge conflict was predicted on the warned file between the warned member and
+    someone it was warned about. Neither is proof; together they say whether warnings lead anywhere.
+    """
+    acted = collided = False
+    for e in events:
+        dt = e["created_at"] - shown.at
+        if dt < 0 or dt > COLLIDE_WINDOW:
+            continue
+        payload = e["payload"] or {}
+        if e["type"] == "merge.predicted":
+            members = set(payload.get("members") or [])
+            others = members - {shown.member}
+            if (
+                shown.member in members
+                and payload.get("path") == shown.path
+                and (not shown.about or others & shown.about)
+            ):
+                collided = True
+        elif e["actor"] == shown.member and dt <= ACT_WINDOW:
+            if e["type"] == "message":
+                to = str(payload.get("to") or "")
+                acted = acted or not shown.about or to in shown.about or to == BROADCAST_RECIPIENT
+            else:
+                acted = True
+    return acted, collided
 
 
 class FeedbackService:
@@ -124,6 +180,9 @@ class FeedbackService:
             sent[kind] = sent.get(kind, 0) + count
         rows = self.store.feedback.since(project_id, since)
         not_useful = [r for r in rows if not r["useful"]]
+        shown = self._shown(project_id, since)
+        events = self.store.events.of_types(project_id, (*REACTIONS, "merge.predicted"), since)
+        outcomes = [(s.kind, *outcome(s, events)) for s in shown]
         kinds = sorted(set(sent) | {str(r["kind"]) for r in rows})
         by_kind: list[KindFeedback] = [
             {
@@ -131,6 +190,8 @@ class FeedbackService:
                 "warnings": sent.get(kind, 0),
                 "rated": sum(1 for r in rows if r["kind"] == kind),
                 "not_useful": sum(1 for r in not_useful if r["kind"] == kind),
+                "acted": sum(1 for k, acted, _ in outcomes if k == kind and acted),
+                "collided": sum(1 for k, _, collided in outcomes if k == kind and collided),
             }
             for kind in kinds
         ]
@@ -153,7 +214,35 @@ class FeedbackService:
             "by_kind": by_kind,
             "reasons": reasons[:RECENT_REASONS],
             "quiet": self.quiet_kinds(project_id) if self.quiet_kinds is not None else [],
+            "shown": len(shown),
+            "acted": sum(1 for _, acted, _ in outcomes if acted),
+            "collided": sum(1 for _, _, collided in outcomes if collided),
         }
+
+    def _shown(self, project_id: str, since: float) -> list[Shown]:
+        out = [
+            Shown(
+                str(w["kind"]),
+                str(w["member_name"]),
+                float(w["created_at"]),
+                frozenset(a for a in str(w["about"] or "").split(",") if a),
+                str(w["path"]),
+            )
+            for w in self.store.warnings.since(project_id, since)
+        ]
+        for n in self.store.notifications.shown_since(project_id, WARNING_NOTIFICATIONS, since):
+            ref = n["ref"] or {}
+            by = str(ref.get("by") or "")
+            out.append(
+                Shown(
+                    str(n["kind"]),
+                    str(n["member_name"]),
+                    float(n["delivered_at"]),
+                    frozenset({by} if by else ()),
+                    str(ref.get("path") or ""),
+                )
+            )
+        return out
 
     def recent(self, actor: MemberRecord, days: float = 7, limit: int = 20) -> list[RatedWarning]:
         """The warnings *actor* received lately, newest first, with how they rated each."""

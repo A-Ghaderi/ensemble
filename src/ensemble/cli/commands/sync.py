@@ -19,6 +19,9 @@ from . import Registry
 def register(r: Registry) -> None:
     p = r.add("sync", sync, "share your work with teammates through git now (git sync, no server)")
     p.add_argument("--status", action="store_true", help="show the last round and each teammate seen")
+    p.add_argument(
+        "--trust", metavar="NAME", help="accept NAME's new signing key (they moved to another machine or reinstalled)"
+    )
 
 
 def run_round(root: str, remote: str, *, quiet: bool = False) -> gitsync.Report:
@@ -46,6 +49,16 @@ def sync(a: argparse.Namespace) -> int:
     if team is None:
         raise CliError(f"git sync is off in this repo; turn it on with `{me()} up --git-sync`")
     cfg = load_config(root)
+    if a.trust:
+        if not cfg.project_id:
+            raise CliError(f"this checkout isn't set up yet: `{me()} up`")
+        try:
+            known = gitsync.trust(cfg.project_id, a.trust)
+        except gitsync.SyncError as error:
+            raise CliError(str(error)) from None
+        if not known:
+            raise CliError(f"no teammate called {a.trust!r} has synced here")
+        done(f"The next snapshot on {a.trust}'s ref sets the key their work must be signed with")
     if a.status:
         if not cfg.project_id:
             raise CliError(f"this checkout isn't set up yet: `{me()} up`")

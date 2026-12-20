@@ -22,15 +22,13 @@ from ...client import git
 from ...client.api import Client
 from ...client.config import Config
 from ...domain import AGENTS, Agent
-from ...humanize import one_line
-from ...redact import redact
+from ...redact import shared_focus
 from ..claude_code import local
 
 BEAT_SECONDS: Final = 60.0
 """Well inside the daemon's mid-turn window (10 minutes)."""
 SETTLE_SECONDS: Final = 5.0
 """After the command exits: long enough for the watcher (2 s debounce) to see its last changes."""
-FOCUS_CHARS: Final = 280
 MESSAGE_FLAGS: Final = ("--message", "-m", "--msg")
 """Aider's one-shot prompt flags: the closest thing to a prompt such a command line has."""
 
@@ -74,7 +72,9 @@ def run(
         )["id"]
     )
     text = focus or focus_of(argv)
-    client.heartbeat(session_id, status="active", focus=one_line(redact(text), FOCUS_CHARS) if text else None)
+    client.heartbeat(
+        session_id, status="active", focus=shared_focus(text, cfg.pref("share_prompts", "task")) if text else None
+    )
     stop = threading.Event()
 
     def keep_mid_turn() -> None:

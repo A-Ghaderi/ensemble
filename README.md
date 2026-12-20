@@ -63,8 +63,10 @@ unmerged changes, messages; never code) is pushed to a hidden ref of their own,
 `refs/ensemble/v1/members/<name>`. It's not a branch: it shows up in no pull request, and in
 `git log --all` only as one commit per teammate. While agents work, the daemon syncs every 10 seconds,
 so a teammate's work arrives in about half a minute. Pushing uses your usual git credentials. Anyone
-who can push to the repository can write these refs (the same trust as the code), and anyone who can
-read it can read them, so `up --git-sync` refuses a remote anyone can read (a public repository)
+who can push to the repository can write these refs, so each snapshot is signed with a key made on your
+machine (`ssh-keygen -Y sign`, as git signs commits); teammates remember that key the first time they see
+your name and ignore snapshots on your ref it didn't sign. After moving to a new machine, ask teammates to
+run `ensemble sync --trust NAME` once. Anyone who can read the repository can read the refs, so `up --git-sync` refuses a remote anyone can read (a public repository)
 unless you pass `--allow-public`. `ensemble sync` runs a round by hand and `ensemble sync --status`
 lists who was seen. Pick unique names (`ensemble up --as NAME`; the default comes from
 `git config user.name`).
@@ -338,7 +340,7 @@ the MCP entry and the install the hooks will run, and prints the fix for each fa
 | Git sync: a teammate's work never arrives | `ensemble sync` shows what fails. Pushing and fetching use your usual git credentials for the remote (an SSH key or a credential helper; Ensemble never prompts). Both of you need a daemon running (any agent session starts it) or to run `ensemble sync`. |
 | Git sync: "someone else also syncs as NAME" | Two people got the same name from `git config user.name`: one of you runs `ensemble up --as another-name`. |
 | `doctor`: "too old for the server" | `ensemble update` on this machine. If the *server* is too old, whoever runs it updates it. |
-| A warning was wrong | Tell Ensemble: your agent can call `rate_warning`, or run `ensemble feedback` to see recent warnings and rate one. `ensemble status` shows how often warnings were judged not useful. |
+| A warning was wrong | Tell Ensemble: your agent can call `rate_warning`, or run `ensemble feedback` to see recent warnings and rate one. `ensemble status` shows how often warnings were judged not useful, and, without anyone rating, how often a warned agent reacted (messaged the teammate, asked for a handoff, or changed its plan within 30 minutes) and how often the warned pair later had a predicted merge conflict on that file anyway. |
 | Too many warnings | Mute what you don't need for a while: `ensemble mute PATH`, `--from NAME` or `--kind KIND` (edit, intent, claim, dependency, semantic, merge), for `--for 4h` by default. Mutes are yours alone and end by themselves, and a refused edit always shows. Rating helps too: when most of the team's ratings of a kind in the last 14 days say "not useful" (at least 5 ratings, 60%), low and medium warnings of that kind stop for everyone (`ensemble settings --auto-quiet off` turns this off). `ensemble mute --list` shows both. |
 
 **Join codes.** One code serves the whole team and stays valid until an admin rotates it
@@ -362,10 +364,21 @@ token each time); members' tokens live in the database and survive restarts. Sto
 ## Privacy & security
 
 * Code never leaves developer machines. The server stores **paths, symbol names, line counts,
-  import edges**, intent text, (unless `share_prompts` is off) a ≤1000-char snippet of each prompt
-  as the session's "focus", and (unless `share_signatures` is off) the header line of each function
-  or class an agent writes, such as `def format_size(n: int) -> str`, never its body. Both are
-  prefs in your credentials entry, and both are redacted for secrets before they leave.
+  import edges**, intent text, the session's "focus" taken from each prompt, and (unless
+  `share_signatures` is off) the header line of each function or class an agent writes, such as
+  `def format_size(n: int) -> str`, never its body.
+* **Prompts: only the task, by default.** Teammates see the sentence of a prompt that says what to
+  do (≤200 characters), with role preambles skipped and emails, URLs, home folders and long numbers
+  masked. `ensemble privacy --prompts full` shares up to 1000 characters; `--prompts off` shares
+  nothing. `ensemble privacy` shows what leaves your machine. Settings are kept with your
+  credentials, per project, and everything is redacted for secrets before it leaves.
+* **Retention, export, forget.** Activity (edits, events, notifications, warnings, finished intents,
+  the focus of ended sessions) is deleted after `retention_days` (default 90; `ensemble settings
+  --retention-days N`). Decisions stay until someone retires them. `ensemble export` writes
+  everything the server stores about you as JSON (`--all`: the whole project, admins).
+  `ensemble forget` deletes your activity and messages, replaces your name everywhere with
+  `forgotten-…`, and frees the name; with git sync it also deletes your snapshot from the remote.
+  Admins can `ensemble forget NAME`.
 * Member tokens are random 256-bit bearer tokens, stored as SHA-256 hashes server-side and in
   `~/.config/ensemble/credentials.json` (0600) client-side. Join codes are hashed too.
 * For merge prediction the daemon sends changed **line ranges** and git **blob ids** (hashes),
