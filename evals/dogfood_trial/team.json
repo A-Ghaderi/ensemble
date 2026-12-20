@@ -1,0 +1,5 @@
+{
+  "alice": {"task": "A-mute-weeks.md", "start": 0},
+  "bob": {"task": "B-durations.md", "start": 15},
+  "carol": {"task": "C-mute-end-time.md", "start": 30}
+}

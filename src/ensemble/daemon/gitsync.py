@@ -31,6 +31,7 @@ import re
 import secrets
 import subprocess
 import time
+import urllib.parse
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
@@ -59,6 +60,8 @@ STALE: Final = 15 * 60.0
 SYNC_ACTIVE: Final = 10.0
 SYNC_IDLE: Final = 60.0
 GIT_TIMEOUT: Final = 60.0
+SESSION_TIMEOUT: Final = 8.0
+"""Longest a session's start waits on git (each git command; the round itself waits half of it)."""
 MEMBER_NAME: Final = re.compile(r"^[a-z0-9][a-z0-9._-]{0,38}$")
 WORKSPACE_KEY: Final = re.compile(r"[^A-Za-z0-9._:-]")
 INTENT_FIELDS: Final = ("title", "description", "scope", "symbols", "status")
@@ -590,9 +593,10 @@ class Syncer:
         self.transport = transport or Transport(root, remote)
         self.clock = clock
 
-    def round(self, *, force_publish: bool = False) -> Report:
-        """One sync: publish if anything changed (or :data:`KEEPALIVE` passed), then mirror teammates."""
-        with _locked(self.cfg.project_id) as got:
+    def round(self, *, force_publish: bool = False, wait: float = 0.0) -> Report:
+        """One sync: publish if anything changed (or :data:`KEEPALIVE` passed), then mirror teammates.
+        With *wait*, a round already running on this machine is waited for, up to that many seconds."""
+        with _locked(self.cfg.project_id, wait) as got:
             if not got:  # another checkout of this project on this machine is mid-round
                 return Report(problems=["another sync is running"])
             state = load_state(self.cfg.project_id)
@@ -687,22 +691,49 @@ class Syncer:
 
 
 @contextlib.contextmanager
-def _locked(project_id: str) -> Any:
+def _locked(project_id: str, wait: float = 0.0) -> Any:
     """One round at a time per project on this machine (several checkouts' daemons share one project)."""
     import fcntl  # noqa: PLC0415 (Unix only, like the daemon)
 
     path = os.path.join(data_home(), "sync", f"{project_id}.lock")
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    deadline = time.monotonic() + wait
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            yield False
-            return
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    yield False
+                    return
+                time.sleep(0.1)
         yield True
     finally:
         os.close(fd)
+
+
+def sync_remote(cfg: Config, root: str) -> str | None:
+    """The remote to sync through: git sync is on here (``.ensemble/team.json``) and the server is this
+    machine's own. ``None`` otherwise."""
+    team = team_settings(root)
+    local = urllib.parse.urlsplit(cfg.server).hostname in ("127.0.0.1", "localhost", "::1")
+    return team["remote"] if team and local else None
+
+
+def session_round(cfg: Config, root: str) -> Report | None:
+    """At a session's start: share it and fetch teammates' work now, so the briefing is current (the
+    daemon's loop only starts with the session). Bounded by :data:`SESSION_TIMEOUT`; never raises."""
+    remote = sync_remote(cfg, root)
+    if remote is None:
+        return None
+    try:
+        syncer = Syncer(cfg, root, remote, transport=Transport(root, remote, timeout=SESSION_TIMEOUT))
+        return syncer.round(force_publish=True, wait=SESSION_TIMEOUT / 2)
+    except Exception as error:  # the briefing must still come
+        log.warning("git sync at session start failed: %s", error)
+        return None
 
 
 def describe(state: Mapping[str, Any], now: float) -> list[str]:

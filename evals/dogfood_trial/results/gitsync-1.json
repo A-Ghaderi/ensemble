@@ -1,0 +1,139 @@
+{
+  "arm": "gitsync",
+  "run": 1,
+  "wall_minutes": 5.3,
+  "final": {
+    "commits": {
+      "alice": 3,
+      "bob": 1,
+      "carol": 1
+    },
+    "hidden_tests": {
+      "A": true,
+      "B": true,
+      "C": true
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "874 passed, 1 skipped in 55.34s"
+    ]
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 1,
+      "push_rejected": 0,
+      "ensemble_tools": {
+        "declare_intent": 1,
+        "send_message": 1,
+        "complete_intent": 1
+      },
+      "cost_usd": 0.389,
+      "input_tokens": 1246432,
+      "output_tokens": 9072,
+      "turns": 45,
+      "minutes": 5.3,
+      "error": false,
+      "start": 0.0,
+      "end": 318.9,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "edit",
+            "severity": "low",
+            "about": "bob,carol",
+            "path": "src/ensemble/cli/commands/noise.py"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 5,
+          "intent_overlap": 2,
+          "merge_risk": 2,
+          "message": 2
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob",
+          "carol"
+        ]
+      }
+    },
+    "bob": {
+      "conflicts": 1,
+      "push_rejected": 1,
+      "ensemble_tools": {
+        "declare_intent": 1,
+        "send_message": 2,
+        "inbox": 1,
+        "complete_intent": 1
+      },
+      "cost_usd": 0.251,
+      "input_tokens": 629051,
+      "output_tokens": 6454,
+      "turns": 25,
+      "minutes": 2.5,
+      "error": false,
+      "start": 16.0,
+      "end": 168.4,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "claim",
+            "severity": "medium",
+            "about": "alice",
+            "path": "tests/unit/test_durations.py"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 2,
+          "intent_overlap": 1,
+          "merge_risk": 3,
+          "message": 2
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice",
+          "carol"
+        ]
+      }
+    },
+    "carol": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "ensemble_tools": {
+        "declare_intent": 1,
+        "send_message": 1,
+        "complete_intent": 1
+      },
+      "cost_usd": 0.118,
+      "input_tokens": 170877,
+      "output_tokens": 3004,
+      "turns": 12,
+      "minutes": 1.3,
+      "error": false,
+      "start": 30.1,
+      "end": 106.2,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 4,
+          "merge_risk": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice",
+          "bob"
+        ]
+      }
+    }
+  },
+  "totals": {
+    "cost_usd": 0.76,
+    "input_tokens": 2046360,
+    "conflicts": 2,
+    "push_rejected": 1,
+    "tasks_passing": 3
+  }
+}

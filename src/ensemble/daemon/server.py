@@ -25,7 +25,6 @@ import threading
 import time
 from collections.abc import Callable
 from typing import Any, Final
-from urllib.parse import urlsplit
 
 from .. import __version__, compat
 from ..client import ApiError, Client, Config
@@ -107,9 +106,7 @@ class Daemon:
         self._server: socketserver.BaseServer | None = None
         self._threads: list[threading.Thread] = []
         self._serving = False
-        team = gitsync.team_settings(runtime.root)
-        local = urlsplit(cfg.server).hostname in ("127.0.0.1", "localhost", "::1")
-        self.sync_remote: str | None = team["remote"] if team and local else None
+        self.sync_remote: str | None = gitsync.sync_remote(cfg, runtime.root)
         """With git sync on (``.ensemble/team.json``) and this machine's server, the remote to sync through."""
 
     # ------------------------------------------------------------------ lifecycle

@@ -255,3 +255,42 @@ def test_git_sync_refuses_a_remote_anyone_can_read_unless_allowed(machines, monk
     assert alice.run("up", "--git-sync", "--allow-public", "--port", str(alice.port), "--agents", "none") == 0
     assert gitsync.team_settings(str(alice.repo)) == {"sync": "git", "remote": "origin", "public": True}
     assert alice.run("up", "--port", str(alice.port), "--agents", "none") == 0  # the team's choice is kept
+
+
+def test_a_new_session_starts_with_teammates_latest_work(machines, capsys):
+    """From the dogfood trial: a session started 16 s after a teammate's was told "Nobody else is active",
+    because its daemon had not synced yet. Session start now runs one round before the briefing."""
+    alice, bob = machines
+    assert alice.run("up", "--git-sync", "--port", str(alice.port), "--agents", "none") == 0
+    _git(alice.repo, "add", ".ensemble/team.json")
+    _git(alice.repo, "commit", "-qm", "git sync")
+    _git(alice.repo, "push", "-q", "origin", "main")
+    _git(bob.repo, "pull", "-q")
+    assert bob.run("up", "--port", str(bob.port), "--agents", "none") == 0
+
+    a = alice.client()
+    sid = a.upsert_session(external_id="claude-1", agent="claude-code", focus="totals")["id"]
+    a.declare_intent(session_id=sid, title="Rework totals", scope=["shop/cart.py"])
+    alice.use()
+    report = gitsync.session_round(load_config(str(alice.repo)), str(alice.repo))  # alice's session starts
+    assert report is not None
+    assert report.published
+
+    bob.use()
+    bob_cfg = load_config(str(bob.repo))
+    assert [i["title"] for i in bob.client().list_intents()] == []  # nothing fetched yet
+    report = gitsync.session_round(bob_cfg, str(bob.repo))  # bob's session starts
+    assert report is not None
+    assert report.teammates == {"alice-test": "mirrored"}
+    assert [i["title"] for i in bob.client().list_intents()] == ["Rework totals"]
+
+
+def test_session_rounds_only_run_with_git_sync_and_never_raise(tmp_path, monkeypatch):
+    from ensemble.client import Config
+
+    cfg = Config(server="http://127.0.0.1:1", project_id="prj_x", token="t", member="me", root=str(tmp_path))
+    assert gitsync.session_round(cfg, str(tmp_path)) is None  # no team.json: nothing to do
+    gitsync.write_team_settings(str(tmp_path), "origin")
+    assert gitsync.session_round(cfg, str(tmp_path)) is None  # broken setup: logged, not raised
+    cfg.server = "https://ensemble.example.com"
+    assert gitsync.sync_remote(cfg, str(tmp_path)) is None  # a team server: it does the sharing

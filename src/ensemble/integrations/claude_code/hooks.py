@@ -24,6 +24,7 @@ from ...client import git
 from ...client.config import Config, load_config
 from ...client.errors import ApiError, Unreachable
 from ...codeintel import extract_imports
+from ...daemon import gitsync
 from ...domain import HOOKED_AGENT, Agent, severity_rank
 from ...humanize import one_line
 from ...paths import repo_relative
@@ -222,6 +223,7 @@ def on_session_start(ctx: HookContext) -> HookOutput | None:
     SessionCache.prune()
     local.ensure_running(ctx.cfg)  # live mode: starts in the background while we register
     session_id = ctx.register()  # always upsert: refreshes branch/head and resumes an ended session
+    gitsync.session_round(ctx.cfg, ctx.root)  # git sync: teammates' latest work, before the briefing
     briefing = ctx.client.briefing(session_id)
     if ctx.cfg.repo:
         briefing += (

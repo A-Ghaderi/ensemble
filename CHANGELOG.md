@@ -10,6 +10,9 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
 
 ### Fixed
+- Git sync: a new agent session runs one sync round before its briefing, so it sees teammates who
+  started just before it. It used to be told "Nobody else is active" until its daemon's first round
+  (found by the dogfood trial, [docs/DOGFOOD_TRIAL.md](docs/DOGFOOD_TRIAL.md)).
 - `ensemble up` on an install without the `server` extra says which extra to install. It used to start a
   server that crashed (the `mcp` extra brings uvicorn but not FastAPI) and then ask whether the port was
   in use. When the server does fail to start, `up` shows the last line of its log.
@@ -65,6 +68,8 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
   ("may duplicate or collide with your work").
 
 ### Added
+- The dogfood trial ([docs/DOGFOOD_TRIAL.md](docs/DOGFOOD_TRIAL.md), `evals/dogfood_trial`): three agents
+  change Ensemble's own code at once over git sync, compared with no Ensemble.
 - Releases attach the VS Code extension (`ensemble-vscode-x.y.z.vsix`) to the GitHub Release, and
   publish it to the Visual Studio Marketplace and Open VSX when their tokens are set up.
 - The README shows what `ensemble up` and `ensemble demo` print (`docs/demo.svg`, made by

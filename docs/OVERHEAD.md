@@ -57,6 +57,11 @@ Most of an agent's tool calls are reads and searches. Those take the quick path,
 local inbox and never calls the server. A model reply takes seconds, so the hooks add less than 1% to
 a session's wall time.
 
+With git sync (no server), session start also runs one sync round, a `git push` and a `git fetch`,
+so the briefing includes teammates who started just before. Against a remote on the same computer
+it took about 145 ms. With a hosted remote, add two network round trips. Each git command is cut
+off after 8 seconds, and the briefing comes either way.
+
 ## Trimmed after measuring
 
 - Teammate text in a warning or update used to carry the full safety notice every time, which was
