@@ -445,6 +445,22 @@ def test_edits_noticed_outside_agents_are_not_attributed_to_an_agent(team):
     assert note["title"] == "aref (outside a coding agent) changed `billing/invoice.py` (render)"
 
 
+def test_an_agent_editing_after_its_own_person_in_their_editor_tells_nobody(team):
+    svc = team.svc
+    editor = svc.sessions.upsert(team.m("aref"), external_id="workspace:x", agent="other", cwd="/home/aref/shop")["id"]
+    svc.activity.record_edit(team.m("aref"), editor, "billing/invoice.py", ["render"], tool="editor")
+    out = svc.activity.record_edit(team.m("aref"), team.s("aref"), "billing/invoice.py", ["render"])
+    assert out["notifications_created"] == 0  # the same person: no "your other session changed it"
+    # a teammate's editor still counts: they are not the one whose agent edits
+    svc.activity.record_edit(team.m("mike"), team.s("mike"), "billing/invoice.py", ["render"], tool="editor")
+    assert (
+        svc.activity.record_edit(team.m("aref"), team.s("aref"), "billing/invoice.py", ["render"])[
+            "notifications_created"
+        ]
+        == 1
+    )
+
+
 def test_edit_impact_notifications(team, clock):
     svc = team.svc
     svc.intents.declare(team.m("sara"), title="Add VAT", scope=["billing/invoice.py"], session_id=team.s("sara"))

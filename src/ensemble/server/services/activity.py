@@ -341,6 +341,8 @@ class ActivityService:
         for claim in claims:
             if owned_by(claim, session_id, actor["id"]) or not matches(claim["pattern"], path):
                 continue
+            if claim["member_id"] == actor["id"] and claim["source"] == "auto":
+                continue  # their own other session's edits: the recent-edits check below covers an agent's
             held = claim["symbol"]
             overlap = not held or not symbols or any(symbols_overlap(held, s) for s in symbols)
             article = "an" if claim["mode"] == "exclusive" else "a"
@@ -353,6 +355,8 @@ class ActivityService:
         for edit in self._recent_edits(project_id, settings, path):
             if edit["session_id"] == session_id:
                 continue
+            if edit["member_id"] == actor["id"] and edit["tool"] == EXTERNAL_EDIT_TOOL:
+                continue  # their own editor: the person whose agent this is already knows what they typed
             severity: Severity = "high" if any_symbol_overlap(symbols, edit["symbols"]) else "medium"
             targets.add(edit["member_id"], edit["session_id"], severity, "you edited this file recently")
         for intent in self.ctx.declared_intents(project_id):
