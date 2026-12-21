@@ -310,6 +310,14 @@ def ensure_pyenv(root: Path) -> Path:
 
 
 _print = threading.Lock()
+_limited = threading.Event()
+"""Set once an agent hits the account's usage limit: the runs left are skipped, not wasted."""
+LIMIT_MARKERS = ("usage_limit_reached", '"api_error_status":429')
+
+
+def hit_limit(run: Path) -> bool:
+    """Whether an agent of *run* was stopped by a usage or rate limit (the run measures nothing)."""
+    return any(m in p.read_text(errors="replace") for p in (run / "transcripts").glob("*.jsonl") for m in LIMIT_MARKERS)
 
 
 def say(text: str) -> None:
@@ -320,7 +328,7 @@ def say(text: str) -> None:
 def one(root: Path, sc: Scenario, arm: str, idx: int, args: argparse.Namespace) -> None:
     pyenv = root / "pyenv"
     run = root / "runs" / sc.id / f"{arm}-{idx}"
-    if (run / "score.json").exists():
+    if (run / "score.json").exists() or _limited.is_set():
         return
     if run.exists() and not (run / "meta.json").exists():
         shutil.rmtree(run)  # died during setup
@@ -331,6 +339,11 @@ def one(root: Path, sc: Scenario, arm: str, idx: int, args: argparse.Namespace) 
         cmd += ["--mode", args.mode]
         with open(run.parent / f"{arm}-{idx}.log", "wb") as log:
             subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=False)
+    if hit_limit(run):
+        _limited.set()
+        shutil.rmtree(run)  # redone by the next sweep
+        say(f"{sc.id} {arm}-{idx}: usage limit reached; stopping the sweep (run it again later to resume)")
+        return
     try:
         t = score(run, pyenv)["totals"]
         say(f"{sc.id} {arm}-{idx}: {'correct' if t['correct'] else 'WRONG'}, ${t['cost_usd']}, alarms {t['alarms']}")
@@ -349,7 +362,7 @@ def sweep(args: argparse.Namespace) -> int:
     jobs = [(sc, arm, i) for i in runs for sc in scenarios for arm in args.arms.split(",")]
     with ThreadPoolExecutor(args.jobs) as pool:
         list(pool.map(lambda job: one(root, *job, args), jobs))
-    return 0
+    return 2 if _limited.is_set() else 0
 
 
 # ---- report ----------------------------------------------------------------------------------
