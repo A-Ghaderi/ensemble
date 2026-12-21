@@ -27,15 +27,14 @@ SERVER_NAME: Final = "ensemble"
 INSTRUCTIONS: Final = "\n".join(
     (
         "Ensemble coordinates you with your teammates' coding agents working on this same repo.",
-        "1. Starting a task: call team_status to see who is working on what, claimed files and team decisions to "
-        "follow.",
-        "2. Before multi-file work: declare_intent (title + files/globs + symbols); read the overlaps it returns and "
-        "coordinate.",
-        "3. Before editing files others may own, check_conflicts. Never work around a deny: request_handoff / "
-        "send_message or ask the user.",
+        "1. Your session starts with a briefing of teammates' work; call team_status only when you need more.",
+        "2. For work across several files or longer than a few minutes: declare_intent (title + files/globs + "
+        "symbols) and read the overlaps it returns. A small change needs none: edits are shared as you make them.",
+        "3. Edits are checked automatically (check_conflicts is for planning ahead). Never work around a deny: "
+        "request_handoff / send_message or ask the user.",
         "4. Read inbox when told you have notifications; answer teammates with send_message.",
-        "5. When done: complete_intent with a summary (releases its claims); record_decision for conventions others "
-        "must follow.",
+        "5. `ensemble land` marks your intent done when your work lands; complete_intent is for a handoff note or "
+        "finishing without landing. record_decision for conventions others must follow.",
     )
 )
 

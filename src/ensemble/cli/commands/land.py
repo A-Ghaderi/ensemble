@@ -34,7 +34,9 @@ from ...client.landing import (
     save_land_settings,
 )
 from ...daemon import gitsync
+from ...domain import OPEN_INTENT_STATUSES
 from ...humanize import ago
+from ...paths import matches
 from ..context import CliError, project_root
 from ..output import done, me, out, style
 from . import Registry
@@ -160,6 +162,7 @@ def land(a: argparse.Namespace) -> int:
                 code = _test(root, test, timeout)
                 if code is not None:
                     return code
+            before = g.ok("rev-parse", f"{remote}/{target}").strip()
             pushed = _push(g, remote, branch, target)
             if pushed:
                 commits = int(g.ok("rev-list", "--count", f"{remote}/{target}@{{1}}..{remote}/{target}").strip() or 0)
@@ -168,6 +171,8 @@ def land(a: argparse.Namespace) -> int:
                 done(f"Landed {commits or ahead} commit{'s' if (commits or ahead) != 1 else ''} on {where} ({head})")
                 if branch != target:
                     out(f"  {branch} is rebased on {remote}/{target} and pushed: open or update its pull request.")
+                else:
+                    _finish_intents(g, cfg, before, head)
                 return LANDED
             if attempt < ATTEMPTS:
                 out(style.yellow(f"! {remote}/{target} moved while you landed (someone pushed without `land`); again"))
@@ -221,6 +226,33 @@ def _rebase(g: _Git, remote: str, target: str) -> int | None:
         f"`{me()} land` again. (`git rebase --abort` goes back.) The landing turn is free meanwhile."
     )
     return CONFLICT
+
+
+def _finish_intents(g: _Git, cfg: Any, before: str, head: str) -> None:
+    """Mark done this member's open intents that the landing covers: those with no files, or with files
+    the landed commits changed. (``complete_intent`` is then only for a handoff note.)"""
+    if not cfg.complete:
+        return
+    from ...client import Client  # noqa: PLC0415 (only with an Ensemble project)
+
+    try:
+        client = Client.from_config(cfg, timeout=5.0)
+        landed = g.ok("diff", "--name-only", f"{before}..HEAD").split()
+        subjects = g.ok("log", "--format=%s", f"{before}..HEAD").strip().splitlines()
+        mine = [
+            i
+            for i in client.list_intents()
+            if i.get("member_name") == cfg.member and i.get("status") in OPEN_INTENT_STATUSES
+        ]
+        for intent in mine:
+            scope = intent.get("scope") or []
+            if scope and not any(matches(pattern, path) for pattern in scope for path in landed):
+                continue
+            note = f"Landed {head}: " + "; ".join(subjects[:3]) + ("; …" if len(subjects) > 3 else "")
+            client.update_intent(intent["id"], status="done", handoff_note=intent.get("handoff_note") or note)
+            out(f"  Marked done: {intent.get('title') or intent['id']}")
+    except Exception:  # a courtesy: the landing itself already happened
+        return
 
 
 def _check_removed(g: _Git, cfg: Any, remote: str, target: str) -> int | None:

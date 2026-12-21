@@ -225,3 +225,31 @@ def test_land_refuses_new_calls_to_a_function_a_teammate_is_removing(clone, remo
     assert "`tax` in report.py: alice is removing it" in shown
     assert "Ask alice what replaces it" in shown
     assert cli.main(["land", "--no-test", "--force"]) == 0
+
+
+def test_landing_marks_done_the_intents_it_covers(clone, monkeypatch, capsys):
+    bob = clone("bob")
+    _commit(bob, "return x * 0.2", "return round(x * 0.2, 2)", "bob: round tax")
+    intents = [
+        {"id": "int_1", "member_name": "bob", "status": "active", "title": "Round tax", "scope": ["mod.py"]},
+        {"id": "int_2", "member_name": "bob", "status": "active", "title": "Docs", "scope": ["docs/**"]},
+        {"id": "int_3", "member_name": "bob", "status": "active", "title": "Whatever I touch", "scope": []},
+        {"id": "int_4", "member_name": "alice", "status": "active", "title": "Hers", "scope": []},
+        {"id": "int_5", "member_name": "bob", "status": "done", "title": "Old", "scope": []},
+    ]
+    updated: dict[str, dict] = {}
+    fake = SimpleNamespace(
+        notifications=lambda **kw: [],
+        list_intents=lambda **kw: intents,
+        update_intent=lambda iid, **body: updated.setdefault(iid, body),
+    )
+    monkeypatch.setattr(land_cmd, "load_config", lambda root: SimpleNamespace(complete=True, member="bob"))
+    monkeypatch.setattr("ensemble.client.Client.from_config", lambda *a, **k: fake)
+    _as(bob, monkeypatch)
+    assert cli.main(["land", "--no-test"]) == 0
+    assert sorted(updated) == ["int_1", "int_3"]  # covers mod.py, or names no files; bob's, still open
+    assert updated["int_1"]["status"] == "done"
+    assert updated["int_1"]["handoff_note"].endswith(": bob: round tax")
+    shown = capsys.readouterr().out
+    assert "Marked done: Round tax" in shown
+    assert "Docs" not in shown
