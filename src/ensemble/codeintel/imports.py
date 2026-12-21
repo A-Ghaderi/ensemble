@@ -31,6 +31,7 @@ _RUST_MOD = re.compile(r"^\s*(?:pub\s+)?mod\s+(\w+)\s*;", re.M)
 _RUST_USE = re.compile(r"^\s*(?:pub\s+)?use\s+crate::([\w:]+)", re.M)
 _JVM_IMPORT = re.compile(r"^\s*import\s+(?:static\s+)?([\w.]+)\s*;", re.M)
 _COMMENT = re.compile(r"#[^\n]*")
+_RUBY_REQUIRE = re.compile(r"""^\s*(require_relative|require)\s*\(?\s*['"]([^'"]+)['"]""", re.M)
 
 Resolver = Callable[[str, str, str], Iterator[str]]
 """``(root, path, source) -> repo-relative imported files`` (may yield duplicates)."""
@@ -161,11 +162,29 @@ def _jvm(root: str, path: str, source: str) -> Iterator[str]:
                     yield cand
 
 
+# --------------------------------------------------------------------------- ruby
+
+
+def _ruby(root: str, path: str, source: str) -> Iterator[str]:
+    """``require_relative`` from the file's folder; ``require`` from ``lib/`` (the usual load path) or the root."""
+    repo = _Repo(root)
+    here = os.path.dirname(path)
+    for kind, target in _RUBY_REQUIRE.findall(source):
+        name = target if target.endswith(".rb") else target + ".rb"
+        bases = [here] if kind == "require_relative" else ["lib", ""]
+        for base in bases:
+            cand = normalize_path(os.path.normpath(os.path.join(base, name)))
+            if not cand.startswith("../") and repo.file(cand):
+                yield cand
+                break
+
+
 _RESOLVERS: dict[str, Resolver] = {
     ".py": _python,
     ".pyi": _python,
     ".go": _go,
     ".rs": _rust,
+    ".rb": _ruby,
     **dict.fromkeys(JS_EXTS, _javascript),
     **dict.fromkeys(JVM_EXTS, _jvm),
 }

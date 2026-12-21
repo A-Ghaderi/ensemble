@@ -1,0 +1,21 @@
+{
+ "title": "Ruby: two features in the same method",
+ "category": "same-lines",
+ "project": "ledger",
+ "collides": true,
+ "team": {
+  "alice": {
+   "task": "A.md",
+   "start": 0
+  },
+  "bob": {
+   "task": "B.md",
+   "start": 5
+  }
+ },
+ "checks": {
+  "A": "A_test.rb",
+  "B": "B_test.rb",
+  "together": "together_test.rb"
+ }
+}

@@ -103,6 +103,8 @@ def free_port() -> int:
 
 
 class Run:
+    allowed: list[str] = ALLOWED
+
     def __init__(self, root: Path, arm: str, idx: int, trial: str = ".") -> None:
         self.arm = arm
         self.ensemble = arm in ("gitsync", "land")
@@ -201,7 +203,7 @@ class Run:
             "--max-budget-usd",
             str(budget),
             "--allowedTools",
-            *ALLOWED,
+            *self.allowed,
             "--disallowedTools",
             *DENIED,
             "--strict-mcp-config",
@@ -212,19 +214,7 @@ class Run:
 
     def go(self, budget: float, timeout: float) -> None:
         plan = sorted(
-            (
-                (
-                    spec["start"],
-                    name,
-                    PROMPT.format(
-                        name=name,
-                        count=len(self.team),
-                        task=self._task(spec),
-                        land=LAND_WITH_ENSEMBLE if self.arm == "land" else LAND_BY_HAND,
-                    ),
-                )
-                for name, spec in self.team.items()
-            ),
+            ((spec["start"], name, self.prompt(name, spec)) for name, spec in self.team.items()),
         )
         t0 = time.time()
         procs: dict[str, tuple[subprocess.Popen[bytes], float]] = {}
@@ -257,6 +247,14 @@ class Run:
                     del procs[name]
             time.sleep(2)
         self.meta["wall_seconds"] = round(time.time() - t0, 1)
+
+    def prompt(self, name: str, spec: dict[str, Any]) -> str:
+        return PROMPT.format(
+            name=name,
+            count=len(self.team),
+            task=self._task(spec),
+            land=LAND_WITH_ENSEMBLE if self.arm == "land" else LAND_BY_HAND,
+        )
 
     def _task(self, spec: dict[str, Any]) -> str:
         return (self.trial / "tasks" / spec["task"]).read_text()

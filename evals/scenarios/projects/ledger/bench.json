@@ -1,0 +1,2 @@
+{"language": "Ruby", "test": "ruby -Ilib -e 'Dir[\"test/*_test.rb\"].sort.each { |f| require \"./#{f}\" }'",
+ "hidden_dir": "test", "hidden_name": "zz_hidden_{label}_test.rb", "hidden_cmd": "ruby -Ilib {file}"}

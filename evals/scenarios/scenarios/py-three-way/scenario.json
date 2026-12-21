@@ -1,0 +1,26 @@
+{
+ "title": "Three teammates add to the same planner modules",
+ "category": "three-way",
+ "project": "planner",
+ "collides": true,
+ "team": {
+  "alice": {
+   "task": "A.md",
+   "start": 0
+  },
+  "bob": {
+   "task": "B.md",
+   "start": 5
+  },
+  "carol": {
+   "task": "C.md",
+   "start": 10
+  }
+ },
+ "checks": {
+  "A": "test_A.py",
+  "B": "test_B.py",
+  "C": "test_C.py",
+  "together": "test_together.py"
+ }
+}

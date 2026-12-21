@@ -176,6 +176,19 @@ def find_repo_root(start: str) -> str | None:
         cur = parent
 
 
+_TEST_DIRS = frozenset({"test", "tests", "__tests__", "spec", "specs"})
+_TEST_FILE = re.compile(
+    r"^(?:test_.+\.py|.+_test\.(?:py|rb|go)|.+_spec\.rb|.+\.(?:test|spec)\.[jt]sx?|.+Tests?\.(?:java|kt))$"
+)
+
+
+def is_test_file(path: str) -> bool:
+    """Whether *path* looks like a test (a ``tests/`` folder, ``test_x.py``, ``x_test.go``, ``x.spec.ts``...):
+    nothing outside the tests imports what it defines."""
+    parts = normalize_path(path).split("/")
+    return bool(_TEST_FILE.match(parts[-1])) or any(part in _TEST_DIRS for part in parts[:-1])
+
+
 def suffix(path: str) -> str:
     """Lower-cased file extension including the dot (``".py"``), or ``""``."""
     name = posixpath.basename(path)

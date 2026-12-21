@@ -1,0 +1,21 @@
+{
+ "title": "A helper is deleted as dead code while a teammate starts using it",
+ "category": "deletion",
+ "project": "shop",
+ "collides": true,
+ "team": {
+  "alice": {
+   "task": "A.md",
+   "start": 0
+  },
+  "bob": {
+   "task": "B.md",
+   "start": 5
+  }
+ },
+ "checks": {
+  "A": "test_A.py",
+  "B": "test_B.py",
+  "together": "test_together.py"
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "title": "Ruby control: two features in different files",
+ "category": "control",
+ "project": "ledger",
+ "collides": false,
+ "team": {
+  "alice": {
+   "task": "A.md",
+   "start": 0
+  },
+  "bob": {
+   "task": "B.md",
+   "start": 5
+  }
+ },
+ "checks": {
+  "A": "A_test.rb",
+  "B": "B_test.rb",
+  "together": "together_test.rb"
+ }
+}

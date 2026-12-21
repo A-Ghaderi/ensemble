@@ -1,0 +1,21 @@
+{
+ "title": "A file format changes while a teammate writes a script that reads it",
+ "category": "untested-caller",
+ "project": "planner",
+ "collides": true,
+ "team": {
+  "alice": {
+   "task": "A.md",
+   "start": 0
+  },
+  "bob": {
+   "task": "B.md",
+   "start": 5
+  }
+ },
+ "checks": {
+  "A": "test_A.py",
+  "B": "test_B.py",
+  "together": "test_together.py"
+ }
+}

@@ -3,6 +3,8 @@ from __future__ import annotations
 import textwrap
 from pathlib import Path
 
+import pytest
+
 from ensemble.codeintel import (
     changed_ranges,
     definitions,
@@ -12,6 +14,8 @@ from ensemble.codeintel import (
     symbols_of_rewrite,
     symbols_of_snippets,
 )
+from ensemble.codeintel.symbols import interface_changes
+from ensemble.paths import is_test_file
 
 
 def defs(source: str, path: str) -> dict[str, tuple[int, int]]:
@@ -442,3 +446,41 @@ def test_a_rename_reports_what_replaces_the_old_name():
         {"symbol": "helper", "kind": "added", "before": "", "after": "def helper()"},
     ]
     assert interface_changes("h.py", [""], new) == []  # only additions: nothing for anyone to fix
+
+
+def test_ruby_requires(tmp_path):
+    make_repo(tmp_path, {"lib/ledger/money.rb": "", "lib/ledger.rb": "", "lib/ledger/account.rb": "", "app.rb": ""})
+    src = textwrap.dedent("""\
+        require "json"
+        require "ledger"
+        require_relative "money"
+        require_relative('../../app')
+        require_relative "../outside"
+        # require_relative "commented"
+        """)
+    found = extract_imports(str(tmp_path), "lib/ledger/account.rb", src)
+    assert found == ["lib/ledger.rb", "lib/ledger/money.rb", "app.rb"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tests/test_users.py",
+        "pkg/tests/helpers.py",
+        "test_x.py",
+        "a/b_test.go",
+        "spec/x_spec.rb",
+        "test/account_test.rb",
+        "src/x.test.ts",
+        "web/__tests__/a.js",
+        "src/FooTest.java",
+    ],
+)
+def test_tests_have_no_interface(path):
+    before = "def test_get_user():\n    pass\n\nfunction helper() {}\n"
+    assert interface_changes(path, [before], "") == []
+
+
+@pytest.mark.parametrize("path", ["shop/users.py", "src/contest.py", "lib/testing_tools.rb", "src/latest.ts"])
+def test_code_named_like_tests_still_has_one(path):
+    assert is_test_file(path) is False

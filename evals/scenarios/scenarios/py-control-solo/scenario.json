@@ -1,0 +1,15 @@
+{
+ "title": "Control: one developer alone (Ensemble's overhead)",
+ "category": "control",
+ "project": "shop",
+ "collides": false,
+ "team": {
+  "alice": {
+   "task": "A.md",
+   "start": 0
+  }
+ },
+ "checks": {
+  "A": "test_A.py"
+ }
+}

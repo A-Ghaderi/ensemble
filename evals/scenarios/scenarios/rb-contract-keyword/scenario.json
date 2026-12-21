@@ -1,0 +1,21 @@
+{
+ "title": "Ruby: a method's argument becomes a required keyword while a teammate adds a caller",
+ "category": "contract",
+ "project": "ledger",
+ "collides": true,
+ "team": {
+  "alice": {
+   "task": "A.md",
+   "start": 0
+  },
+  "bob": {
+   "task": "B.md",
+   "start": 5
+  }
+ },
+ "checks": {
+  "A": "A_test.rb",
+  "B": "B_test.rb",
+  "together": "together_test.rb"
+ }
+}

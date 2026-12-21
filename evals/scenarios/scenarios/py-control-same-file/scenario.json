@@ -1,0 +1,21 @@
+{
+ "title": "Control: two new functions in the same file",
+ "category": "control",
+ "project": "shop",
+ "collides": false,
+ "team": {
+  "alice": {
+   "task": "A.md",
+   "start": 0
+  },
+  "bob": {
+   "task": "B.md",
+   "start": 5
+  }
+ },
+ "checks": {
+  "A": "test_A.py",
+  "B": "test_B.py",
+  "together": "test_together.py"
+ }
+}

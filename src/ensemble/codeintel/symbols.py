@@ -15,7 +15,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from ..paths import suffix
+from ..paths import is_test_file, suffix
 
 MAX_SYMBOLS = 20
 
@@ -325,7 +325,10 @@ def interface_changes(
     differs in *after* (``kind`` ``changed``), or that are gone from it (``removed``, ``after`` ``None``).
     When something was removed, public definitions that are new in *added_in* (the text the edit wrote;
     default: all of *after*) come too (``added``, ``before`` empty): what likely replaces it. Header lines
-    only, never bodies: ``{"symbol", "kind", "before", "after"}``."""
+    only, never bodies: ``{"symbol", "kind", "before", "after"}``. Tests have no interface: nothing
+    calls a test function, so renaming one is nobody else's concern."""
+    if is_test_file(path):
+        return []
     now = _public_headers(after, path)
     by_last: dict[str, list[str]] = {}
     for name, header in now.items():
