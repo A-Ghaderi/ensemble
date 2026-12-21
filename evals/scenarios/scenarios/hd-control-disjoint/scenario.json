@@ -1,0 +1,9 @@
+{
+ "title": "Control: long-running work in unrelated files",
+ "category": "control",
+ "project": "depot",
+ "collides": false,
+ "resume": 240,
+ "team": {"alice": {"task": "A.md", "start": 0}, "bob": {"task": "B.md", "start": 5}},
+ "checks": {"A": "test_A.py", "B": "test_B.py", "together": "test_together.py"}
+}

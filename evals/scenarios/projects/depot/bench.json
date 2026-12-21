@@ -1,0 +1,2 @@
+{"language": "Python", "test": "python tools/test_changed.py", "suite": "python -m pytest -q -p no:cacheprovider",
+ "hidden_dir": "tests", "hidden_name": "test_zz_hidden_{label}.py", "hidden_cmd": "python -m pytest -q -p no:cacheprovider {file}"}

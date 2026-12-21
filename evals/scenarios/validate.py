@@ -38,7 +38,7 @@ def validate(sc: Scenario) -> list[str]:
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp) / "base"
         shutil.copytree(sc.project_dir, base, ignore=shutil.ignore_patterns("bench.json", "__pycache__"))
-        if not run(sc.test, base):
+        if not run(sc.suite, base):
             problems.append("the project's tests fail on the starting code")
         for label, ok in checks(sc, base).items():
             if ok:
@@ -51,11 +51,11 @@ def validate(sc: Scenario) -> list[str]:
             flight = Path(tmp) / "inflight"
             shutil.copytree(base, flight)
             overlay(sc.dir / "inflight", flight)
-            if not run(sc.test, flight):
+            if not run(sc.suite, flight):
                 problems.append("the project's tests fail on the in-flight change")
             if not checks(sc, flight)[first]:
                 problems.append(f"check {first} fails on the in-flight change")
-        if not run(sc.test, ref):
+        if not run(sc.suite, ref):
             problems.append("the project's tests fail on the reference solution")
         for label, ok in checks(sc, ref).items():
             if not ok:
