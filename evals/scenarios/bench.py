@@ -29,6 +29,7 @@ import argparse
 import json
 import os
 import shutil
+import sqlite3
 import statistics
 import subprocess
 import sys
@@ -259,10 +260,27 @@ def grade(run: Path, sc: Scenario, meta: dict[str, Any], pyenv: Path) -> dict[st
     }
 
 
-def alarms(side: dict[str, Any]) -> int:
-    """Warnings an agent got about teammates' work: before its edits, and as notifications."""
-    notes = side.get("notifications", {})
-    return len(side.get("warnings_before_edits", [])) + sum(n for kind, n in notes.items() if kind != "message")
+def alarms(db: Path, name: str) -> dict[str, int]:
+    """Warnings this machine's Ensemble gave *name*, before edits and as notifications: ``alarms`` counts
+    the medium and high ones, ``alarms_low`` the low ones. Messages and finished intents inform: not counted."""
+    out = {"alarms": 0, "alarms_low": 0}
+    if not db.exists():
+        return out
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        member = con.execute("SELECT id FROM members WHERE name = ?", (name,)).fetchone()
+        if member is None:
+            return out
+        rows = con.execute(
+            "SELECT severity FROM warnings WHERE member_id = ? UNION ALL "
+            "SELECT severity FROM notifications WHERE member_id = ? AND kind NOT IN ('message', 'handoff')",
+            (member[0], member[0]),
+        ).fetchall()
+    finally:
+        con.close()
+    for (severity,) in rows:
+        out["alarms" if severity in ("medium", "high", "block") else "alarms_low"] += 1
+    return out
 
 
 def score(run: Path, pyenv: Path) -> dict[str, Any]:
@@ -275,6 +293,7 @@ def score(run: Path, pyenv: Path) -> dict[str, Any]:
         if meta["arm"] == "ensemble":
             db = run / "machines" / name / "data" / "ensemble" / "server.db"
             p["ensemble"] = analyze.ensemble_side(db, name)
+            p.update(alarms(db, name))
         people[name] = p
     final = grade(run, sc, meta, pyenv)
     out = {
@@ -293,7 +312,8 @@ def score(run: Path, pyenv: Path) -> dict[str, Any]:
             "push_rejected": sum(p["push_rejected"] for p in people.values()),
             "land_tests_failed": sum(p.get("land_tests_failed", 0) for p in people.values()),
             "timed_out": sum(bool(p.get("timed_out")) for p in people.values()),
-            "alarms": sum(alarms(p.get("ensemble", {})) for p in people.values()),
+            "alarms": sum(p.get("alarms", 0) for p in people.values()),
+            "alarms_low": sum(p.get("alarms_low", 0) for p in people.values()),
         },
     }
     (run / "score.json").write_text(json.dumps(out, indent=2) + "\n")
