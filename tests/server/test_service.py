@@ -461,6 +461,19 @@ def test_an_agent_editing_after_its_own_person_in_their_editor_tells_nobody(team
     )
 
 
+def test_an_agent_is_not_warned_about_its_own_persons_editor(team):
+    svc = team.svc
+    editor = svc.sessions.upsert(team.m("aref"), external_id="workspace:x", agent="other", cwd="/home/aref/shop")["id"]
+    svc.activity.record_edit(team.m("aref"), editor, "billing/invoice.py", ["render"], tool="editor")
+    out = svc.activity.check(team.m("aref"), "billing/invoice.py", ["render"], team.s("aref"))
+    assert out["decision"] == "allow"
+    assert out["conflicts"] == []
+    # a teammate's editor still warns
+    svc.activity.record_edit(team.m("mike"), team.s("mike"), "billing/invoice.py", ["render"], tool="editor")
+    out = svc.activity.check(team.m("aref"), "billing/invoice.py", ["render"], team.s("aref"))
+    assert [c["member"] for c in out["conflicts"]] == ["mike"]
+
+
 def test_edit_impact_notifications(team, clock):
     svc = team.svc
     svc.intents.declare(team.m("sara"), title="Add VAT", scope=["billing/invoice.py"], session_id=team.s("sara"))

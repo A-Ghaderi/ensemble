@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..domain import ConflictKind, Decision, Policy, Severity, severity_rank
+from ..domain import EXTERNAL_EDIT_TOOL, ConflictKind, Decision, Policy, Severity, severity_rank
 from ..humanize import ago, until
 from ..paths import any_symbol_overlap, matches, patterns_overlap, symbols_overlap
 from ..untrusted import quote, with_notice
@@ -281,13 +281,20 @@ def evaluate(
     working_changes: Sequence[WorkingChange] = (),
 ) -> CheckResult:
     """Everything that collides with editing *path* (touching *symbols*), and the resulting decision."""
+    # What the person did by hand in their own editor is theirs: it never warns their own agents.
+    by_hand = [e for e in edits if e["member_id"] == member_id and e.get("tool") == EXTERNAL_EDIT_TOOL]
+    hand_sessions = {e.get("session_id") for e in by_hand}
     found: list[Conflict] = [
         _claim_conflict(c, path, symbols, member_id, now)
         for c in claims
-        if not owned_by(c, session_id, member_id) and matches(c["pattern"], path)
+        if not owned_by(c, session_id, member_id)
+        and matches(c["pattern"], path)
+        and not (c["member_id"] == member_id and c["source"] == "auto" and c.get("session_id") in hand_sessions)
     ]
+    agent_edits = [e for e in edits if e not in by_hand]
     found += [
-        _edit_conflict(run, path, symbols, member_id, now) for run in _edit_runs(edits, path, session_id, member_id)
+        _edit_conflict(run, path, symbols, member_id, now)
+        for run in _edit_runs(agent_edits, path, session_id, member_id)
     ]
     for intent in intents:
         if not owned_by(intent, session_id, member_id):
