@@ -18,6 +18,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
   count); imports follow `tsconfig.json` paths, `go.mod` (the standard library is never mistaken for a
   repo folder), Java static, nested and wildcard imports, and same-package use. Measured against hand
   labels, including held-out files: [docs/EVALS.md](docs/EVALS.md#code-intelligence-per-language).
+- Windows, client side: the CLI and hooks read and write UTF-8 whatever the console's code page
+  (a cp1252 console no longer garbles or crashes on non-ASCII prompts and paths); every git call
+  decodes UTF-8; git sync's lock uses `msvcrt`; `ensemble run` doesn't send POSIX signals; no Unix
+  sockets means "no daemon", not a crash; per-machine hook commands use forward slashes, which Git
+  Bash keeps. A Windows CI job runs the unit tests. The daemon stays POSIX-only: see the README's
+  *Windows* note.
+- CI starts the one-command team server (`ensemble deploy compose`, then `docker compose up`) and
+  checks its health over HTTPS.
 - `ensemble report`: the week in numbers. Conflicts predicted for you and whether they were avoided,
   caught by `land` or happened anyway; warnings before edits and how often the agent then left the
   edit; landings; the context Ensemble added to your agents in tokens and dollars; and the team's

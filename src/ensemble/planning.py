@@ -144,6 +144,8 @@ def repo_files(root: str) -> list[str]:
             cwd=root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
             check=False,
         )
@@ -395,6 +397,8 @@ def cli_asker(binary: str, model: str | None = None, timeout: float = 300.0) -> 
                 input=user,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout,
                 check=False,
                 cwd=os.path.expanduser("~"),

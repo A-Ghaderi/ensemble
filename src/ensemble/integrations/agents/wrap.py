@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import signal
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -91,8 +92,9 @@ def run(
             try:
                 return proc.wait()
             except KeyboardInterrupt:  # the agent handles ^C itself; wait for it to finish
-                with contextlib.suppress(ProcessLookupError):
-                    proc.send_signal(signal.SIGINT)
+                if sys.platform != "win32":  # Windows already gave the console's ^C to the agent too
+                    with contextlib.suppress(ProcessLookupError):
+                        proc.send_signal(signal.SIGINT)
     finally:
         if local.runtime(cfg) is not None:
             time.sleep(settle)  # its last changes are still this session's

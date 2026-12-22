@@ -90,15 +90,21 @@ def launcher(args: str) -> str:
     )
 
 
+def interpreter() -> str:
+    """This Python, in a form every shell reads: on Windows ``C:/…/python.exe`` (Git Bash, which runs
+    Claude Code's hooks there, treats the backslashes of ``C:\\…`` as escapes; cmd accepts both)."""
+    return sys.executable.replace("\\", "/") if sys.platform == "win32" else sys.executable
+
+
 def hook_command(event: HookEvent, scope: Scope) -> str:
     if scope == "local":
-        return f'"{sys.executable}" -m ensemble hook {event}'
+        return f'"{interpreter()}" -m ensemble hook {event}'
     return launcher(f"hook {event}")
 
 
 def statusline_command(scope: Scope) -> str:
     if scope == "local":
-        return f'"{sys.executable}" -m ensemble statusline'
+        return f'"{interpreter()}" -m ensemble statusline'
     return launcher("statusline")
 
 
@@ -360,7 +366,7 @@ def remember_interpreter(root: str) -> None:
 
     with contextlib.suppress(OSError, subprocess.SubprocessError):
         subprocess.run(
-            ["git", "config", "--local", PYTHON_KEY, sys.executable],
+            ["git", "config", "--local", PYTHON_KEY, interpreter()],
             cwd=root,
             capture_output=True,
             timeout=10,
@@ -373,7 +379,14 @@ def recorded_interpreter(root: str) -> str | None:
 
     try:
         res = subprocess.run(
-            ["git", "config", "--get", PYTHON_KEY], cwd=root, capture_output=True, text=True, timeout=10, check=False
+            ["git", "config", "--get", PYTHON_KEY],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None

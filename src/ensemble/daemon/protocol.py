@@ -62,8 +62,11 @@ def read_line(conn: socket.socket) -> bytes:
 
 def ask(socket_path: str, request: Mapping[str, Any], timeout: float = DEFAULT_TIMEOUT) -> Message | None:
     """Send one request to the daemon at *socket_path*; ``None`` if there is no daemon or it misbehaves."""
+    family = getattr(socket, "AF_UNIX", None)
+    if family is None:
+        return None  # no Unix sockets (Windows): no daemon either
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        with socket.socket(family, socket.SOCK_STREAM) as conn:
             conn.settimeout(timeout)
             conn.connect(socket_path)
             conn.sendall(encode(request))

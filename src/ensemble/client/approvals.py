@@ -77,7 +77,14 @@ def run_by_agent(env: Mapping[str, str] | None = None) -> str | None:
 def _git(root: str, *args: str) -> str | None:
     try:
         done = subprocess.run(
-            ["git", *args], cwd=root, capture_output=True, text=True, timeout=GIT_TIMEOUT, check=False
+            ["git", *args],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=GIT_TIMEOUT,
+            check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None

@@ -102,3 +102,35 @@ jobs:
           docker run -d --name ensemble -p 8787:8787 -e ENSEMBLE_ADMIN_TOKEN=adm_ci_smoke_token_0123456789 ensemble:ci
           for i in $(seq 30); do curl -fs http://127.0.0.1:8787/api/v1/health && exit 0; sleep 1; done
           docker logs ensemble; exit 1
+      - name: The one-command team server (ensemble deploy compose) comes up behind HTTPS
+        run: |
+          docker rm -f ensemble
+          python3 -m pip install --quiet .
+          ensemble deploy compose --domain localhost --image ensemble:ci --dir /tmp/srv
+          cd /tmp/srv && docker compose up -d
+          # Caddy serves "localhost" with its own local CA, so -k; a real domain gets a public certificate
+          for i in $(seq 60); do curl -fsk https://localhost/api/v1/health && exit 0; sleep 1; done
+          docker compose logs; exit 1
+
+  windows:
+    name: tests (windows-latest, py3.12; client side only, the daemon is POSIX)
+    runs-on: windows-latest
+    continue-on-error: true  # not yet seen green: no Windows machine to try it on before the first run
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Windows-specific checks
+        run: python -m pytest tests/unit/test_windows_ready.py -q
+      - name: Unit tests
+        run: python -m pytest tests/unit -q
+      - name: A hook runs from Git Bash, as Claude Code runs it, with a non-UTF-8 console
+        shell: bash
+        env:
+          PYTHONIOENCODING: cp1252
+        run: |
+          printf '{"session_id":"x","tool_name":"Read","cwd":"%s","prompt":"caf\xc3\xa9"}' "$PWD" | ensemble hook post-tool-use

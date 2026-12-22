@@ -84,7 +84,15 @@ class _Git:
 
     def run(self, *args: str, timeout: float = 120.0) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["git", *args], cwd=self.root, env=self.env, capture_output=True, text=True, timeout=timeout, check=False
+            ["git", *args],
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
         )
 
     def ok(self, *args: str) -> str:
@@ -447,7 +455,15 @@ def _test(root: str, command: str, timeout: float) -> int | None:
     try:
         # the team's own command (committed, or typed here): the same trust as the tests it runs
         ran = subprocess.run(  # noqa: S602
-            command, shell=True, cwd=root, capture_output=True, text=True, timeout=timeout, check=False
+            command,
+            shell=True,
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         out(style.red(f"✗ The tests took longer than {int(timeout)} s"))

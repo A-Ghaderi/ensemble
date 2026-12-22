@@ -20,6 +20,7 @@ CLIENT_SIDE = (
     "compat",
     "domain",
     "humanize",
+    "locks",
     "paths",
     "redact",
     "untrusted",

@@ -14,7 +14,16 @@ DEFAULT_TIMEOUT = 2.0
 def run(*args: str, cwd: str | None = None, timeout: float = DEFAULT_TIMEOUT) -> str | None:
     """stdout of ``git <args>`` (unstripped), or ``None`` on any failure."""
     try:
-        result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False)
+        result = subprocess.run(
+            ["git", *args],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
     except (OSError, subprocess.SubprocessError):
         return None
     return result.stdout if result.returncode == 0 else None

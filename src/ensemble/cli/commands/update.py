@@ -122,7 +122,15 @@ def installed_commit(python: str = sys.executable) -> str:
         "print(d.version, (u.get('vcs_info') or {}).get('commit_id', '')[:7])"
     )
     try:
-        result = subprocess.run([python, "-c", code], capture_output=True, text=True, timeout=30, check=False)
+        result = subprocess.run(
+            [python, "-c", code],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
     except (OSError, subprocess.SubprocessError):
         return ""
     return " ".join(result.stdout.split()) if result.returncode == 0 else ""

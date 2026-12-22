@@ -7,6 +7,7 @@ commands import lazily too: the server (``serve``) and the MCP server (``mcp``) 
 
 from __future__ import annotations
 
+import contextlib
 import sys
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
@@ -15,7 +16,22 @@ if TYPE_CHECKING:
     import argparse
 
 
+def utf8_streams() -> None:
+    """Read and write UTF-8 whatever the console's code page (Windows: cp1252 when piped, as hooks are).
+
+    Claude Code sends hooks UTF-8; a prompt in Persian or a path with an accent must not arrive mangled
+    or crash the hook, and ``✓`` must print. Undecodable bytes are replaced, never fatal."""
+    for name in ("stdin", "stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+        reconfigure = getattr(stream, "reconfigure", None)
+        if encoding != "utf8" and reconfigure is not None:
+            with contextlib.suppress(OSError, ValueError):
+                reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    utf8_streams()
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) == 2 and args[0] == "hook":
         from ..integrations.claude_code.entry import main as hook_main  # noqa: PLC0415 (the fast path)

@@ -440,6 +440,15 @@ team `nohup ensemble serve --port 8787 --db ~/ensemble.db > ~/ensemble.log 2>&1 
 token each time); members' tokens live in the database and survive restarts. Stop it with
 `kill $(lsof -ti tcp:8787 -sTCP:LISTEN)`; `ensemble down` only stops the server `ensemble up` started.
 
+**Windows.** The client side works: hooks, the MCP server, `join`, `land`, `report` and the rest of
+the CLI, with UTF-8 handled whatever the console's code page. What does not: the local daemon (it
+needs Unix sockets; without it hooks talk to the server directly, a little slower, and git sync runs
+only when you run `ensemble sync`), and `ensemble up`'s one-machine server is untested there; run the
+team server on Linux, macOS or Docker. Claude Code runs hooks through Git Bash on Windows: install
+Git for Windows, and set `CLAUDE_CODE_GIT_BASH_PATH` if Claude Code can't find it. The committed
+`.mcp.json` starts the server with `sh`, which Git Bash puts on `PATH`. WSL works like Linux. CI runs
+the unit tests on Windows; nobody has run a full team session on it yet.
+
 **What to commit.** For a team server: `.ensemble/config.json`, `.claude/settings.json` and `.mcp.json`
 (they hold no secrets or machine paths). For a one-machine setup made by `ensemble up`: nothing.
 

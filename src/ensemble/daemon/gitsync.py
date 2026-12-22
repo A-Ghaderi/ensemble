@@ -40,6 +40,7 @@ from typing import Any, Final
 
 from .. import __version__
 from ..client import ApiError, Client, Config
+from ..locks import try_lock
 from ..paths import REPO_CONFIG_DIR
 from . import signing
 
@@ -135,7 +136,14 @@ def publicly_readable(root: str, remote: str, timeout: float = 15.0) -> bool:
     """Whether anyone can read *remote* without credentials (then so could they read what git sync shares)."""
     try:
         url = subprocess.run(
-            ["git", "remote", "get-url", remote], cwd=root, capture_output=True, text=True, timeout=10, check=True
+            ["git", "remote", "get-url", remote],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            check=True,
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return False
@@ -853,22 +861,18 @@ def trust(project_id: str, name: str) -> bool:
 @contextlib.contextmanager
 def _locked(project_id: str, wait: float = 0.0) -> Any:
     """One round at a time per project on this machine (several checkouts' daemons share one project)."""
-    import fcntl  # noqa: PLC0415 (Unix only, like the daemon)
-
     path = os.path.join(data_home(), "sync", f"{project_id}.lock")
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     deadline = time.monotonic() + wait
     try:
         while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if try_lock(fd):
                 break
-            except OSError:
-                if time.monotonic() >= deadline:
-                    yield False
-                    return
-                time.sleep(0.1)
+            if time.monotonic() >= deadline:
+                yield False
+                return
+            time.sleep(0.1)
         yield True
     finally:
         os.close(fd)
