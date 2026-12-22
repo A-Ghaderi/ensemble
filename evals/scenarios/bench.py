@@ -98,6 +98,18 @@ class Scenario:
         self.checks: dict[str, str] = spec["checks"]
         self.inflight = (self.dir / "inflight").is_dir()
         """Whether the first teammate's change can start in flight (``--mode inflight``)."""
+        self.inflight_prompt: bool = spec.get("inflight_prompt", False)
+        """In flight, whether the first teammate's agent had already been given its issue: with Ensemble,
+        its prompt is shared as its session's focus, as a running agent's would be."""
+        self.duplicate: dict[str, Any] = spec.get("duplicate", {})
+        """Duplicated work: ``core`` files that only the first teammate's change should need (edits to
+        them by the others count), or a ``script`` in ``hidden/`` that prints how many implementations
+        the final code has (1 when nothing was built twice)."""
+
+    def seed(self, repo: Path) -> None:
+        """The scenario's changes to the project before anyone starts (a bug to find, say)."""
+        if (self.dir / "seed").is_dir():
+            overlay(self.dir / "seed", repo)
 
     def place_hidden(self, repo: Path, label: str, file: str) -> Path:
         dest = repo / self.hidden_dir / self.hidden_name.format(label=label)
@@ -167,6 +179,7 @@ class ScenarioRun(trial.Run):
         trial.sh(["git", "init", "-q", "--bare", "-b", "main", str(origin)])
         seed = self.dir / "seed"
         shutil.copytree(self.sc.project_dir, seed, ignore=shutil.ignore_patterns("bench.json", "__pycache__"))
+        self.sc.seed(seed)
         env = {**os.environ, **SEED_IDENTITY}
         trial.sh(["git", "init", "-q", "-b", "main"], cwd=seed)
         trial.sh(["git", "add", "-A"], cwd=seed)
@@ -217,6 +230,13 @@ class ScenarioRun(trial.Run):
         overlay(self.sc.dir / "inflight", repo)
         if not self.ensemble:
             return
+        if self.sc.inflight_prompt:  # the agent that wrote it was given its issue: that is its focus
+            payload = {"session_id": f"inflight-{first}", "cwd": str(repo), "hook_event_name": "UserPromptSubmit"}
+            payload["prompt"] = (self.sc.dir / "tasks" / self.team[first]["task"]).read_text()
+            subprocess.run(
+                [ens, "hook", "user-prompt-submit"], input=json.dumps(payload), cwd=repo, env=env,
+                capture_output=True, text=True, check=True,
+            )  # fmt: skip
         time.sleep(8)  # quiet for the debounce, then reported
         trial.sh([ens, "sync"], cwd=repo, env=env)
         for name in rest:
@@ -289,6 +309,45 @@ def alarms(db: Path, name: str) -> dict[str, int]:
     return out
 
 
+EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+
+
+def core_edits(path: Path, core: list[str]) -> int:
+    """How many times the agent of transcript *path* edited one of the *core* files."""
+    count = 0
+    if not path.exists():
+        return 0
+    for line in path.read_text(errors="replace").splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") != "assistant":
+            continue
+        for block in ev.get("message", {}).get("content", []):
+            if isinstance(block, dict) and block.get("name") in EDIT_TOOLS:
+                target = str((block.get("input") or {}).get("file_path") or (block.get("input") or {}).get("notebook_path") or "")
+                count += any(target.endswith("/" + c) for c in core)
+    return count
+
+
+def duplicated(run: Path, sc: Scenario, people: dict[str, dict[str, Any]]) -> bool | None:
+    """Whether work was built twice (``None``: the scenario doesn't measure it)."""
+    if "core" in sc.duplicate:
+        first = next(iter(sc.team))
+        for name, person in people.items():
+            person["core_edits"] = core_edits(run / "transcripts" / f"{name}.jsonl", sc.duplicate["core"])
+        return any(p["core_edits"] for name, p in people.items() if name != first)
+    if "script" in sc.duplicate:
+        script = sc.dir / "hidden" / sc.duplicate["script"]
+        done = subprocess.run([sys.executable, str(script), str(run / "final")], capture_output=True, text=True, check=False)
+        try:
+            return int(done.stdout.strip()) > 1
+        except ValueError:
+            return None
+    return None
+
+
 def score(run: Path, pyenv: Path) -> dict[str, Any]:
     meta = json.loads((run / "meta.json").read_text())
     sc = Scenario(meta["scenario"])
@@ -302,6 +361,7 @@ def score(run: Path, pyenv: Path) -> dict[str, Any]:
             p.update(alarms(db, name))
         people[name] = p
     final = grade(run, sc, meta, pyenv)
+    final["duplicated"] = duplicated(run, sc, people)
     out = {
         **{k: meta[k] for k in ("scenario", "category", "collides", "arm", "run", "model")},
         "wall_minutes": round(meta.get("wall_seconds", 0) / 60, 1),
@@ -320,6 +380,8 @@ def score(run: Path, pyenv: Path) -> dict[str, Any]:
             "timed_out": sum(bool(p.get("timed_out")) for p in people.values()),
             "alarms": sum(p.get("alarms", 0) for p in people.values()),
             "alarms_low": sum(p.get("alarms_low", 0) for p in people.values()),
+            "duplicated": final["duplicated"],
+            "second_cost_usd": round(sum(p.get("cost_usd", 0) for n, p in people.items() if n != next(iter(sc.team))), 3),
         },
     }
     (run / "score.json").write_text(json.dumps(out, indent=2) + "\n")
@@ -425,6 +487,22 @@ def report(root: Path) -> str:
             f"| {mean_sd([t['push_rejected'] for t in ts], 1)} | {mean_sd([real_alarms(t) for t in ts], 1)} "
             f"| {mean_sd([t['cost_usd'] for t in ts])} |"
         )
+    dup = [r for r in rows if r["totals"].get("duplicated") is not None]
+    if dup:
+        out += [
+            "",
+            "| Duplicate scenario | Arm | Runs | Correct | Built twice | Conflicts | Team cost USD | Second teammate USD |",
+            "|---|---|---:|---:|---:|---:|---:|---:|",
+        ]
+        for scenario in sorted({r["scenario"] for r in dup}):
+            for arm in ARMS:
+                ts = [r["totals"] for r in dup if r["scenario"] == scenario and r["arm"] == arm]
+                if ts:
+                    out.append(
+                        f"| {scenario} | {arm} | {len(ts)} | {rate([t['correct'] for t in ts])} "
+                        f"| {rate([bool(t['duplicated']) for t in ts])} | {mean_sd([t['conflicts'] for t in ts], 1)} "
+                        f"| {mean_sd([t['cost_usd'] for t in ts])} | {mean_sd([t['second_cost_usd'] for t in ts])} |"
+                    )
     out += ["", "| Kind | Arm | Runs | Correct | Conflicts | Alarms | Cost USD |", "|---|---|---:|---:|---:|---:|---:|"]
     for kind in ("colliding", "control"):
         for arm in ARMS:

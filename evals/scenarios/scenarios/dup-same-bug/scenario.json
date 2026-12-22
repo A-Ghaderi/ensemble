@@ -1,0 +1,11 @@
+{
+ "title": "Two bug reports, different symptoms, one cause: tax is truncated instead of rounded",
+ "category": "duplicate",
+ "project": "shop",
+ "collides": true,
+ "resume": 120,
+ "inflight_prompt": true,
+ "duplicate": {"core": ["shop/pricing.py"]},
+ "team": {"alice": {"task": "A.md", "start": 0}, "bob": {"task": "B.md", "start": 5}},
+ "checks": {"A": "test_A.py", "B": "test_B.py", "together": "test_together.py"}
+}

@@ -38,6 +38,7 @@ def validate(sc: Scenario) -> list[str]:
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp) / "base"
         shutil.copytree(sc.project_dir, base, ignore=shutil.ignore_patterns("bench.json", "__pycache__"))
+        sc.seed(base)
         if not run(sc.suite, base):
             problems.append("the project's tests fail on the starting code")
         for label, ok in checks(sc, base).items():

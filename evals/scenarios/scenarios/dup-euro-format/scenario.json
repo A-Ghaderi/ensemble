@@ -1,0 +1,11 @@
+{
+ "title": "Two features invent the same helper: euro amounts on invoices and in order summaries",
+ "category": "duplicate",
+ "project": "depot",
+ "collides": true,
+ "resume": 120,
+ "inflight_prompt": true,
+ "duplicate": {"script": "count_formatters.py"},
+ "team": {"alice": {"task": "A.md", "start": 0}, "bob": {"task": "B.md", "start": 5}},
+ "checks": {"A": "test_A.py", "B": "test_B.py", "together": "test_together.py"}
+}

@@ -157,6 +157,32 @@ With the fixes, Ensemble's extra cost over plain git here is 19% in colliding sc
 the control (5.9 turns per agent against the baseline's 6.4).
 
 
+## Duplicated work (written before running, 2026-12-22)
+
+Every scenario above gives teammates *different* issues that touch the same code. The waste that
+coordination should prevent, and that a capable agent can't avoid alone, is two agents building the
+same thing. Three scenarios test it, in-flight mode only: Alice's agent has been on her issue for a
+while (her change is written, not committed; with Ensemble her issue's first line is her session's
+focus, as a running agent's would be), and resumes after 2 minutes to finish and land.
+
+| Scenario | The duplication |
+|---|---|
+| dup-recurring | The same feature filed twice: Alice's spec for recurring tasks, Bob's issue quoting a user's complaint and the same design |
+| dup-same-bug | Two bug reports with different symptoms (a US receipt, an EU cart total) and one cause: tax truncated instead of rounded |
+| dup-euro-format | Two features that each need euro formatting (invoices, order summaries): one shared helper or two |
+
+**Measures.** *Correct* as above. *Built twice*: in dup-recurring and dup-same-bug, Bob's agent edited
+a file that only Alice's change needs (`planner/schedule.py`, `model.py`, `store.py`;
+`shop/pricing.py`); in dup-euro-format, the final code has more than one function writing euro amounts
+(`hidden/count_formatters.py`). *Team cost* and *Bob's cost*.
+
+**Hypothesis.** Plain git builds it twice in most runs, since Bob can't see Alice's uncommitted work.
+Ensemble builds it twice less often and costs less in total, with the same correctness. 5 runs per
+arm and scenario.
+
+**What would count against Ensemble:** built twice as often as plain git; or less duplication bought
+with wrong results; or a higher team cost with no less duplication.
+
 ## What this shows
 
 **Correctness: no difference, at best.** Plain git got all 142 of its runs right (Ensemble: 264 runs
