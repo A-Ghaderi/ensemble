@@ -17,7 +17,8 @@ Two modes. ``sprint``: everyone starts within seconds of each other on a fresh c
 take agents seconds, so most of the time one lands before the other has started). ``inflight``: the
 first teammate's change is already in their working tree, uncommitted (``scenarios/<id>/inflight``),
 as if their agent had been working for a while; the others start on top, and the first teammate's
-agent resumes after ``INFLIGHT_RESUME`` seconds to finish and land it. Use a separate ``--root`` per mode.
+agent resumes after ``INFLIGHT_RESUME`` seconds (or the scenario's ``resume``) to finish and land it.
+Use a separate ``--root`` per mode.
 
 The sweep resumes: runs that have a ``score.json`` are skipped. Agents' transcripts, each machine's
 Ensemble database and the final checkout stay in ``DIR/runs/<scenario>/<arm>-<n>``.
@@ -85,6 +86,11 @@ class Scenario:
         project = json.loads((self.project_dir / "bench.json").read_text())
         self.language: str = project["language"]
         self.test: str = spec.get("test", project["test"])
+        """What agents are told to run, and what ``ensemble land`` runs."""
+        self.suite: str = project.get("suite", self.test)
+        """The project's full suite, for grading (a project may tell agents to run only part of it)."""
+        self.resume: float = spec.get("resume", INFLIGHT_RESUME)
+        """In ``inflight`` mode, when the first teammate's agent picks its change back up (seconds)."""
         self.hidden_cmd: str = project["hidden_cmd"]
         self.hidden_dir: str = project["hidden_dir"]
         self.hidden_name: str = project["hidden_name"]
@@ -131,7 +137,7 @@ class ScenarioRun(trial.Run):
         self.team = {name: dict(spec) for name, spec in sc.team.items()}
         if mode == "inflight":
             first, *rest = self.team
-            self.team[first]["start"] = INFLIGHT_RESUME
+            self.team[first]["start"] = sc.resume
             for i, name in enumerate(rest):
                 self.team[name]["start"] = 5 * i
         self.pyenv = pyenv
@@ -246,7 +252,7 @@ def grade(run: Path, sc: Scenario, meta: dict[str, Any], pyenv: Path) -> dict[st
     trial.sh(["git", "clone", "-q", str(run / "origin.git"), str(repo)])
     log = trial.sh(["git", "log", "--format=%an", f"{meta['base']}..main"], cwd=repo).split()
     env = tool_env(pyenv)
-    suite = shell(sc.test, repo, env)
+    suite = shell(sc.suite, repo, env)
     checks = {}
     for label, file in sc.checks.items():
         dest = sc.place_hidden(repo, label, file)
