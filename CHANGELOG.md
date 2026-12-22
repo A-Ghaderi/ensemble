@@ -12,6 +12,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   `ensemble approvals` (`--require on` makes `land` wait for approval, team-wide) and
   `ensemble approve`; `ensemble inbox --peek` and `--dismiss`.
 - `ensemble land` exit code 8: an interface change waits for a person's approval.
+- `ensemble report`: the week in numbers. Conflicts predicted for you and whether they were avoided,
+  caught by `land` or happened anyway; warnings before edits and how often the agent then left the
+  edit; landings; the context Ensemble added to your agents in tokens and dollars; and the team's
+  warnings and collisions. Hooks, MCP tools and `land` keep a local record for it in
+  `.git/ensemble-ledger.jsonl` (sizes and paths only, never sent).
 
 ### Security
 - Found by the automated privacy check ([docs/EVALS.md](docs/EVALS.md#privacy-and-injection-checks)):

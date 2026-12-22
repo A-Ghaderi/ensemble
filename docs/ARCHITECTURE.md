@@ -155,6 +155,19 @@ per member, edits and the files most edited, intents started and completed, mess
 (`conflict.blocked`, `conflict.warned` at high severity, `merge.predicted`, `handoff.requested`); and the
 count of `safety.flagged`. Paths, names and titles only, never code.
 
+### 6.3b `ensemble report` and the local ledger
+
+Each hook invocation that shows the agent something or checks or records an edit, each MCP tool
+result, and each `ensemble land` attempt appends one JSON line to `ensemble-ledger.jsonl` in the
+repository's shared git dir (`client/ledger.py`): the event, the number of characters added to the
+agent's context, the path, the check's decision, and for landings the exit code, files and conflicted
+files. Never the text, never sent; writes swallow every error and the file drops its older half past
+4 MB. `ensemble report` (`cli/commands/report.py`) joins it with the server's digest and feedback
+summary: predicted conflicts (warned or blocked edits, predicted merge conflicts involving you) are
+matched with later landings of the same file to say *avoided*, *caught at landing*, *happened* or
+*not landed yet*; a warned edit counts as left when the same session didn't edit that file within
+10 minutes; context is converted at 4 characters a token.
+
 ### 6.4 Dashboard (served at `/`)
 
 Live (SSE) single-page app: team presence, sessions with focus + branch, intents board, claims

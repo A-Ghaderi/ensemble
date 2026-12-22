@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Any, Final, get_args, get_origin
 
 from ... import __version__
-from ...client import load_config
+from ...client import ledger, load_config
 from .tools import Doc, Tools
 
 if TYPE_CHECKING:
@@ -128,7 +128,7 @@ class _ToolFunction:
     ``__signature__``; it calls the tool with keyword arguments only.
     """
 
-    def __init__(self, method: Callable[..., str]) -> None:
+    def __init__(self, method: Callable[..., str], root: str | None = None) -> None:
         from pydantic import Field  # noqa: PLC0415 (lazy: pydantic ships with the SDK, see module docstring)
 
         signature = inspect.signature(method, eval_str=True)
@@ -137,9 +137,13 @@ class _ToolFunction:
         self.__name__ = method.__name__
         self.__doc__ = method.__doc__
         self._method = method
+        self._root = root
 
     def __call__(self, **arguments: Any) -> str:
-        return self._method(**arguments)
+        result = self._method(**arguments)
+        # what this put in the agent's context, for ``ensemble report`` (the size, never the text)
+        ledger.record(self._root, {"kind": "mcp", "tool": self.__name__, "chars": len(result)})
+        return result
 
 
 def _with_fields(annotation: Any, field: Callable[..., Any]) -> Any:
@@ -161,7 +165,7 @@ def build_server(tools: Tools) -> MCPServer:
     server = MCPServer(SERVER_NAME, instructions=INSTRUCTIONS, version=__version__)
     for name, spec in TOOL_SPECS.items():
         server.add_tool(
-            _ToolFunction(getattr(tools, name)),
+            _ToolFunction(getattr(tools, name), tools.root),
             name=name,
             description=spec.description,
             structured_output=False,

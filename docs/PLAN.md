@@ -20,7 +20,7 @@ Items are done in order; each lands with tests, docs and, where it changes agent
 2. **Humans in the loop.** *(done: see the README's VS Code section)* A VS Code panel: teammates' agents live (what each is doing, warnings), agent
    messages a person can answer, an approval step when an agent changes a shared interface, and a
    daily digest of what each agent did and what collided.
-3. **`ensemble report`.** A local weekly summary: conflicts predicted and avoided, warnings that changed
+3. **`ensemble report`.** *(done: see the README's "Is it worth it?")* A local weekly summary: conflicts predicted and avoided, warnings that changed
    a plan, extra tokens and cost. What a team needs to keep Ensemble on, and the pilot's data.
 4. **Breadth.** Function headers and imports for TypeScript, Go and Java at Python's depth; real trials
    with Codex, Cursor and Gemini CLI; Windows; a one-command team server (Docker).

@@ -118,10 +118,44 @@ ensemble msg sara "I'll take the API side"   # a message her agent sees on its n
 ensemble land                                # land your commits: wait your turn, rebase, test, push
 ensemble dashboard                           # the live dashboard
 ensemble feedback                            # rate warnings that were wrong; see how often they miss
+ensemble report                              # this week: conflicts predicted and avoided, and what it cost
 ensemble mute docs/ --for 2h                 # no warnings about docs/ for two hours (or --from NAME, --kind KIND)
 ensemble update                              # the latest version, installed the way you installed it
 ensemble help --all                          # everything else
 ```
+
+### Is it worth it? `ensemble report`
+
+```
+Ensemble report: the last 7 days  (this checkout and your team)
+
+Conflicts
+  3 predicted for you: 2 avoided (landed without a conflict), 0 caught by `land`, 1 happened anyway, 0 not landed yet
+    shop/cart.py  merge/warned with sara, 5d ago → avoided
+    …
+
+Warnings before an edit
+  58 edits checked: 4 warned (about 3 files), 1 blocked by a teammate's claim
+  After a warning, the agent did not make that edit 2 of 4 times
+
+Landings
+  6 `land` runs: 5 landed, 1 stopped at a rebase conflict, 0 stopped by Ensemble's checks, 0 by tests
+
+What it cost
+  ≈21,400 tokens of context added to your agents in 97 messages, ≈$0.06 at $3 per million input tokens
+  session briefings 9,800, updates after edits 6,100, checks before edits 3,900, MCP tool results 1,600
+  First reads only: later turns re-read this context, mostly from the prompt cache.
+
+The team
+  9 warnings; after 9 shown, agents acted on 4 (messaged, asked for a handoff, changed their plan) and …
+```
+
+The week in numbers, for deciding whether to keep Ensemble on (and the data a pilot reports). A
+conflict is *predicted* when your agent was warned or blocked before an edit, or a merge conflict was
+predicted between you and a teammate; *avoided* when you later landed that file without a conflict.
+The checkout's part comes from a local record in `.git/ensemble-ledger.jsonl` (sizes and paths, never
+text; never sent; `ensemble uninstall` deletes it); the team's part from the server. `--days 30` looks
+further back, `--price` sets the dollars per million input tokens, `--json` gives the raw numbers.
 
 ## Landing: `ensemble land`
 

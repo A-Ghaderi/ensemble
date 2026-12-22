@@ -16,11 +16,11 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, TypeVar
 
-from ...client import approvals, git
+from ...client import approvals, git, ledger
 from ...client.config import Config, load_config
 from ...client.errors import ApiError, Unreachable
 from ...client.landing import land_settings
@@ -115,6 +115,8 @@ class HookContext:
     root: str
     sessions: SessionCache
     agent: Agent = HOOKED_AGENT
+    note: dict[str, Any] = field(default_factory=dict)
+    """What this invocation did, for the local ledger (``ensemble report``): the edit's path, the check's decision."""
 
     @classmethod
     def create(cls, event: HookEvent, payload: HookPayload, cfg: Config, agent: Agent = HOOKED_AGENT) -> HookContext:
@@ -261,6 +263,7 @@ def on_pre_tool_use(ctx: HookContext) -> HookOutput | None:
     symbols = edits.pending_symbols(target.path, _read_text(target.absolute), target.tool, target.tool_input)
     result = ctx.with_session(lambda session_id: ctx.client.check(target.path, symbols, session_id))
     decision = result.get("decision")
+    ctx.note.update(path=target.path, decision=str(decision or "allow"))
     if decision == "deny":
         return deny_output(
             result.get("context") or f"[Ensemble] Edit to `{target.path}` is blocked by a teammate's claim."
@@ -278,6 +281,7 @@ def on_post_tool_use(ctx: HookContext) -> HookOutput | None:
         session_id = ctx.sessions.load()
         notes = local.updates(ctx.cfg, session_id) if session_id else None  # never the network for other tools
         return context_output(ctx.event, format_notifications(notes[:MAX_NOTIFICATIONS])) if notes else None
+    ctx.note.update(path=target.path, edit=True)
     content = _read_text(target.absolute)
     if content is None:
         change = edits.AppliedEdit([], 0, 0)
@@ -368,14 +372,29 @@ def run(event: str, payload: HookPayload, agent: Agent = HOOKED_AGENT) -> HookOu
     cfg = load_config(payload.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     if not cfg.complete:
         return None
+    ctx = HookContext.create(event, payload, cfg, agent)
+    output: HookOutput | None = None
     try:
-        return HANDLERS[event](HookContext.create(event, payload, cfg, agent))
+        output = HANDLERS[event](ctx)
     except ApiError as e:
         server_down = isinstance(e, Unreachable) or e.status >= 500
         if event == "pre-tool-use" and server_down and _fail_closed():
-            return deny_output(
+            output = deny_output(
                 f"[Ensemble] Coordination server unreachable ({e.detail}) and ENSEMBLE_FAIL_MODE=closed, so edits "
                 "are blocked. Start/fix the server (`ensemble doctor`) or unset ENSEMBLE_FAIL_MODE to fail open."
             )
-        debug(f"{event}: {e}")
-        return None
+        else:
+            debug(f"{event}: {e}")
+    _account(ctx, output)
+    return output
+
+
+def _account(ctx: HookContext, output: HookOutput | None) -> None:
+    """One ledger line when the agent was shown something or an edit was checked or made (never the text)."""
+    chars = ledger.output_chars(output)
+    if not chars and not ctx.note:
+        return
+    entry: dict[str, Any] = {"kind": "hook", "event": ctx.event, "chars": chars, **ctx.note}
+    if ctx.sessions.claude_session:
+        entry["session"] = ctx.sessions.claude_session
+    ledger.record(ctx.root, entry)

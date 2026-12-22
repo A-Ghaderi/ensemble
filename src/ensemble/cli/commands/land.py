@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ...client import approvals, git
+from ...client import approvals, git, ledger
 from ...client.config import load_config
 from ...client.landing import (
     DEFAULT_TEST_TIMEOUT,
@@ -118,7 +118,20 @@ def _target(g: _Git, onto: str | None, remote: str) -> str:
 # --------------------------------------------------------------------------- the command
 
 
+LEDGER_FILES = 200
+"""At most this many of a landing's files go in the local ledger."""
+
+
 def land(a: argparse.Namespace) -> int:
+    """Land, and note in the local ledger how it ended (``ensemble report``): the files, any conflicts."""
+    landing: dict[str, Any] = {}
+    code = _land(a, landing)
+    if "files" in landing:
+        ledger.record(landing.pop("root"), {"kind": "land", "code": code, **landing})
+    return code
+
+
+def _land(a: argparse.Namespace, landing: dict[str, Any]) -> int:
     root = project_root(git.toplevel(".") or ".")
     g = _Git(root)
     if g.run("rev-parse", "--git-dir").returncode != 0:
@@ -161,12 +174,14 @@ def land(a: argparse.Namespace) -> int:
         out(f"Nothing to land: {branch} has no commits that {remote}/{target} doesn't.")
         return LANDED
 
+    files = g.ok("diff", "--name-only", f"{remote}/{target}...HEAD").split("\n")
+    landing.update(root=root, files=[f for f in files if f][:LEDGER_FILES])
     if not _take_turn(lock, a.wait, timeout + 300 if test else DEFAULT_TTL):
         return NO_TURN
     try:
         for attempt in range(1, ATTEMPTS + 1):
             base = g.ok("merge-base", "HEAD", f"{remote}/{target}").strip()
-            code = _rebase(g, remote, target)
+            code = _rebase(g, remote, target, landing)
             if code is not None:
                 return code
             if not a.force:
@@ -229,7 +244,7 @@ def _since(held: Turn) -> str:
     return ago(held.at) if held.at else "a while ago"
 
 
-def _rebase(g: _Git, remote: str, target: str) -> int | None:
+def _rebase(g: _Git, remote: str, target: str, landing: dict[str, Any]) -> int | None:
     g.ok("fetch", "--quiet", remote, target)
     rebased = g.run("rebase", f"{remote}/{target}", timeout=600)
     if rebased.returncode == 0:
@@ -238,6 +253,7 @@ def _rebase(g: _Git, remote: str, target: str) -> int | None:
     if not conflicted:  # it failed for another reason: put things back as they were
         g.run("rebase", "--abort")
         raise CliError(f"git rebase failed: {(rebased.stderr or rebased.stdout).strip().splitlines()[-1:]}")
+    landing["conflicted"] = conflicted[:LEDGER_FILES]
     out(style.red(f"✗ Rebasing on {remote}/{target} conflicts in:"))
     for path in conflicted[:20]:
         out(f"    {path}")

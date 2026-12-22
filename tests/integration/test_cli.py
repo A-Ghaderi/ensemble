@@ -45,7 +45,7 @@ def test_parser_exposes_every_documented_command():
         "inbox", "decisions", "claim", "release", "intent", "intent-done", "msg", "decide", "check", "settings",
         "daemon", "statusline", "conflicts", "hook", "mcp", "token", "revoke", "join-code", "up", "down", "deploy",
         "run", "login", "alerts", "plan", "repo", "help", "update", "feedback", "demo", "sync", "mute", "unmute",
-        "privacy", "export", "forget", "land", "approvals", "approve", "digest", "panel",
+        "privacy", "export", "forget", "land", "approvals", "approve", "digest", "report", "panel",
     }  # fmt: skip
 
 

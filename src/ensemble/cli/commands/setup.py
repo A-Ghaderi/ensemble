@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ... import __version__, compat
-from ...client import ApiError, Client, Unreachable, git, load_config
+from ...client import ApiError, Client, Unreachable, git, ledger, load_config
 from ...client.config import REPO_NAME, Config, credentials_path
 from ...daemon import gitsync
 from ...domain import POLICIES
@@ -245,6 +245,11 @@ def uninstall(_: argparse.Namespace) -> int:
     others = [p for agent in agent_installer.AGENTS for p in agent_installer.uninstall(root, agent)]
     for path in others:
         done(f"Removed Ensemble from {os.path.relpath(path)}")
+    kept = ledger.path(root)
+    if kept and os.path.exists(kept):
+        os.remove(kept)
+        others.append(kept)
+        done("Removed the local record `ensemble report` reads")
     if not report.changed and not others:
         out("Nothing to remove.")
     return 0

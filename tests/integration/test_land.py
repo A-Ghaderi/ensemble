@@ -145,6 +145,23 @@ def test_a_conflict_stops_with_the_files_and_frees_the_turn(clone, remote, monke
     assert "a rebase is under way" in capsys.readouterr().err
 
 
+def test_each_landing_and_how_it_ended_goes_in_the_local_ledger(clone, monkeypatch):
+    from ensemble.client import ledger
+
+    alice, bob = clone("alice"), clone("bob")
+    _commit(alice, "return x * 0.2", "return x * 0.25", "alice: new rate")
+    _commit(bob, "return x * 0.2", "return x * 0.3", "bob: other rate")
+    _as(alice, monkeypatch)
+    assert cli.main(["land", "--no-test"]) == 0
+    _as(bob, monkeypatch)
+    assert cli.main(["land", "--no-test"]) == land_cmd.CONFLICT
+    assert cli.main(["land"]) == 2  # a rebase under way: no landing attempted, nothing recorded
+    (landed,) = ledger.read(str(alice))
+    assert (landed["kind"], landed["code"], landed["files"]) == ("land", 0, ["mod.py"])
+    (stopped,) = ledger.read(str(bob))
+    assert (stopped["code"], stopped["conflicted"]) == (land_cmd.CONFLICT, ["mod.py"])
+
+
 def test_failing_tests_push_nothing(clone, remote, monkeypatch, capsys):
     alice = clone("alice")
     _commit(alice, "return x * 0.2", "return x * 0.25", "alice: new rate")
