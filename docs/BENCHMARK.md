@@ -183,6 +183,58 @@ arm and scenario.
 **What would count against Ensemble:** built twice as often as plain git; or less duplication bought
 with wrong results; or a higher team cost with no less duplication.
 
+### Results (2026-12-22)
+
+Claude Sonnet 5.5, 5 runs per arm and scenario. Every one of the 45 runs was correct. Tables in
+[`evals/scenarios/results/dup/`](../evals/scenarios/results/dup/).
+
+| Built twice | Plain git | Ensemble, sweep 1 | Ensemble, sweep 2 (after the fixes below) |
+|---|---:|---:|---:|
+| dup-recurring | 5/5 | 2/5 | 3/5 |
+| dup-same-bug | 5/5 | 4/5 | 5/5 |
+| dup-euro-format | 2/5 | 0/5 | 1/5 |
+| **All** | **12/15** | **6/15** | **9/15** |
+| Team cost, mean of scenario means | $0.14 | $0.14 | $0.15 |
+
+**The measure changed after the first sweep.** The written measure (an edit tool touching a core file)
+missed Bob's fix whenever he wrote it from the shell: by it, plain git built the same bug twice in 0/5
+runs, while every one of those runs had Bob's fix land and Alice's conflict with it. The table counts
+an edit tool *or* a commit of Bob's on `origin/main` touching a core file; the reports keep the
+edit-tool-only column (plain git 6/15, Ensemble 5/15 and 8/15).
+
+**Against the hypothesis.** Ensemble built work twice less often (15/30 runs across both sweeps
+against 12/15), at the same cost and correctness. But not on the duplicated bug fix (9/10 against
+5/5), and with 5 runs per cell the difference between the two Ensemble sweeps is noise. What
+Ensemble gave, it gave through the session-start briefing and a message: Bob messaged Alice
+(`send_message`) in 13 of the 15 Ensemble runs without duplication and in 2 of the 15 with it.
+
+**What the transcripts showed, and what was changed (8c0d593).**
+- Every shared focus in this benchmark (and the earlier ones) was the prompt's context sentence
+  ("Everyone shares one remote …"), not the issue, because the focus skipped "You are …" but not the
+  context after it. It now takes the first sentence after a label like "Your issue:" or "## Task".
+- The same-code warning (Alice's unmerged change to `price_with_tax`) reached Bob in 3 of the 4
+  duplicated bug fixes and said only that the edits would conflict. It now names her work and asks the
+  agent to build on it if it does what the task needs.
+
+Both changes did what they were meant to (sweep 2 shares Bob's issue; the warning names Alice's work),
+and neither reduced duplication. The transcripts say why:
+- **Bob can't check.** Alice's change is uncommitted on her machine. Ensemble shares her focus, files
+  and symbols, never her code, so "is it the same fix?" has no answer Bob can read. His report:
+  "alice was editing `price_with_tax` for a similar issue … I didn't check whether their change does
+  the same thing."
+- **Shell edits pass the edit check.** A fix written with `python -c` or `sed -i` is reported after
+  the fact (the daemon sees the file change) but is never checked before, so the warning comes after
+  the work.
+- **Nobody to ask.** The prompt says there is no human; the protocol's other answer, "ask the user",
+  isn't open. Bob's final report mentions Alice in every Ensemble run: with a person reading, that is
+  where a duplicate gets caught, which this benchmark can't score.
+
+**What would count against Ensemble** did not happen: duplication was lower, correctness and cost
+equal. The hypothesis held for features (dup-recurring, dup-euro-format) and failed for the bug.
+The next lever is letting the second agent see the overlapping change itself (a teammate's changed
+lines of the function both touch), which sends code where Ensemble now sends names; it needs a
+decision on what may leave a machine before it is built.
+
 ## What this shows
 
 **Correctness: no difference, at best.** Plain git got all 142 of its runs right (Ensemble: 264 runs

@@ -64,6 +64,11 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
 
 ### Fixed
+- A prompt that gives context before its task ("You are …. Everyone works on `main`." then "Your
+  issue: …") shared its context as the session's focus; it now shares the first sentence after a
+  label such as "Your issue:" or "## Task".
+- A warning that a teammate is changing the same code now says what they are working on and asks the
+  agent to build on their work rather than write it again when it does the same thing.
 - Hooks against a server that hangs no longer wait their full timeout on every tool call: after one
   slow failure they skip the server for 30 s. Requests have an overall deadline (a server sending a
   byte at a time held a hook indefinitely), answers are capped at 16 MB, a non-JSON answer is a clean
