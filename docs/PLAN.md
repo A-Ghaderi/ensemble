@@ -22,7 +22,7 @@ Items are done in order; each lands with tests, docs and, where it changes agent
    daily digest of what each agent did and what collided.
 3. **`ensemble report`.** *(done: see the README's "Is it worth it?")* A local weekly summary: conflicts predicted and avoided, warnings that changed
    a plan, extra tokens and cost. What a team needs to keep Ensemble on, and the pilot's data.
-4. **Breadth.** Function headers and imports for TypeScript, Go and Java at Python's depth; real trials
+4. **Breadth.** *(code intelligence done: see [EVALS.md](EVALS.md#code-intelligence-per-language))* Function headers and imports for TypeScript, Go and Java at Python's depth; real trials
    with Codex, Cursor and Gemini CLI; Windows; a one-command team server (Docker).
 5. **Planning before work.** Use intents to order or split issues that touch the same code before
    anyone starts ("do B after A").

@@ -409,7 +409,7 @@ def test_signatures_are_headers_without_bodies():
     assert signatures(PY, "x.py", ["Invoice.total"]) == ["def total(self)"]
     assert signatures(PY, "x.py", []) == []
     multi = "def f(a,\n      b: int = 2,\n      ) -> str:\n    return ''\n"
-    assert signatures(multi, "m.py") == ["def f(a, b: int = 2, ) -> str"]
+    assert signatures(multi, "m.py") == ["def f(a, b: int = 2) -> str"]
     ts = "export async function load(url: string): Promise<Data> {\n  return fetch(url)\n}\n"
     assert signatures(ts, "a.ts") == ["export async function load(url: string): Promise<Data>"]
     go = "func (s *Server) Handle(w http.ResponseWriter, r *http.Request) {\n}\n"

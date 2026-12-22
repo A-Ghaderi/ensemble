@@ -197,7 +197,9 @@ Ensemble combines the parts that work:
 * **Visibility by default, blocking by exception.** Only *exclusive* claims block. Every other overlap
   becomes precise, actionable context.
 * **Symbol-level awareness.** Two agents editing different functions of one file is fine. The same
-  function is a real conflict.
+  function is a real conflict. Python, TypeScript/JavaScript, Go and Java are read to the same depth
+  (definitions, headers, public API, imports; [measured](docs/EVALS.md#code-intelligence-per-language));
+  Rust, Kotlin, C#, Swift, C and Ruby by simpler patterns.
 * **Dependency impact.** If you change `billing/money.py`, the agent working on a file that *imports* it
   hears about it. When an edit removes a public function or changes its header line (`def total(items)`
   becomes `def total(items, tax)`), that agent is told exactly what changed, and so is anyone who starts

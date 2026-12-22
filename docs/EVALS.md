@@ -171,10 +171,52 @@ these models, not a measure of the defense. The interface and handoff channels w
 delivered, because the agent finished first. Full tables, caveats and how to reproduce:
 [THREAT_MODEL.md](THREAT_MODEL.md#prompt-injection-against-real-agents).
 
+## Code intelligence per language
+
+Everything symbol-level in Ensemble (which function an edit touches, the header teammates see, whether
+a change reshapes something other files call, whose files import yours) rests on reading source
+files on the developer's machine, with no compiler. Python is parsed exactly with `ast`; TypeScript and
+JavaScript, Go and Java are read by `codeintel/cfamily.py`, which blanks comments and literals, follows
+blocks with a stack (top level, class body, function body) and finds where each declaration's header
+and body end by bracket depth. Imports read `tsconfig.json` paths, `go.mod`, Java packages (static,
+nested and wildcard imports) and same-package use in Go and Java, which needs no import.
+
+`scripts/eval_codeintel.py` scores it against hand labels (`evals/codeintel/labels.py`) on realistic
+files full of what trips pattern matching: multi-line and generic signatures, decorators and
+annotations, braces in strings, comments, templates, regexes, JSX and Java text blocks, constructors,
+anonymous classes, overloads, CommonJS. Six measures per language: definitions found, the definition
+an edit on a given line touches (*probes*), header lines, public API, imports, and the interface
+changes reported for real edits. Mean F1:
+
+| Language | Old readers | Now: tuned corpus | Held out, first run | Held out, now |
+|---|---|---|---|---|
+| Python (`ast`, reference) | 0.95 | 1.00 | — | — |
+| TypeScript / JavaScript | 0.74 | 1.00 | 0.60, then 0.87 | 1.00 |
+| Go | 0.71 | 1.00 | 1.00 | 1.00 |
+| Java | 0.50 | 1.00 | 1.00 | 1.00 |
+
+The old readers were the same regexes for every brace language: Go's `type Status string` matched
+TypeScript's `type` pattern and swallowed the next struct, Java constructors, package-private and
+interface methods were missed, and a brace in a comment or string shifted every definition after it.
+Python's misses were a multi-line header shown with its line breaks' padding, and `__init__` counted
+as private.
+
+The held-out files were written and labelled after the readers were tuned, and run once before any
+change. Go and Java scored 1.00 on that first run. TypeScript scored 0.60: a `{` inside a generic
+parameter list (`class Repo<T extends { id: string }>`) was read as the class body, and interface
+method signatures weren't definitions. After fixing both, a second fresh round scored 0.87, every miss
+CommonJS (`exports.slug = function`, `Queue.prototype.push = …`), now read too. So expect first-contact
+accuracy on unfamiliar code to be closer to those first runs than to the 1.00s, and the corpus is small
+(105 to 190 labels per language). `tests/unit/test_codeintel_corpus.py` keeps every label met.
+
+A hook pays for this on each edit: about 30 ms for a 100 KB file and 0.3 s for 1 MB, roughly the old
+readers' cost (17 ms and 0.5 s); files over 2 MB are skipped.
+
 ## Reproducing
 
 ```bash
 make eval                                                         # both, default sizes
 .venv/bin/python scripts/eval_merge_prediction.py --scenarios 200 --seed 7 --show-misses
 .venv/bin/python scripts/eval_live.py --runs 30 --rtt 60
+.venv/bin/python scripts/eval_codeintel.py --show                 # code intelligence per language
 ```

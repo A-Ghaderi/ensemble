@@ -12,6 +12,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   `ensemble approvals` (`--require on` makes `land` wait for approval, team-wide) and
   `ensemble approve`; `ensemble inbox --peek` and `--dismiss`.
 - `ensemble land` exit code 8: an interface change waits for a person's approval.
+- TypeScript/JavaScript, Go and Java are read to Python's depth: comments and literals no longer
+  confuse definitions; constructors, interface methods, overloads, decorators, JSX and CommonJS are
+  understood; public API follows each language (`export`, `private`; Go and Java package members
+  count); imports follow `tsconfig.json` paths, `go.mod` (the standard library is never mistaken for a
+  repo folder), Java static, nested and wildcard imports, and same-package use. Measured against hand
+  labels, including held-out files: [docs/EVALS.md](docs/EVALS.md#code-intelligence-per-language).
 - `ensemble report`: the week in numbers. Conflicts predicted for you and whether they were avoided,
   caught by `land` or happened anyway; warnings before edits and how often the agent then left the
   edit; landings; the context Ensemble added to your agents in tokens and dollars; and the team's

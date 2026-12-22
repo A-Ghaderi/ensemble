@@ -455,6 +455,6 @@ hook loads is standard-library only; and clients reach the server only over HTTP
 
 multiple server instances on the Postgres backend (live streams woken via LISTEN/NOTIFY) · SSO/OIDC · GitLab/Bitbucket
 equivalents of the GitHub App · filesystem events (FSEvents/inotify) instead of `git status` polling ·
-a Windows daemon (named pipes) · tree-sitter symbol extraction for all languages · per-directory
+a Windows daemon (named pipes) · structural readers for Rust, Kotlin, C# and Swift like those for TS/Go/Java · per-directory
 policies (CODEOWNERS-aware) · claims and predicted conflicts as gutter decorations in the VS Code
 extension (today: status bar and warnings).

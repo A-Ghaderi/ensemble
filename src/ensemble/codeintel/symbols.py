@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from ..paths import is_test_file, suffix
+from . import cfamily
 
 MAX_SYMBOLS = 20
 
@@ -27,6 +28,10 @@ class Definition:
     name: str  # qualified, e.g. "Invoice.total"
     start: int  # 1-based inclusive
     end: int  # 1-based inclusive
+    header: str | None = None
+    """Set by the structural readers (:mod:`.cfamily`); otherwise read from the lines when needed."""
+    public: bool | None = None
+    """Whether another file can reach it, when the reader knows; otherwise decided by the name."""
 
 
 # --------------------------------------------------------------------------- definitions
@@ -179,6 +184,9 @@ def definitions(source: str, path: str) -> list[Definition]:
         return defs if defs is not None else _indent_defs(source)
     if ext in (".rb", ".rake"):
         return _indent_defs(source)
+    lang = cfamily.language(ext)
+    if lang is not None:
+        return [Definition(f.name, f.start, f.end, f.header, f.public) for f in cfamily.read(source, lang)]
     return _brace_defs(source)
 
 
@@ -272,7 +280,7 @@ def signatures(source: str, path: str, names: Iterable[str] | None = None) -> li
     for d in definitions(source, path):
         if wanted is not None and d.name not in wanted:
             continue
-        header = _header(lines, d)
+        header = _header(lines, d) if d.public is None else d.header
         if not header or (python and not _PY_HEADER.match(header)):  # a constant's value is not a signature
             continue
         if header not in out:
@@ -293,6 +301,8 @@ def _header(lines: list[str], d: Definition) -> str:
             break
     header = re.sub(r"\s+", " ", " ".join(parts))
     header = re.sub(r"\s*(?::|\{)\s*$", "", header)
+    header = re.sub(r"\(\s+", "(", header)
+    header = re.sub(r",?\s+\)", ")", header)
     return header if len(header) <= MAX_SIGNATURE_CHARS else header[: MAX_SIGNATURE_CHARS - 1] + "…"
 
 
@@ -305,12 +315,26 @@ def _public_headers(source: str, path: str) -> dict[str, str]:
     python = suffix(path) in (".py", ".pyi")
     found: dict[str, str] = {}
     for d in definitions(source, path):
-        if any(part.startswith("_") for part in d.name.split(".")):
+        if d.public is not None:  # the reader knew (export, private, nesting)
+            if d.public and d.header:
+                found.setdefault(d.name, d.header)
+            continue
+        if any(part.startswith("_") and not _dunder(part) for part in d.name.split(".")):
             continue
         header = _header(lines, d)
         if header and _header_complete(lines, d) and not (python and not _PY_HEADER.match(header)):
             found.setdefault(d.name, header)
     return found
+
+
+def _dunder(name: str) -> bool:
+    """``__init__`` and friends: called from outside, despite the underscores."""
+    return len(name) > 4 and name.startswith("__") and name.endswith("__")
+
+
+def public_definitions(source: str, path: str) -> list[str]:
+    """Names of the definitions in *source* that other files could call (see :func:`_public_headers`)."""
+    return list(_public_headers(source, path))
 
 
 def _header_complete(lines: list[str], d: Definition) -> bool:
