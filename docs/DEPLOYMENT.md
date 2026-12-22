@@ -189,7 +189,7 @@ ensemble serve --db "postgresql://ensemble:$PGPASSWORD@db.internal/ensemble"   #
 ensemble serve --db pgserver:/var/lib/ensemble/pg                               # embedded: no server to run
 ```
 
-`pgserver:` runs a PostgreSQL 16 that comes in a pip wheel (macOS, Linux), keeps its data in that
+`pgserver:` runs a PostgreSQL 16 that comes in a pip wheel (macOS, Linux; Python 3.12 or older: no 3.13 wheels yet), keeps its data in that
 folder, and stops with Ensemble. The tables are created on first start, with the same schema as
 SQLite (it is generated from the SQLite migrations, so the two can't drift apart). The whole service
 test suite runs on both (`make test-postgres`). There is no tool to copy an existing SQLite database

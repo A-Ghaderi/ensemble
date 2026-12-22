@@ -41,7 +41,8 @@ server = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "pydantic>=2.6"]
 mcp = ["mcp>=2"]
 semantic = ["anthropic>=0.40"]
 github = ["cryptography>=42"]  # signs the GitHub App's JWTs
-postgres = ["psycopg[binary]>=3.1", "pgserver>=0.1.4"]  # Postgres storage; pgserver: Postgres binaries in a wheel
+# Postgres storage; pgserver: Postgres binaries in a wheel, for `pgserver:FOLDER` (no Python 3.13 wheels yet)
+postgres = ["psycopg[binary]>=3.1", "pgserver>=0.1.4; python_version < '3.13'"]
 all = ["ensemble-agents[server,mcp,semantic,github]"]
 # dev tools are bounded so a new release can't break CI overnight; bump deliberately
 dev = ["ensemble-agents[all]", "pytest>=8,<10", "httpx>=0.27", "ruff>=0.17,<0.18", "mypy>=2.5,<3", "build>=1.2", "twine>=6", "pyyaml>=6"]

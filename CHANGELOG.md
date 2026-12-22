@@ -64,6 +64,9 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
 
 ### Fixed
+- `pip install 'ensemble-agents[postgres]'` failed on Python 3.13: `pgserver` (the embedded Postgres)
+  has no 3.13 wheels. The extra now skips it there; `postgresql://` URLs work, and `pgserver:` says
+  it needs Python 3.12 or older.
 - A prompt that gives context before its task ("You are …. Everyone works on `main`." then "Your
   issue: …") shared its context as the session's focus; it now shares the first sentence after a
   label such as "Your issue:" or "## Task".

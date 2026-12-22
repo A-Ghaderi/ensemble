@@ -68,3 +68,24 @@ def test_the_suite_really_runs_on_postgres(db, team):
 
 def test_sqlite_stays_the_default(db):
     assert type(db) is Database or os.environ.get("ENSEMBLE_TEST_POSTGRES") == "1"
+
+
+@pytest.mark.parametrize(("version", "says"), [((3, 13, 0), "needs Python 3.12 or older"), ((3, 12, 7), "pip install")])
+def test_embedded_postgres_without_pgserver_says_what_to_do(monkeypatch, version, says):
+    """pgserver has no Python 3.13 wheels, so the ``postgres`` extra skips it there (pyproject.toml)."""
+    import types
+
+    from ensemble.server.storage import postgres
+
+    monkeypatch.setitem(__import__("sys").modules, "pgserver", None)  # an import of it fails
+    info = types.SimpleNamespace(major=version[0], minor=version[1])
+    monkeypatch.setattr(postgres, "sys", types.SimpleNamespace(version_info=_Version(version, info)))
+    with pytest.raises(RuntimeError, match=says):
+        postgres.PostgresDatabase.__new__(postgres.PostgresDatabase)._start_embedded("/nowhere")
+
+
+class _Version(tuple):
+    def __new__(cls, version, info):
+        made = super().__new__(cls, version)
+        made.major, made.minor = info.major, info.minor
+        return made

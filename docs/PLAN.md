@@ -51,7 +51,12 @@ Items are done in order; each lands with tests, docs and, where it changes agent
 ## Release bar
 
 - `make check` and the Postgres tests pass on macOS and Linux, Python 3.11–3.13, in CI.
+  *The CI matrix covers it (Python 3.10–3.13 on both, Postgres on both); unverified until the
+  first push.*
 - Agent trials: 3+ runs per arm; Ensemble never worse on correctness, and better on conflicts or rework.
+  *Met for rework (December 2026): built the same work twice in 6/15 and 9/15 runs against plain
+  git's 12/15, every run correct, same cost; not for the same bug reported twice. See
+  [BENCHMARK.md](BENCHMARK.md#duplicated-work-written-before-running-2026-12-22).*
 - Merge-prediction eval at or above its current F1; false alarms below an agreed rate.
 - Security review of signing, privacy and hook inputs, with every high finding fixed. *Done
   (December 2026): no high findings; mediums fixed. See [THREAT_MODEL.md](THREAT_MODEL.md).*

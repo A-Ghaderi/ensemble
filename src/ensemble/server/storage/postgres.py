@@ -24,6 +24,7 @@ import contextlib
 import json
 import re
 import sqlite3
+import sys
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -160,6 +161,11 @@ class PostgresDatabase(Database):
         try:
             import pgserver  # noqa: PLC0415 (optional dependency)
         except ImportError:
+            if sys.version_info >= (3, 13):
+                raise RuntimeError(
+                    "embedded Postgres (pgserver:) needs Python 3.12 or older: pgserver has no wheels for "
+                    f"{sys.version_info.major}.{sys.version_info.minor} yet. Use a postgresql:// URL instead."
+                ) from None
             raise RuntimeError("embedded Postgres needs: pip install 'ensemble-agents[postgres]'") from None
         self._embedded = getattr(pgserver, "get_server")(folder, cleanup_mode="stop")  # noqa: B009 (untyped)
         return str(self._embedded.get_uri())
