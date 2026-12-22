@@ -17,6 +17,10 @@ from ..domain import severity_rank
 
 Note = dict[str, Any]
 
+MAX_NOTES = 2000
+"""Undelivered notes kept: ones for sessions that never ask (ended, or another agent's) would otherwise
+pile up in a daemon that runs all week. The oldest go first; a hook shows at most 20 anyway."""
+
 
 class Inbox:
     def __init__(self) -> None:
@@ -52,6 +56,8 @@ class Inbox:
             target = self._staging if self._staging is not None else self._notes
             target[note_id] = dict(note)
             self.received += 1
+            while len(target) > MAX_NOTES:
+                del target[min(target)]  # ids grow with time: the smallest is the oldest
 
     def read(self, ids: list[int]) -> None:
         """Delivered or acknowledged elsewhere (another session, the dashboard, the CLI)."""

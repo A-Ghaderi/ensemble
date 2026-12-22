@@ -105,7 +105,7 @@ otherwise a lexical identifier-overlap fallback. Overlaps create notifications f
 
 ## 6. Integration surfaces
 
-### 6.1 Claude Code hooks (`ensemble hook <event>`; stdlib-only, ≤ 2 s timeout, fail-open)
+### 6.1 Claude Code hooks (`ensemble hook <event>`; stdlib-only, 2.5–5 s deadline, fail-open)
 
 | Hook | Behaviour |
 |---|---|

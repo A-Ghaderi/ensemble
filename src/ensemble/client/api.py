@@ -6,9 +6,13 @@ fail on a missing third-party dependency.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import http.client
 import json
 import os
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,6 +29,15 @@ USER_AGENT = f"ensemble-client/{__version__}"
 
 JSON = dict[str, Any]
 """A decoded JSON object, as returned by the API."""
+
+MAX_RESPONSE_BYTES: Final = 16 * 1024 * 1024
+"""The most of one answer a client reads (an export may ask for more): a broken or hostile server can't
+fill the memory of every hook."""
+OUTAGE_SECONDS: Final = 30.0
+"""How long a client that remembers outages (hooks) skips a server whose last failure cost time."""
+SLOW_FAILURE_SECONDS: Final = 1.0
+"""A failure that took at least this long is remembered; a refused connection costs nothing, so a
+restarted server is used again at once."""
 
 
 FREE_TEXT_KEYS = frozenset(
@@ -85,6 +98,39 @@ def incoming(value: Any) -> Any:
     return value
 
 
+class _TooLarge(OSError):
+    pass
+
+
+def _fetch(req: urllib.request.Request, timeout: float, max_bytes: int) -> bytes:
+    """The body of *req*'s answer, in at most *timeout* seconds overall and *max_bytes* bytes.
+
+    urllib's own timeout covers each read, not the request: a server that sends a byte now and then
+    would hold the caller for as long as it likes. The request runs in a daemon thread, so a hook
+    returns on time and exits; the thread ends with the process, or when the server finally stops.
+    """
+    box: dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (scheme checked in Client)
+                raw = resp.read(max_bytes + 1)
+            if len(raw) > max_bytes:
+                raise _TooLarge(f"answer larger than {max_bytes // (1024 * 1024)} MB")
+            box["raw"] = raw
+        except BaseException as e:  # handed to the caller as it is
+            box["error"] = e
+
+    worker = threading.Thread(target=work, name="ensemble-http", daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        raise TimeoutError(f"no complete answer within {timeout:g}s")
+    if "error" in box:
+        raise box["error"]
+    return bytes(box["raw"])
+
+
 class Client:
     def __init__(
         self, server: str, project_id: str = "", token: str = "", timeout: float = 10.0, repo: str = ""
@@ -97,10 +143,40 @@ class Client:
         self.timeout = timeout
         self.prefix = f"{repo}/" if repo else ""
         """In a project of several repositories, this one's paths are sent as ``<repo>/<path>``."""
+        self.outage_file: str | None = None
+        """Where a client that remembers outages (see :meth:`remember_outages`) notes the last slow failure."""
 
     @classmethod
     def from_config(cls, cfg: Config, timeout: float = 10.0) -> Client:
         return cls(cfg.server, cfg.project_id, cfg.token, timeout, repo=cfg.repo)
+
+    def remember_outages(self, directory: str) -> Client:
+        """After a failure that cost time (a server that hangs, a network that drops packets), fail at once
+        for :data:`OUTAGE_SECONDS` instead of waiting again: for hooks, which run before and after every
+        tool call. Any success forgets it."""
+        digest = hashlib.sha1(self.server.encode()).hexdigest()[:16]  # noqa: S324 (a file name)
+        self.outage_file = os.path.join(directory, f"down-{digest}")
+        return self
+
+    def _known_down(self) -> bool:
+        if not self.outage_file:
+            return False
+        try:
+            return time.time() - os.path.getmtime(self.outage_file) < OUTAGE_SECONDS
+        except OSError:
+            return False
+
+    def _note_outage(self, started: float) -> None:
+        if self.outage_file and time.monotonic() - started >= SLOW_FAILURE_SECONDS:
+            with contextlib.suppress(OSError):
+                os.makedirs(os.path.dirname(self.outage_file), exist_ok=True)
+                with open(self.outage_file, "w", encoding="utf-8"):
+                    pass
+
+    def _forget_outage(self) -> None:
+        if self.outage_file:
+            with contextlib.suppress(OSError):
+                os.remove(self.outage_file)
 
     # ----------------------------------------------------------- paths of a multi-repo project
     def to_project(self, path: str) -> str:
@@ -134,7 +210,10 @@ class Client:
         params: dict[str, Any] | None = None,
         token: str | None = None,
         timeout: float | None = None,
+        max_bytes: int = MAX_RESPONSE_BYTES,
     ) -> Any:
+        if self._known_down():
+            raise Unreachable(f"Ensemble server at {self.server} timed out moments ago; not waiting again yet")
         url = self.server + path
         if params:
             clean = {k: v for k, v in params.items() if v is not None}
@@ -150,20 +229,31 @@ class Client:
             headers["Authorization"] = f"Bearer {tok}"
         # The URL scheme is restricted to http(s) in __init__.
         req = urllib.request.Request(url, data=data, method=method, headers=headers)  # noqa: S310
+        started = time.monotonic()
         try:
-            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as resp:  # noqa: S310
-                raw = resp.read()
-                return incoming(json.loads(raw)) if raw else None
+            raw = _fetch(req, timeout or self.timeout, max_bytes)
         except urllib.error.HTTPError as e:
             try:
-                detail = json.loads(e.read() or b"{}").get("detail", e.reason)
-            except ValueError:
-                detail = str(e.reason)
+                parsed = json.loads(e.read(65536) or b"{}")
+            except (ValueError, OSError):
+                parsed = None
+            detail = parsed.get("detail", e.reason) if isinstance(parsed, dict) else str(e.reason)
             if isinstance(detail, list):  # pydantic validation errors
                 detail = "; ".join(f"{'.'.join(str(x) for x in d.get('loc', []))}: {d.get('msg')}" for d in detail)
             raise ApiError(e.code, incoming(str(detail))) from None
-        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
-            raise Unreachable(f"cannot reach Ensemble server at {self.server}: {getattr(e, 'reason', e)}") from None
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, http.client.HTTPException) as e:
+            self._note_outage(started)
+            reason = incoming(str(getattr(e, "reason", e)))[:200]  # it may quote the server's bytes
+            raise Unreachable(f"cannot reach Ensemble server at {self.server}: {reason}") from None
+        self._forget_outage()
+        if not raw:
+            return None
+        try:
+            return incoming(json.loads(raw))
+        except ValueError:
+            raise ApiError(
+                0, f"{self.server} answered with something that isn't Ensemble's JSON (a proxy or a login page?)"
+            ) from None
 
     def _object(self, method: str, path: str, body: Any = None, **kw: Any) -> JSON:
         result = self.request(method, path, body, **kw)
@@ -363,7 +453,9 @@ class Client:
         return self._list("GET", self._p("/feedback/mine"), params={"days": days})
 
     def export(self, everything: bool = False) -> JSON:
-        return self._object("GET", self._p("/export"), params={"all": "true" if everything else "false"})
+        return self._object(
+            "GET", self._p("/export"), params={"all": "true" if everything else "false"}, max_bytes=1024**3, timeout=120
+        )
 
     def forget(self, name: str = "") -> JSON:
         return self._object("POST", self._p("/forget"), {"name": name})

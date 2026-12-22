@@ -32,7 +32,7 @@ Items are done in order; each lands with tests, docs and, where it changes agent
 1. **Scenario benchmark.** *(done: see [BENCHMARK.md](BENCHMARK.md))* 20–30 scenarios, 3+ runs each, reported with variance: same lines, meaning,
    contract change, rename, dependency, a new caller with no test, and *control* tasks where nothing
    collides (false alarms, overhead), in more than one language.
-2. **Robustness.** Server down (fail-open), remote unreachable, clock skew, many worktrees, long
+2. **Robustness.** *(done: see [EVALS.md](EVALS.md#robustness))* Server down (fail-open), remote unreachable, clock skew, many worktrees, long
    sessions, a 100k-file repo with a hook-latency budget, fuzzed hook payloads and API, upgrades from
    every released database version.
 3. **Privacy and security, automated.** *(done: see [EVALS.md](EVALS.md#privacy-and-injection-checks))* Capture every byte that leaves the machine during a trial and

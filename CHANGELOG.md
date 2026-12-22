@@ -24,6 +24,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   sockets means "no daemon", not a crash; per-machine hook commands use forward slashes, which Git
   Bash keeps. A Windows CI job runs the unit tests. The daemon stays POSIX-only: see the README's
   *Windows* note.
+- Robustness tests (`tests/robustness/`): a server and a git remote failing in a dozen ways, clock
+  skew, upgrades from every schema version, every API operation fuzzed, a 100,000-file repository with
+  a hook latency budget, long sessions and many worktrees. Results: [docs/EVALS.md](docs/EVALS.md#robustness).
 - CI starts the one-command team server (`ensemble deploy compose`, then `docker compose up`) and
   checks its health over HTTPS.
 - `ensemble report`: the week in numbers. Conflicts predicted for you and whether they were avoided,
@@ -61,6 +64,19 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
 
 ### Fixed
+- Hooks against a server that hangs no longer wait their full timeout on every tool call: after one
+  slow failure they skip the server for 30 s. Requests have an overall deadline (a server sending a
+  byte at a time held a hook indefinitely), answers are capped at 16 MB, a non-JSON answer is a clean
+  error, and error text quoting a server's bytes is stripped of control characters.
+- `land` against a hanging remote printed a traceback after 120 s; git now gives up on a stalled
+  transfer after 30 s and `land` says why. Git sync and `land` keep a user's own `core.sshCommand`,
+  `GIT_SSH_COMMAND` or `GIT_SSH` (git sync used to replace it).
+- Git sync: a teammate whose clock runs behind no longer disappears, and a clock set back no longer
+  makes their new work look like a replay (snapshots carry a sequence number).
+- The server's 422 answer failed with a 500 on a lone surrogate in the request; validation errors no
+  longer quote the input.
+- The daemon's notes for sessions that never ask, and `hook.log`, are capped; the daemon's scans
+  space out in big repositories (at most 10% of a core).
 - Found by the scenario benchmark ([docs/BENCHMARK.md](docs/BENCHMARK.md)):
   - `ensemble land` stops once when teammates landed code, since your branch last met the remote, that
     imports files you changed (exit code 7): it rebased onto that code silently, and a test command

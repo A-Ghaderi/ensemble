@@ -43,6 +43,9 @@ ACTIVE_INTERVAL: Final = 1.0
 IDLE_INTERVAL: Final = 3.0
 ACTIVE_WINDOW: Final = 60.0
 """Poll every :data:`ACTIVE_INTERVAL` for this long after the last change, then slow down."""
+MAX_WATCH_SHARE: Final = 0.1
+"""The most of one CPU core the watcher's scans may take: in a big repository ``git status`` is slow,
+so the scans space out instead of keeping a core busy."""
 REPORT_MIN_INTERVAL: Final = 3.0
 REPORT_REFRESH: Final = 120.0
 """Recompute the working set this often even without local changes (``git fetch`` moves the base)."""
@@ -62,6 +65,12 @@ SHELL_EDIT_TOOL: Final = "shell"
 log = logging.getLogger("ensemble.daemon")
 BUILD: Final = compat.build()
 """The install this daemon started from: hooks restart a daemon left over from before an update."""
+
+
+def watch_interval(active: bool, scan_seconds: float) -> float:
+    """Seconds to the next scan: every second while files change, every three when quiet, and never so
+    often that scanning takes more than :data:`MAX_WATCH_SHARE` of the time."""
+    return max(ACTIVE_INTERVAL if active else IDLE_INTERVAL, scan_seconds / MAX_WATCH_SHARE - scan_seconds)
 
 
 class AlreadyRunning(Exception):
@@ -350,9 +359,10 @@ class Daemon:
 
     def _watch_loop(self) -> None:
         while not self.stopping.is_set():
+            started = time.monotonic()
             self.tick()
             active = self.clock() - self.last_change < ACTIVE_WINDOW
-            self.stopping.wait(ACTIVE_INTERVAL if active else IDLE_INTERVAL)
+            self.stopping.wait(watch_interval(active, time.monotonic() - started))
 
     def tick(self) -> None:
         """One watcher round: report settled external edits, refresh the workspace report if due."""

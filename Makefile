@@ -24,7 +24,7 @@ test:  ## Run the test suite
 	$(PY) -m pytest -q
 
 test-postgres:  ## The service tests on an embedded PostgreSQL (pip install -e ".[postgres]")
-	ENSEMBLE_TEST_POSTGRES=1 $(PY) -m pytest -q tests/server
+	ENSEMBLE_TEST_POSTGRES=1 $(PY) -m pytest -q tests/server tests/robustness/test_upgrades.py
 
 simulate:  ## Three simulated agents colliding and coordinating
 	$(PY) scripts/simulate.py --speed 0.3

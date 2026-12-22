@@ -80,20 +80,24 @@ class _Git:
 
     def __init__(self, root: str) -> None:
         self.root = root
-        self.env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": "true"}
+        self.env = {**gitsync.network_env(root, batch=False), "GIT_EDITOR": "true"}
 
     def run(self, *args: str, timeout: float = 120.0) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["git", *args],
-            cwd=self.root,
-            env=self.env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            check=False,
-        )
+        try:
+            return subprocess.run(
+                ["git", *args],
+                cwd=self.root,
+                env=self.env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            why = f"no answer within {int(timeout)} s (is the remote reachable?)"
+            return subprocess.CompletedProcess(["git", *args], 124, "", why)
 
     def ok(self, *args: str) -> str:
         done_ = self.run(*args)

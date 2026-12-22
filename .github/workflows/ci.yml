@@ -58,6 +58,20 @@ jobs:
       - name: Service tests on Postgres
         run: make test-postgres PY=python
 
+  big-repo:
+    name: hooks and daemon in a 100,000-file repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Latency budget
+        run: ENSEMBLE_TEST_BIG=1 python -m pytest -q tests/robustness/test_big_repo.py
+
   package:
     name: package (build, install, smoke test)
     runs-on: ubuntu-latest

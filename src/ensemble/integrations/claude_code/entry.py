@@ -22,6 +22,7 @@ from .events import EDIT_TOOLS, HookEvent
 from .render import HookOutput, context_output, format_notifications
 
 MAX_NOTIFICATIONS = 20
+MAX_DEBUG_LOG = 2_000_000
 
 
 class HookPayload(TypedDict, total=False):
@@ -49,7 +50,10 @@ def debug(message: str) -> None:
         return
     try:
         os.makedirs(config_home(), exist_ok=True)
-        with open(os.path.join(config_home(), "hook.log"), "a", encoding="utf-8") as f:
+        path = os.path.join(config_home(), "hook.log")
+        if os.path.exists(path) and os.path.getsize(path) > MAX_DEBUG_LOG:
+            os.replace(path, path + ".1")  # one older log kept, so the two together stay small
+        with open(path, "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n")
     except OSError:
         pass

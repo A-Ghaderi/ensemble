@@ -48,6 +48,8 @@ code at commit `fec9e50`. Report problems as [SECURITY.md](../SECURITY.md) says.
 | 14 | Alerts used to reach internal services (SSRF) | Only `https://hooks.slack.com/services/…` and Discord webhook URLs; redirects are not followed | `tests/server/test_alerts.py` |
 | 15 | Secrets on disk read by other users | Credentials file and signing key 0600 in 0700 folders, whatever the umask; the daemon socket 0600 in a 0700 folder; the local server binds 127.0.0.1 | `tests/unit/test_secrets_at_rest.py` |
 | 16 | Hidden text in Ensemble's own source ("Trojan Source") | No control, zero-width or direction characters in any shipped file | `tests/unit/test_no_hidden_characters.py` |
+| 17 | A broken or hostile server stalls or floods every agent | Each request has an overall deadline (a server that drips bytes can't hold a hook), answers are read up to 16 MB, an outage that cost time is skipped for 30 s, error text from the server is stripped of control characters | `tests/robustness/test_server_faults.py` |
+| 18 | Hostile input makes the server fail | Every operation fuzzed as every kind of caller; validation errors never quote the input back | `tests/robustness/test_api_fuzz.py` |
 
 ## Prompt injection against real agents
 

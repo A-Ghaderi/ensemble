@@ -21,7 +21,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, TypeVar
 
 from ...client import approvals, git, ledger
-from ...client.config import Config, load_config
+from ...client.config import Config, config_home, load_config
 from ...client.errors import ApiError, Unreachable
 from ...client.landing import land_settings
 from ...codeintel import extract_imports
@@ -135,7 +135,8 @@ class HookContext:
         with the daemon live, edit and prompt hooks never do."""
         from ...client.api import Client  # noqa: PLC0415
 
-        return Client.from_config(self.cfg, timeout=TIMEOUTS.get(self.event, DEFAULT_TIMEOUT))
+        client = Client.from_config(self.cfg, timeout=TIMEOUTS.get(self.event, DEFAULT_TIMEOUT))
+        return client.remember_outages(config_home())
 
     def register(self) -> str:
         """Upsert the Ensemble session for this Claude session (idempotent server-side)."""

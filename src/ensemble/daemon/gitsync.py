@@ -238,6 +238,36 @@ class Untrusted(SyncError):
 # --------------------------------------------------------------------------- git
 
 
+STALL_SECONDS: Final = 30
+"""A fetch or push that moves (almost) nothing for this long has stalled: git gives up on it."""
+
+
+def network_env(root: str, *, batch: bool) -> dict[str, str]:
+    """The environment for git commands that reach the remote: they never prompt for a password and give
+    up on a remote that stopped answering, instead of hanging until a timeout kills them.
+
+    *batch*: ssh may not ask anything either (no passphrase): for background syncs. A user's own ssh
+    setup (``GIT_SSH_COMMAND``, ``GIT_SSH`` or ``core.sshCommand``: a key or a wrapper) is left alone.
+    """
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    env.setdefault("GIT_HTTP_LOW_SPEED_LIMIT", "1000")  # bytes per second, over...
+    env.setdefault("GIT_HTTP_LOW_SPEED_TIME", str(STALL_SECONDS))
+    if not (env.get("GIT_SSH_COMMAND") or env.get("GIT_SSH") or _ssh_command_configured(root)):
+        options = f"-o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax={STALL_SECONDS // 10}"
+        env["GIT_SSH_COMMAND"] = f"ssh {'-o BatchMode=yes ' if batch else ''}{options}"
+    return env
+
+
+def _ssh_command_configured(root: str) -> bool:
+    try:
+        found = subprocess.run(
+            ["git", "config", "--get", "core.sshCommand"], cwd=root, capture_output=True, timeout=5, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return bool(found.stdout.strip())
+
+
 class Transport:
     """The remote, through the ``git`` command (the user's own credentials, never a prompt)."""
 
@@ -245,8 +275,7 @@ class Transport:
         self.root = root
         self.remote = remote
         self.timeout = timeout
-        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
-        env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+        env = network_env(root, batch=True)
         # snapshot commits are Ensemble's, not the user's: no name or email of theirs goes into them
         env.update(
             GIT_AUTHOR_NAME="Ensemble",
@@ -422,8 +451,8 @@ def _recent_activity(
 
 
 def digest(snapshot: Mapping[str, Any]) -> str:
-    """What changed, ignoring the time it was taken."""
-    stable = {k: v for k, v in snapshot.items() if k != "at"}
+    """What changed, ignoring when it was taken and its place in the sequence."""
+    stable = {k: v for k, v in snapshot.items() if k not in ("at", "seq")}
     return hashlib.sha256(json.dumps(stable, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -445,6 +474,12 @@ class Mirror:
     edit_cursor: int = 0
     message_cursor: int = 0
     seen_at: float = 0.0
+    """The time in their latest snapshot, by their clock."""
+    seen_seq: int = 0
+    """The sequence number of their latest snapshot (0: none had one): an older one is a replay."""
+    offset: float | None = None
+    """This machine's clock minus theirs, measured on a snapshot known to be fresh: clocks differ, and a
+    teammate whose clock runs behind must not look away."""
     key: str = ""
     """The public key their snapshots are signed with, pinned the first time (``""``: unsigned so far)."""
     key_source: str = ""
@@ -469,13 +504,19 @@ def _hash(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def mirror(client: Client, me: str, mirror: Mirror, snap: Mapping[str, Any], now: float) -> None:
-    """Make this machine's server show the teammate's work as *snap* describes it."""
+def mirror(
+    client: Client, me: str, mirror: Mirror, snap: Mapping[str, Any], now: float, stale: bool | None = None
+) -> None:
+    """Make this machine's server show the teammate's work as *snap* describes it.
+
+    *stale*: the snapshot sat on the remote so long that its sessions are over. ``None`` judges by the
+    snapshot's own time, which is the teammate's clock (see :meth:`Syncer._mirror_one`)."""
     if snap.get("project") != mirror.project:
         mirror.forget_work()
         mirror.project = str(snap.get("project") or "")
     taken = float(snap.get("at") or 0)
-    stale = now - taken > STALE
+    if stale is None:
+        stale = now - taken > STALE
 
     # sessions: live ones copied (an idle one stays idle); gone or stale ones ended
     remote_sessions = {} if stale else {str(s["id"]): s for s in snap.get("sessions", []) if s.get("id")}
@@ -663,6 +704,9 @@ class Syncer:
         changed = digest(snapshot) != mine.get("digest")
         if not (force or changed or now - float(mine.get("published_at", 0)) >= KEEPALIVE):
             return
+        # replays are told by this number, not by the time: it only grows, even when the clock is set back,
+        # and starting from the time it stays ahead of snapshots from before a reinstall
+        snapshot["seq"] = max(int(mine.get("seq") or 0) + 1, int(now * 1000))
         payload = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()
         signature = signing.sign(payload)
         if signature is None:
@@ -676,7 +720,7 @@ class Syncer:
             report.problems.append(f"sharing your work failed: {error}")
             mine["error"] = str(error)
             return
-        mine.update(digest=digest(snapshot), published_at=now, error="")
+        mine.update(digest=digest(snapshot), published_at=now, seq=snapshot["seq"], error="")
         report.published = True
 
     def _mirror_all(self, state: dict[str, Any], report: Report) -> None:
@@ -685,6 +729,9 @@ class Syncer:
         except SyncError as error:
             report.problems.append(f"fetching teammates' work failed: {error}")
             return
+        now = self.clock()
+        fresh = 0 <= now - float(state.get("last_fetch") or -1e18) <= STALE
+        state["last_fetch"] = now
         mirrors = state.setdefault("mirrors", {})
         machine = machine_id()
         for name, commit in sorted(refs.items()):
@@ -709,7 +756,7 @@ class Syncer:
                 continue
             m = Mirror.load(mirrors.get(name) or {})
             try:
-                report.teammates[name] = self._mirror_one(name, commit, m)
+                report.teammates[name] = self._mirror_one(name, commit, m, fresh=fresh)
             except (SyncError, ApiError, ValueError, KeyError, TypeError, AttributeError) as error:
                 # a teammate's snapshot of the wrong shape (signed, so theirs) stops their mirror, nobody else's
                 m.error = str(error)[:300]
@@ -725,7 +772,9 @@ class Syncer:
         except (SyncError, ValueError):
             return ""
 
-    def _mirror_one(self, name: str, commit: str, m: Mirror) -> str:
+    def _mirror_one(self, name: str, commit: str, m: Mirror, fresh: bool = False) -> str:
+        """*fresh*: this machine fetched less than :data:`STALE` ago, so a commit new since then was pushed
+        since then, whatever the time in it says."""
         now = self.clock()
         if commit == m.commit:
             return "unchanged"  # a machine that stopped syncing: its sessions go idle here, as on a server
@@ -736,9 +785,15 @@ class Syncer:
             raise SyncError(f"the snapshot on {name}'s ref names {snap.get('member')!r}")
         authenticate(name, m, snap, raw, signature, committed_keys(self.transport, name))
         client = self._teammate(name, m)
-        mirror(client, self.me, m, snap, now)
+        taken = float(snap.get("at") or 0)
+        if fresh:
+            m.offset = now - taken
+        stale = not fresh and now - taken - (m.offset or 0.0) > STALE
+        mirror(client, self.me, m, snap, now, stale=stale)
         m.commit, m.error = commit, ""
-        m.seen_at = float(snap.get("at") or 0)
+        m.seen_at = taken
+        if isinstance(snap.get("seq"), int) and not isinstance(snap.get("seq"), bool):
+            m.seen_seq = int(snap["seq"])
         return "mirrored"
 
     def _teammate(self, name: str, m: Mirror) -> Client:
@@ -816,7 +871,13 @@ def authenticate(
             )
     elif signature and key and signing.verify(raw, signature, key) is False:
         raise Untrusted(f"the snapshot on {name}'s ref has a signature that doesn't match it, so it was ignored")
-    if m.key and float(snap.get("at") or 0) < m.seen_at:
+    seq = snap.get("seq")
+    if isinstance(seq, bool) or not isinstance(seq, int):
+        seq = None
+    if m.key and (
+        (seq is not None and seq <= m.seen_seq and m.seen_seq)
+        or (seq is None and (m.seen_seq or float(snap.get("at") or 0) < m.seen_at))
+    ):
         raise Untrusted(f"an older snapshot of {name}'s was pushed again (a replay?), so it was ignored")
     if signature and key:
         m.key, m.key_source = key, "committed" if committed is not None else "first use"
@@ -908,7 +969,7 @@ def describe(state: Mapping[str, Any], now: float) -> list[str]:
     lines = [f"git sync: last round {_ago(now - float(last))} ago"]
     for name, raw in sorted((state.get("mirrors") or {}).items()):
         m = Mirror.load(raw)
-        seen = f"work from {_ago(now - m.seen_at)} ago" if m.seen_at else "nothing yet"
+        seen = f"work from {_ago(now - m.seen_at - (m.offset or 0.0))} ago" if m.seen_at else "nothing yet"
         unsigned = " (unsigned)" if m.seen_at and not m.key else ""
         if m.key:
             unsigned = " (key committed)" if m.key_source == "committed" else " (key pinned on first use)"

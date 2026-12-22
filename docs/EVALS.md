@@ -212,6 +212,73 @@ accuracy on unfamiliar code to be closer to those first runs than to the 1.00s, 
 A hook pays for this on each edit: about 30 ms for a 100 KB file and 0.3 s for 1 MB, roughly the old
 readers' cost (17 ms and 0.5 s); files over 2 MB are skipped.
 
+## Robustness
+
+`tests/robustness/` puts each part where real setups break it, with a time or size budget where it
+matters. All of it runs in `make test`; the 100,000-file repository and the Postgres upgrades run in
+their own CI jobs. Measured on one Mac (Apple silicon), Python 3.11, December 2026.
+
+**The server failing.** A proxy in front of a real server fails on command: refused, reset, hanging,
+dripping a byte every half second, 500/503, bytes that aren't HTTP, an HTML login page, a 50 MB answer,
+a body that stops halfway. Every hook exits 0 and shows the agent nothing (fail-open; with
+`ENSEMBLE_FAIL_MODE=closed` edits are blocked under every "server down" case).
+
+| Failure | Before | Now |
+|---|---|---|
+| refused, reset, 500, 503, not HTTP, HTML | 0 s | 0 s |
+| hanging, or a body that stops halfway | each hook waited its full timeout (2.5–5 s), on every tool call all session | one hook waits; for 30 s after, hooks skip the server (0 s) |
+| a byte every half second | each hook was held as long as the server kept dripping (60 s in the test, killed at 5 min) | same as hanging: urllib's timeout is per read, so requests now have an overall deadline |
+| a 50 MB answer | read whole into memory by every hook | at most 16 MB read (1 GB for `export`) |
+| an error message quoting the server's bytes | its terminal escapes reached the terminal | control characters stripped, as from any answer |
+| a 200 that isn't JSON (captive portal) | a raw `ValueError` in the CLI | "answered with something that isn't Ensemble's JSON" |
+
+Only failures that cost time open the 30 s window: a refused connection doesn't, so a restarted server
+is used at once, and any success closes it.
+
+**The git remote failing.** `land` against a hanging remote waited 120 s for `git fetch`, then died with
+a Python traceback; now git gives up on a transfer that stalls for 30 s (`GIT_HTTP_LOW_SPEED_*`, ssh
+`ServerAliveInterval`) and `land` says the remote didn't answer. Background syncs never prompt (ssh
+`BatchMode`); `land` still may, for a key's passphrase. A user's own `core.sshCommand`,
+`GIT_SSH_COMMAND` or `GIT_SSH` is no longer overridden: before, git sync replaced it, so a custom key
+or wrapper silently stopped working for git sync and the landing turn.
+
+**Clocks.** A team server uses only its own clock. Git sync judged a teammate's snapshot stale by the
+time inside it, their clock against yours: a teammate whose clock ran 15 minutes behind vanished from
+your view. Now a snapshot that arrived since a fetch less than 15 minutes ago is fresh whatever its time
+says, and that arrival measures the clock difference, which is used when you've been offline. Replays
+are told by a sequence number in each signed snapshot, not its time, so a clock set back (an NTP
+correction) no longer makes a teammate's new work look like a replay. The landing turn still compares
+an expiry time written by one machine with another's clock: a clock many minutes fast can take a live
+turn. Git still refuses the overlapping push and `land` rebases and retries, and the first holder can
+no longer free the new turn; `test_clock_skew.py` covers it.
+
+**Upgrades.** A database at each of the 10 earlier schema versions, with rows in every table, upgrades
+to the current one with every row kept, no broken foreign key, every row readable (a whole-project
+export) and the team able to carry on. On Postgres (support began at v9), a database upgraded step by
+step has exactly the tables and columns of a new one.
+
+**Hostile API input.** About 12,700 requests over all 50 operations, as admin, member, nobody and a
+forged token: wrong types, nesting 100,000 deep, 100 KB and invisible strings, path ids that aren't ids.
+No 500 and the server stays healthy. It found one: a lone surrogate (valid JSON, not encodable) made
+the 422 answer itself fail, because FastAPI quoted every invalid value back. Validation errors now name
+the field and the problem without quoting the input.
+
+**Size and time.**
+
+| | Measured | Budget in the tests |
+|---|---|---|
+| A hook in a 105,000-file repository (process start included) | 67–87 ms, the same as in a small one | median 0.5 s |
+| The daemon's `git status` scan there | 0.12 s; scans now space out to stay under 10% of a core | 2 s |
+| Server calls a hook makes, after a teammate's 20,000 edits | 4.9 ms (4.1 ms at the start); database 0.8 MB | 3× the start |
+| One daemon per worktree, 10 worktrees | 34 MB and 0.4% of a core each, idle | not tested (measured once) |
+
+Unbounded growth found and capped: undelivered notes in the daemon (now 2,000; a hook shows 20) and
+`hook.log` with `ENSEMBLE_DEBUG=1` (now 2 MB plus one older file). The ledger, outbox and daemon log
+were capped already.
+
+Not covered: a Windows machine (CI only), networks that corrupt data rather than drop it, a disk that
+fills up, and a real team's week, which is the pilot's job.
+
 ## Reproducing
 
 ```bash
@@ -219,4 +286,5 @@ make eval                                                         # both, defaul
 .venv/bin/python scripts/eval_merge_prediction.py --scenarios 200 --seed 7 --show-misses
 .venv/bin/python scripts/eval_live.py --runs 30 --rtt 60
 .venv/bin/python scripts/eval_codeintel.py --show                 # code intelligence per language
+.venv/bin/python -m pytest tests/robustness -q                    # robustness (ENSEMBLE_TEST_BIG=1: 100k files)
 ```
