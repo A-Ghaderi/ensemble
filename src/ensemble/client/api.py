@@ -12,7 +12,7 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, Final
 
 from .. import __version__
 from ..redact import redact
@@ -62,6 +62,26 @@ def outgoing(value: Any, salt: str) -> Any:
         return out
     if isinstance(value, list):
         return [outgoing(item, salt) for item in value]
+    return value
+
+
+_UNPRINTABLE: Final = dict.fromkeys(
+    [*range(0x09), 0x0B, 0x0C, *range(0x0E, 0x20), *range(0x7F, 0xA0), *range(0x200B, 0x2010),
+     *range(0x202A, 0x202F), *range(0x2060, 0x2065), *range(0x2066, 0x206A), 0xFEFF]
+)  # fmt: skip
+"""Control characters (terminal escapes) and invisible or direction-changing ones: never in a server's
+answer by design, so the server stores none, and the client drops any a server sends anyway."""
+
+
+def incoming(value: Any) -> Any:
+    """A server's answer with every string made printable (see ``_UNPRINTABLE``): what reaches a terminal,
+    an editor or an agent can't move the cursor, rewrite the screen, hide text or reverse its direction."""
+    if isinstance(value, str):
+        return value.translate(_UNPRINTABLE)
+    if isinstance(value, dict):
+        return {incoming(k): incoming(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [incoming(v) for v in value]
     return value
 
 
@@ -133,7 +153,7 @@ class Client:
         try:
             with urllib.request.urlopen(req, timeout=timeout or self.timeout) as resp:  # noqa: S310
                 raw = resp.read()
-                return json.loads(raw) if raw else None
+                return incoming(json.loads(raw)) if raw else None
         except urllib.error.HTTPError as e:
             try:
                 detail = json.loads(e.read() or b"{}").get("detail", e.reason)
@@ -141,7 +161,7 @@ class Client:
                 detail = str(e.reason)
             if isinstance(detail, list):  # pydantic validation errors
                 detail = "; ".join(f"{'.'.join(str(x) for x in d.get('loc', []))}: {d.get('msg')}" for d in detail)
-            raise ApiError(e.code, str(detail)) from None
+            raise ApiError(e.code, incoming(str(detail))) from None
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
             raise Unreachable(f"cannot reach Ensemble server at {self.server}: {getattr(e, 'reason', e)}") from None
 
@@ -374,6 +394,9 @@ class Client:
         return str(
             self._object("GET", self._p("/briefing"), params={"session_id": session_id}, timeout=timeout)["text"]
         )
+
+    def digest(self, hours: float = 24.0) -> JSON:
+        return self._object("GET", self._p("/digest"), params={"hours": hours})
 
     def events(self, after: int = 0, limit: int = 100) -> list[JSON]:
         return self._list("GET", self._p("/events"), params={"after": after, "limit": limit})

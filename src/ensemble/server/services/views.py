@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Final
+from typing import Final, Literal
 
 from ...domain import OPEN_INTENT_STATUSES
 from ...humanize import ago
 from ...untrusted import NOTICE, clip, quote
-from ..records import EventRecord, MemberRecord, TeamStatus
+from ..records import Digest, DigestCollision, DigestMember, EventRecord, MemberRecord, TeamStatus
 from .context import ServiceContext
 from .notifications import NotificationService
 from .projects import ProjectService
@@ -19,6 +19,21 @@ HOT_FILES: Final = 20
 STATUS_DECISIONS: Final = 20
 MAX_EVENTS: Final = 500
 BRIEFING_LIMIT: Final = 6000
+DIGEST_EVENTS: Final = 20000
+"""At most this many events are read for one digest (a day of a busy team is a few thousand)."""
+DIGEST_FILES: Final = 10
+DIGEST_COLLISIONS: Final = 50
+DIGEST_TYPES: Final = (
+    "edit",
+    "intent.declared",
+    "intent.completed",
+    "message",
+    "conflict.blocked",
+    "conflict.warned",
+    "merge.predicted",
+    "handoff.requested",
+    "safety.flagged",
+)
 
 PROTOCOL: Final = (
     "## Protocol\n"
@@ -77,6 +92,72 @@ class ViewService:
         if after <= 0:
             return self.store.events.latest(project_id, limit)
         return self.store.events.after(project_id, after, limit)
+
+    def digest(self, project_id: str, since: float) -> Digest:
+        """What each person's agents did since *since*, and where their work met someone else's.
+
+        Built from the event log, so it holds what the log holds: paths, names and intent titles, never
+        code. Titles are raw text (the caller quotes them for an agent, or shows them as plain text)."""
+        events = self.store.events.of_types(project_id, DIGEST_TYPES, since)
+        truncated = len(events) > DIGEST_EVENTS
+        events = events[-DIGEST_EVENTS:]
+        people: dict[str, DigestMember] = {}
+        touched: dict[str, dict[str, int]] = {}
+        collisions: list[DigestCollision] = []
+        flagged = 0
+
+        def person(name: str) -> DigestMember:
+            return people.setdefault(
+                name, {"name": name, "edits": 0, "files": [], "intents_done": [], "intents_started": 0, "messages": 0}
+            )
+
+        for e in events:
+            kind, actor, data = e["type"], e["actor"], e["payload"] or {}
+            if kind == "safety.flagged":
+                flagged += 1
+                continue
+            if actor is None:
+                continue
+            if kind == "edit":
+                person(actor)["edits"] += 1
+                files = touched.setdefault(actor, {})
+                path = str(data.get("path") or "")
+                files[path] = files.get(path, 0) + 1
+            elif kind == "intent.declared":
+                person(actor)["intents_started"] += 1
+            elif kind == "intent.completed":
+                person(actor)["intents_done"].append(str((data.get("intent") or {}).get("title") or ""))
+            elif kind == "message":
+                person(actor)["messages"] += 1
+            elif kind in ("conflict.blocked", "conflict.warned"):
+                others = sorted({str(c["member"]) for c in data.get("conflicts") or [] if c.get("member")} - {actor})
+                level: Literal["blocked", "warned"] = "blocked" if kind == "conflict.blocked" else "warned"
+                collisions.append(
+                    {"kind": level, "actor": actor, "path": str(data.get("path") or ""), "others": others,
+                     "at": e["created_at"]}
+                )  # fmt: skip
+            elif kind == "merge.predicted":
+                members = [str(m) for m in data.get("members") or []]
+                collisions.append(
+                    {"kind": "merge", "actor": actor, "path": str(data.get("path") or ""),
+                     "others": [m for m in members if m != actor], "at": e["created_at"]}
+                )  # fmt: skip
+            elif kind == "handoff.requested":
+                collisions.append(
+                    {"kind": "handoff", "actor": actor, "path": str(data.get("path") or ""),
+                     "others": [str(h) for h in data.get("holders") or []], "at": e["created_at"]}
+                )  # fmt: skip
+        for name, files in touched.items():
+            ranked = sorted(files.items(), key=lambda kv: (-kv[1], kv[0]))
+            people[name]["files"] = [path for path, _ in ranked[:DIGEST_FILES] if path]
+        return {
+            "since": since,
+            "until": self.ctx.now(),
+            "members": sorted(people.values(), key=lambda m: (-m["edits"], m["name"])),
+            "collisions": collisions[-DIGEST_COLLISIONS:],
+            "flagged": flagged,
+            "truncated": truncated,
+        }
 
     def last_event_id(self, project_id: str) -> int:
         return self.store.events.last_id(project_id)

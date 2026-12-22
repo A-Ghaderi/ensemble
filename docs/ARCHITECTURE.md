@@ -137,6 +137,24 @@ same `cwd` (i.e. the Claude Code session started by hooks in that directory), el
 `check` (for CI / pre-commit: exit 1 if changed files hit others' exclusive claims), `dashboard`,
 `doctor`, `hook`, `mcp`.
 
+### 6.3a VS Code panel (`editors/vscode/`)
+
+A tree view fed by one call, `ensemble panel --json`: live sessions with focus, branch and intents
+(`/status`), the member's unread notifications without marking them delivered (agents still get them),
+and shared interface changes on the branch with their approval state (local git, so it works with the
+server down). Actions run the CLI with argument lists (no shell), with teammate-controlled values after
+`--`: `msg` (reply), `inbox --dismiss` (ack), `approve --yes` (after a modal that shows the old and new
+headers), `digest` (opened as a plain-text document). Teammate text is shown only through native tree
+items, plain-string tooltips and dialogs: no webview, no Markdown, so it can't run script, load images or
+render links. `panel` passes every teammate string through `clean()`, and the client drops control and
+invisible characters from every server answer (`client/api.py` `incoming`). The view logic is in
+`model.js`, tested under JavaScriptCore (`tests/editors/`).
+
+**Digest** (`GET /digest?hours=`, `ViewService.digest`): an aggregation of the event log over the window:
+per member, edits and the files most edited, intents started and completed, messages sent; collisions
+(`conflict.blocked`, `conflict.warned` at high severity, `merge.predicted`, `handoff.requested`); and the
+count of `safety.flagged`. Paths, names and titles only, never code.
+
 ### 6.4 Dashboard (served at `/`)
 
 Live (SSE) single-page app: team presence, sessions with focus + branch, intents board, claims
@@ -259,7 +277,14 @@ against the lines the change adds (`git diff origin/<target> HEAD`); a match for
 from `origin/<target>` stops with who to ask (exit 6); one still defined there only warns. Then the incoming-users check: files added or changed between the branch's old merge-base and
 the new `origin/<target>`, not touched by the change, whose imports (the same resolvers as the import
 graph) include a file the change touches; any stop the landing once (exit 7), and the upstream commit is
-kept in `.git/ensemble-land-checked` so running `land` again goes on. Then the test command (`--test`, or `land.test` in `.ensemble/team.json`; exit 4 on failure,
+kept in `.git/ensemble-land-checked` so running `land` again goes on. Then, when `land.approve_interfaces`
+is true in `.ensemble/team.json` on the remote's branch or in the working tree, the approval check
+(`client/approvals.py`): public definitions whose header changed or that were removed between
+`origin/<target>` and `HEAD` (`interface_changes`), kept when another file mentions the name as a word at
+`origin/<target>` (`git grep -w`). Each is identified by a hash of path, symbol, old and new header, and
+must be in `.git/ensemble-approvals.json`, written by `ensemble approve` (which refuses when an agent's
+environment markers such as `CLAUDECODE` are set). A branch that turns the setting off adds a pseudo-change
+of its own. Any unapproved change stops the landing (exit 8); `--force` doesn't skip it. Then the test command (`--test`, or `land.test` in `.ensemble/team.json`; exit 4 on failure,
 with the last 40 lines), then `git push origin HEAD:<target>`, or a `--force-with-lease` push of the
 branch itself when it isn't the target. A push refused because someone pushed without `land` starts over
 from the rebase, up to 3 times. The turn is released in every case.

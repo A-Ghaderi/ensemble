@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **People in the loop**, in VS Code's new Ensemble panel: teammates' agents live, warnings and
+  messages for you with *Reply* and *Dismiss*, approval of your agents' changes to interfaces other
+  files use, and a daily digest. New commands: `ensemble panel`, `ensemble digest`,
+  `ensemble approvals` (`--require on` makes `land` wait for approval, team-wide) and
+  `ensemble approve`; `ensemble inbox --peek` and `--dismiss`.
+- `ensemble land` exit code 8: an interface change waits for a person's approval.
+
 ### Security
 - Found by the automated privacy check ([docs/EVALS.md](docs/EVALS.md#privacy-and-injection-checks)):
   - Secrets in messages, intent descriptions, claim reasons and other free text are now redacted on

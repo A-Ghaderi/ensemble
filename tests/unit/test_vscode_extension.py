@@ -19,6 +19,18 @@ def test_manifest_commands_are_registered() -> None:
 
 
 def test_extension_only_runs_documented_cli_commands() -> None:
-    code = (EXTENSION / "extension.js").read_text()
-    assert set(re.findall(r"ensemble\(\['(\w+)'", code)) == {"status", "check"}
-    assert "'dashboard'" in code
+    from ensemble.cli.app import build_parser
+
+    code = (EXTENSION / "extension.js").read_text() + (EXTENSION / "model.js").read_text()
+    lists = re.findall(r"(?:return|run\()\s*\[\s*'([\w-]+)'", code)  # argument lists start with the command
+    built = re.findall(r"jsonArgs\('([\w-]+)'", code)
+    run = {name for name in [*lists, *built] if not name.startswith("-")}
+    assert run == {"panel", "check", "msg", "inbox", "approve", "digest", "dashboard"}
+    parser = build_parser()
+    commands = next(a for a in parser._actions if a.dest == "command").choices
+    assert run <= set(commands)
+
+
+def test_the_panel_icon_is_shipped() -> None:
+    manifest = json.loads((EXTENSION / "package.json").read_text())
+    assert (EXTENSION / manifest["contributes"]["viewsContainers"]["activitybar"][0]["icon"]).is_file()

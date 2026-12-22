@@ -17,7 +17,7 @@ Items are done in order; each lands with tests, docs and, where it changes agent
    so it works with git sync and with a team server), then fetch, rebase, a check that the change adds
    no calls to functions a teammate is removing, the team's test command, push, and release. Waits for
    the turn while someone else lands; takes over a turn that expired. Agents are told to use it.
-2. **Humans in the loop.** A VS Code panel: teammates' agents live (what each is doing, warnings), agent
+2. **Humans in the loop.** *(done: see the README's VS Code section)* A VS Code panel: teammates' agents live (what each is doing, warnings), agent
    messages a person can answer, an approval step when an agent changes a shared interface, and a
    daily digest of what each agent did and what collided.
 3. **`ensemble report`.** A local weekly summary: conflicts predicted and avoided, warnings that changed

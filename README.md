@@ -297,13 +297,32 @@ even when no session is open. The same subject is posted once per dedupe window 
 Direct messages between members are never posted. Only Slack and Discord webhook URLs over HTTPS are
 accepted, and the URL is a secret: anyone with it can post to the channel.
 
-## In your editor (VS Code)
+## In your editor (VS Code): people in the loop
 
-[`editors/vscode/`](editors/vscode/) is a small extension with no dependencies. It shows who is
-active in the status bar and warns when the file you open is being worked on by a teammate, or is
-claimed. It runs the `ensemble` CLI of the clone, so it needs no settings of its own. To try it:
-`code --install-extension` on a package built with `npx @vscode/vsce package` in that folder, or open
-the folder in VS Code and press F5.
+[`editors/vscode/`](editors/vscode/) is a small extension with no dependencies. An **Ensemble** panel
+in the activity bar shows:
+
+* **Team:** every teammate's agents, live: what each is doing, its branch, the tasks it declared.
+* **For you:** warnings and messages your agents got. Answer a message with *Reply* (the sender's
+  agents get it as a message from you), or *Dismiss* it.
+* **Approve interface changes:** when your agent changes or removes a function other files use, it
+  waits here for you, showing the old and new signature and who uses it.
+* **Daily digest** (the history button): what each person's agents did in the last 24 hours, and
+  where their work collided. `ensemble digest` prints the same.
+
+The status bar shows who is active and what waits for you, and you're warned when the file you open
+is being worked on by a teammate, or is claimed. It runs the `ensemble` CLI of the clone, so it needs
+no settings of its own. To try it: `code --install-extension` on a package built with
+`npx @vscode/vsce package` in that folder, or open the folder in VS Code and press F5.
+
+**Approving interface changes.** A team turns it on with `ensemble approvals --require on` (it writes
+`.ensemble/team.json`; commit it). From then on, `ensemble land` pushes a change to a function other
+files use only after a person approved it, in the panel or with `ensemble approve` in their own
+terminal; `--force` doesn't skip it. An approval covers that exact change: if the agent changes the
+signature again, it waits again. Agents are told about it right after the edit, and
+`ensemble approve` refuses to run from an agent's shell, so a teammate's planted text can't talk an
+agent into approving. This keeps a person in the loop; it is not a lock against a program that runs
+as you and sets out to get around it.
 
 ## Policies
 

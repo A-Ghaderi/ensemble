@@ -401,6 +401,36 @@ class Briefing(TypedDict):
     text: str
 
 
+class DigestMember(TypedDict):
+    """What one person (and their agents) did in the digest's window."""
+
+    name: str
+    edits: int
+    files: list[str]
+    intents_done: list[str]
+    intents_started: int
+    messages: int
+
+
+class DigestCollision(TypedDict):
+    """Two people's work met: an edit warned or blocked, a predicted merge conflict, a handoff asked."""
+
+    kind: Literal["blocked", "warned", "merge", "handoff"]
+    actor: str | None
+    path: str
+    others: list[str]
+    at: float
+
+
+class Digest(TypedDict):
+    since: float
+    until: float
+    members: list[DigestMember]
+    collisions: list[DigestCollision]
+    flagged: int
+    truncated: bool
+
+
 class JoinCode(TypedDict):
     join_code: str
 

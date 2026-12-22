@@ -1,20 +1,59 @@
 {
   "name": "ensemble-vscode",
   "displayName": "Ensemble",
-  "description": "See who on your team (people and coding agents) is working where, and get warned before you edit their files.",
-  "version": "0.1.0",
+  "description": "See what your team's coding agents are doing, answer their messages, approve changes to shared interfaces, and get warned before you edit a teammate's files.",
+  "version": "0.2.0",
   "publisher": "ensemble",
   "license": "Apache-2.0",
-  "repository": { "type": "git", "url": "https://github.com/A-Ghaderi/ensemble" },
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Other"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/A-Ghaderi/ensemble"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
   "main": "./extension.js",
-  "activationEvents": ["workspaceContains:.ensemble/config.json"],
+  "activationEvents": [
+    "workspaceContains:.ensemble/config.json"
+  ],
   "contributes": {
     "commands": [
-      { "command": "ensemble.showTeam", "title": "Ensemble: Show Team" },
-      { "command": "ensemble.openDashboard", "title": "Ensemble: Open Dashboard" },
-      { "command": "ensemble.refresh", "title": "Ensemble: Refresh" }
+      {
+        "command": "ensemble.showTeam",
+        "title": "Ensemble: Show Team"
+      },
+      {
+        "command": "ensemble.openDashboard",
+        "title": "Ensemble: Open Dashboard"
+      },
+      {
+        "command": "ensemble.refresh",
+        "title": "Ensemble: Refresh",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "ensemble.digest",
+        "title": "Ensemble: Daily Digest",
+        "icon": "$(history)"
+      },
+      {
+        "command": "ensemble.reply",
+        "title": "Reply",
+        "icon": "$(reply)"
+      },
+      {
+        "command": "ensemble.dismiss",
+        "title": "Dismiss",
+        "icon": "$(check)"
+      },
+      {
+        "command": "ensemble.approve",
+        "title": "Approve\u2026",
+        "icon": "$(pass)"
+      }
     ],
     "configuration": {
       "title": "Ensemble",
@@ -31,6 +70,64 @@
           "description": "How often the team status is refreshed."
         }
       }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ensemble",
+          "title": "Ensemble",
+          "icon": "media/ensemble.svg"
+        }
+      ]
+    },
+    "views": {
+      "ensemble": [
+        {
+          "id": "ensemble.panel",
+          "name": "Team"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "ensemble.digest",
+          "when": "view == ensemble.panel",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ensemble.refresh",
+          "when": "view == ensemble.panel",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "ensemble.reply",
+          "when": "view == ensemble.panel && viewItem =~ /-reply$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "ensemble.dismiss",
+          "when": "view == ensemble.panel && viewItem =~ /^note/",
+          "group": "inline@2"
+        },
+        {
+          "command": "ensemble.approve",
+          "when": "view == ensemble.panel && viewItem =~ /^(change|approvals)$/",
+          "group": "inline@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "ensemble.reply",
+          "when": "false"
+        },
+        {
+          "command": "ensemble.dismiss",
+          "when": "false"
+        }
+      ]
     }
   }
 }

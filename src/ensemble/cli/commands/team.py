@@ -31,6 +31,8 @@ def register(r: Registry) -> None:
     p.add_argument("--all", action="store_true", help="include done/abandoned")
     p = r.add("inbox", inbox, "show (and mark delivered) your notifications", json=True)
     p.add_argument("--all", action="store_true", help="include already delivered")
+    p.add_argument("--peek", action="store_true", help="show without marking delivered (your agents still get them)")
+    p.add_argument("--dismiss", type=int, nargs="+", metavar="ID", help="mark these read: no agent is shown them")
     p = r.add("feedback", feedback, "rate a warning (useful or not), or see how often warnings missed", json=True)
     p.add_argument("ref", nargs="?", metavar="REF", help="the warning's reference, e.g. w12 or n34")
     p.add_argument("--useful", action="store_true", help="it was right and worth knowing")
@@ -224,7 +226,15 @@ def intents(a: argparse.Namespace) -> int:
 
 
 def inbox(a: argparse.Namespace) -> int:
-    notes = require_project().client.notifications(mark_delivered=True, include_delivered=a.all, limit=INBOX_LIMIT)
+    client = require_project().client
+    if a.dismiss:
+        res = client.ack(a.dismiss)
+        if a.json:
+            dump_json(res)
+        else:
+            done(f"Dismissed {len(a.dismiss)} notification(s)")
+        return 0
+    notes = client.notifications(mark_delivered=not a.peek, include_delivered=a.all, limit=INBOX_LIMIT)
     if a.json:
         dump_json(notes)
         return 0

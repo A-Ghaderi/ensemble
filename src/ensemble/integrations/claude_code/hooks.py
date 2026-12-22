@@ -20,9 +20,10 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, TypeVar
 
-from ...client import git
+from ...client import approvals, git
 from ...client.config import Config, load_config
 from ...client.errors import ApiError, Unreachable
+from ...client.landing import land_settings
 from ...codeintel import extract_imports
 from ...daemon import gitsync
 from ...domain import HOOKED_AGENT, Agent, severity_rank
@@ -295,15 +296,22 @@ def on_post_tool_use(ctx: HookContext) -> HookOutput | None:
         record["signatures"] = [redact(s) for s in change.signatures]
     if change.interface:  # which public definitions changed shape; headers only when they are shared
         record["interface"] = shared_interface(change.interface, ctx.cfg.pref("share_signatures", True))
+    note = None
+    if change.interface and land_settings(ctx.root).get(approvals.SETTING):
+        note = approvals.agent_note(ctx.root, target.path, change.interface)
     quick = ctx.via_daemon("record_edit", record)
     if quick is not None:
-        return context_output(ctx.event, quick)
+        return context_output(ctx.event, _joined(quick, note))
 
     def run(session_id: str) -> str:
         ctx.client.record_edit(session_id=session_id, **record)
         return ctx.team_updates(session_id)
 
-    return context_output(ctx.event, ctx.with_session(run))
+    return context_output(ctx.event, _joined(ctx.with_session(run), note))
+
+
+def _joined(text: str | None, note: str | None) -> str:
+    return "\n\n".join(part for part in (text, note) if part)
 
 
 def on_stop(ctx: HookContext) -> HookOutput | None:

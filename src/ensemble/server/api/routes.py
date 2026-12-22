@@ -23,6 +23,7 @@ from ..records import (
     DecisionRecord,
     DeclareIntentResult,
     DeliveredResult,
+    Digest,
     EventRecord,
     FeedbackRecord,
     FeedbackSummary,
@@ -380,6 +381,14 @@ def unmute(mute_id: int, member: MemberDep, ensemble: EnsembleDep) -> RemovedRes
 @project.get("/briefing")
 def briefing(member: MemberDep, ensemble: EnsembleDep, session_id: str | None = None) -> Briefing:
     return {"text": ensemble.views.briefing(member, session_id)}
+
+
+@project.get("/digest")
+def digest(
+    pid: str, member: MemberDep, ensemble: EnsembleDep, hours: Annotated[float, Query(gt=0, le=24 * 31)] = 24.0
+) -> Digest:
+    """What each person's agents did in the last *hours*, and where their work met."""
+    return ensemble.views.digest(pid, ensemble.views.ctx.now() - hours * 3600)
 
 
 @project.get("/events")

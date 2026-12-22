@@ -26,6 +26,7 @@ from .commands import (
     land,
     live,
     noise,
+    people,
     plan,
     privacy,
     quickstart,
@@ -58,7 +59,8 @@ OVERVIEW: Final = (
 GROUPS: Final = (
     ("Get started", ("up", "demo", "join", "login", "install", "repo")),
     ("Every day", ("status", "plan", "msg", "inbox", "dashboard", "who", "conflicts", "feedback", "mute", "unmute",
-                   "sync", "land")),
+                   "sync", "land", "digest")),
+    ("People in the loop", ("approvals", "approve", "panel")),
     ("Coordinating by hand (agents do this themselves)",
      ("intent", "intent-done", "intents", "claim", "release", "check", "decide", "decisions")),
     ("Team admin", ("settings", "alerts", "join-code", "revoke", "token")),
@@ -109,6 +111,7 @@ def build_parser() -> argparse.ArgumentParser:
         update,
         sync,
         land,
+        people,
     ):
         module.register(registry)
     p = registry.add("help", lambda a: _help(subcommands, a), "list commands, or explain one")

@@ -9,18 +9,21 @@
    only a warning), and that nothing teammates landed
    meanwhile imports a file the change touches: the tests run next may not reach their code, so ``land``
    stops once, names the files, and goes on when run again.
+   When the team asks for it (``approve_interfaces`` in ``.ensemble/team.json``), a change to a function
+   other files use goes out only once a person has approved it (:mod:`ensemble.client.approvals`).
 4. **Test** with the team's command (``.ensemble/team.json`` → ``land.test``, or ``--test``).
 5. **Push**, and give the turn back. A push refused because someone pushed without ``land`` starts
    again from step 2.
 
 Exit codes say what to do next: 0 landed (or nothing to land), 3 resolve the conflict, 4 fix the tests,
 5 the turn didn't come in time, 6 agree on the removed function first, 7 check the teammates' code that
-uses your change. 2 is an error in the setup.
+uses your change, 8 a person must approve an interface change. 2 is an error in the setup.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -28,11 +31,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ...client import git
+from ...client import approvals, git
 from ...client.config import load_config
 from ...client.landing import (
     DEFAULT_TEST_TIMEOUT,
     DEFAULT_TTL,
+    TEAM_FILE,
     LandingLock,
     Turn,
     land_settings,
@@ -42,12 +46,12 @@ from ...codeintel import imports
 from ...daemon import gitsync
 from ...domain import OPEN_INTENT_STATUSES
 from ...humanize import ago
-from ...paths import matches
+from ...paths import REPO_CONFIG_DIR, matches
 from ..context import CliError, project_root
 from ..output import done, me, out, style
 from . import Registry
 
-LANDED, CONFLICT, TESTS_FAILED, NO_TURN, REMOVED_IN_USE, USES_YOUR_CHANGE = 0, 3, 4, 5, 6, 7
+LANDED, CONFLICT, TESTS_FAILED, NO_TURN, REMOVED_IN_USE, USES_YOUR_CHANGE, NEEDS_APPROVAL = 0, 3, 4, 5, 6, 7, 8
 MAX_INCOMING = 500
 """At most this many files teammates landed meanwhile are read for imports."""
 CHECKED_FILE = "ensemble-land-checked"
@@ -171,6 +175,9 @@ def land(a: argparse.Namespace) -> int:
                     code = _check_incoming(g, remote, target, base)
                 if code is not None:
                     return code
+            code = _check_approved(g, remote, target)  # --force never skips a person's approval
+            if code is not None:
+                return code
             if test:
                 code = _test(root, test, timeout)
                 if code is not None:
@@ -365,6 +372,51 @@ def _check_incoming(g: _Git, remote: str, target: str, base: str) -> int | None:
         "it won't stop for these again."
     )
     return USES_YOUR_CHANGE
+
+
+def _team_setting(g: _Git, ref: str | None) -> bool:
+    """``approve_interfaces`` in team.json at *ref* (``None``: the working tree)."""
+    if ref is None:
+        return bool(land_settings(g.root).get(approvals.SETTING))
+    shown = g.run("show", f"{ref}:{REPO_CONFIG_DIR}/{TEAM_FILE}")
+    try:
+        data = json.loads(shown.stdout) if shown.returncode == 0 else {}
+    except ValueError:
+        return False
+    land = data.get("land") if isinstance(data, dict) else None
+    return bool(isinstance(land, dict) and land.get(approvals.SETTING))
+
+
+def _check_approved(g: _Git, remote: str, target: str) -> int | None:
+    """When the team asks for approval, stop until a person approved each shared interface change.
+
+    The setting is read from the remote as well, so a branch can't turn it off for its own landing:
+    turning it off is itself a change a person approves."""
+    upstream = f"{remote}/{target}"
+    on_remote, here = _team_setting(g, upstream), _team_setting(g, None)
+    if not (on_remote or here):
+        return None
+    found = approvals.changes(g.root, upstream, "HEAD")
+    if on_remote and not here:
+        cid = approvals.change_id(f"{REPO_CONFIG_DIR}/{TEAM_FILE}", approvals.SETTING, "true", "false")
+        turned_off = approvals.InterfaceChange(
+            cid, f"{REPO_CONFIG_DIR}/{TEAM_FILE}", approvals.SETTING, "setting", "approve_interfaces: true",
+            "approve_interfaces: false", [], cid in approvals.load(g.root),
+        )  # fmt: skip
+        found.append(turned_off)
+    waiting = approvals.pending(found)
+    if not waiting:
+        return None
+    out(style.red("✗ This changes interfaces other files use, and your team wants a person to approve that:"))
+    for c in waiting[:10]:
+        out(f"    [{c.id}] {approvals.describe(c)}")
+    if len(waiting) > 10:
+        out(f"    and {len(waiting) - 10} more")
+    out(
+        "  Nothing was pushed. Tell your user what changed and why; they approve it in VS Code's Ensemble panel "
+        f"or by running `{me()} approve` in their own terminal (agents can't approve). Then `{me()} land` again."
+    )
+    return NEEDS_APPROVAL
 
 
 def _defined_on(g: _Git, ref: str, symbol: str) -> bool:
