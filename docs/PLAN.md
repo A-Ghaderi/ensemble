@@ -35,7 +35,7 @@ Items are done in order; each lands with tests, docs and, where it changes agent
 2. **Robustness.** Server down (fail-open), remote unreachable, clock skew, many worktrees, long
    sessions, a 100k-file repo with a hook-latency budget, fuzzed hook payloads and API, upgrades from
    every released database version.
-3. **Privacy and security, automated.** Capture every byte that leaves the machine during a trial and
+3. **Privacy and security, automated.** *(done: see [EVALS.md](EVALS.md#privacy-and-injection-checks))* Capture every byte that leaves the machine during a trial and
    assert no function body, secret or full path is in it; red-team prompt injection through every
    channel (messages, intents, signatures, snapshots) and attempts to get around snapshot signing.
 4. **Release matrix in CI.** macOS, Linux, Windows; Python 3.11–3.13; several git and OpenSSH versions;

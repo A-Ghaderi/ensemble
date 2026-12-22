@@ -119,6 +119,44 @@ recognising an attack:
 real model follows an injected instruction with and without this framing. That needs API calls, and
 it is the next evaluation worth running.
 
+## Privacy and injection checks
+
+Two integration tests run a scripted session full of planted markers and inspect what comes out.
+
+**What leaves the machine** (`tests/integration/test_payload_privacy.py`). alice's session writes a
+function body, a comment, an API key, a GitHub token, a `.env` secret, an email, a card number, a
+pasted block and a home-folder path into prompts, edits, Bash commands, MCP tool calls, a CLI message
+and editor edits seen by the daemon. The test records:
+
+* every HTTP request body the client sends to a team server (ASGI middleware around the app), and
+* every object under `refs/ensemble` on the git remote, with git sync instead of a server,
+
+and fails if any marker, the repository's full path or the host name appears. A third run, with
+`ensemble privacy --prompts off --signatures off`, checks that no prompt text and no function header
+leave at all. The first run found four leaks to the team server: an API key in an intent
+description, a token in a message, the repository's path as the session's folder, and the host name
+(in the workspace report and the MCP session id). All four are fixed. The git-sync route was already
+clean, because the local server redacts before it builds the snapshot.
+
+**Injection through every channel** (`tests/integration/test_injection_channels.py`). bob writes the
+same attack (override phrases, a piped installer, `~/.ssh`, a fake `</system>` tag) into his prompt,
+session focus and branch, an intent's title and description, a claim reason, a message, a handoff
+request, a decision, a function header, and a finished intent's handoff note. alice then reads
+everything her agent would see: the session-start, prompt, pre-edit, post-edit and Stop hooks, and
+the MCP tools `team_status`, `inbox`, `check_conflicts`, `file_history` and `list_decisions`. The test
+checks that the attack reached her, but only inside `«…»` or backticks, that it was flagged, and
+that no role tag survived. It found that the MCP tools showed several of these fields unquoted. That
+is fixed.
+
+**Snapshot signing** (`tests/integration/test_git_sync.py`). Someone with push access writes a
+snapshot to alice's ref: unsigned, with a junk signature, with her real signature lifted from an
+earlier snapshot, with his own key swapped in, signed by a stranger's key, or an old snapshot of hers
+replayed. Every attempt is refused, and alice's machine notices that someone else wrote to her ref.
+
+**Not yet covered.** These tests check what the client sends, not what the server writes to its
+logs or database (the server keeps what it is told, after its own redaction). Whether a real model
+obeys an attack that arrives quoted and flagged is still unmeasured.
+
 ## Reproducing
 
 ```bash

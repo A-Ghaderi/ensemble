@@ -6,13 +6,16 @@ fail on a missing third-party dependency.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
 
 from .. import __version__
+from ..redact import redact
 from .config import Config
 from .errors import ApiError, Unreachable
 
@@ -22,6 +25,44 @@ USER_AGENT = f"ensemble-client/{__version__}"
 
 JSON = dict[str, Any]
 """A decoded JSON object, as returned by the API."""
+
+
+FREE_TEXT_KEYS = frozenset(
+    {"body", "title", "description", "message", "reason", "focus", "handoff_note", "note", "text", "summary"}
+)
+"""Fields people and agents write freely: secrets are redacted from them before they leave the machine."""
+FOLDER_KEYS = frozenset({"cwd", "root"})
+"""Fields naming a local folder: sent as an opaque id (the same folder, the same id), never the path."""
+PLACE_PREFIX = "dir:"
+
+
+def place(path: str, salt: str) -> str:
+    """A local folder as it leaves the machine: equal for the same folder in the same project, and
+    revealing neither the path nor the user name in it."""
+    if not path or path.startswith(PLACE_PREFIX):
+        return path
+    digest = hashlib.sha256(f"{salt}\0{os.path.realpath(path)}".encode()).hexdigest()
+    return PLACE_PREFIX + digest[:24]
+
+
+def outgoing(value: Any, salt: str) -> Any:
+    """*value* as it may leave the machine: secrets redacted from free text, folders made opaque, and
+    the machine's name left out."""
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for key, item in value.items():
+            if key in FREE_TEXT_KEYS and isinstance(item, str):
+                out[key] = redact(item)
+            elif key in FOLDER_KEYS and isinstance(item, str):
+                out[key] = place(item, salt)
+            elif key == "host" and isinstance(item, str):
+                out[key] = ""
+            else:
+                out[key] = outgoing(item, salt)
+        return out
+    if isinstance(value, list):
+        return [outgoing(item, salt) for item in value]
+    return value
 
 
 class Client:
@@ -82,7 +123,7 @@ class Client:
         data = None
         headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
         if body is not None:
-            data = json.dumps(body).encode()
+            data = json.dumps(outgoing(body, self.project_id or self.server)).encode()
             headers["Content-Type"] = "application/json"
         tok = self.token if token is None else token
         if tok:

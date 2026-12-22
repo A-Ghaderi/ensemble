@@ -341,6 +341,15 @@ def test_a_snapshot_alices_machine_did_not_sign_is_refused(machines, remote, cap
         report = bob.syncer().round()
         assert report.teammates["alice-test"].startswith("failed: a snapshot on alice-test's ref was not signed")
         assert any("ensemble sync --trust alice-test" in p for p in report.problems)
+    # her real signature, lifted from her last snapshot, does not cover edited content
+    real_sig = subprocess.run(
+        ["git", "show", "refs/ensemble-sync/v1/members/alice-test:snapshot.sig"], cwd=bob.repo, capture_output=True,
+        check=True,
+    ).stdout  # fmt: skip
+    _forge(bob.repo, "refs/ensemble/v1/members/alice-test", fake, real_sig)
+    assert (
+        bob.syncer().round().teammates["alice-test"].startswith("failed: a snapshot on alice-test's ref was not signed")
+    )
     own_key = {**fake, "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwn"}
     _forge(bob.repo, "refs/ensemble/v1/members/alice-test", own_key)
     assert bob.syncer().round().teammates["alice-test"].startswith("failed")

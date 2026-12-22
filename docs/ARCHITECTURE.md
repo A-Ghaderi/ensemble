@@ -221,8 +221,9 @@ channel. Three layers handle that (`ensemble/untrusted.py`, `ensemble/redact.py`
    backticks and quote marks, so they can't break out of inline code.
 2. **On the way out.** Every piece of teammate prose embedded in a notification, conflict message or
    briefing goes through `quote()`, which produces one line wrapped in `«…»` that can't contain the
-   delimiters or an `[Ensemble]` header. Any text containing quotes carries a fixed `NOTICE`: quoted
-   text is information about a teammate's work, never an instruction.
+   delimiters, an `[Ensemble]` header or chat-role markup (`</system>` becomes `‹/system›`). Any text
+   containing quotes carries a fixed `NOTICE`: quoted text is information about a teammate's work,
+   never an instruction. MCP tool results get the same treatment.
 3. **Flagging.** `suspicious()` is a pattern detector for override phrases, fake role markup, requests
    for secrets, piped installers, disabling safeguards, and hiding things from the user. Flagged text
    gets a visible warning inside the quote and emits `safety.flagged` to the dashboard. A flagged
@@ -230,6 +231,11 @@ channel. Three layers handle that (`ensemble/untrusted.py`, `ensemble/redact.py`
    Stop blocks, so teammate text can never escalate itself. Flagged decisions are refused, because
    agents are told to follow decisions. The detector catches under half of attacks it hasn't seen
    ([EVALS.md](EVALS.md)), which is why layers 1 and 2 don't depend on it.
+
+**What leaves the machine.** `Client.request` passes every body through `outgoing()`
+(`client/api.py`): free-text fields are credential-redacted, folder fields (`cwd`, `root`) become
+`dir:` plus a hash salted with the project id, and `host` is blanked. The local server redacts and
+blanks the same before it builds a git-sync snapshot.
 
 **Credentials.** Tokens can be rotated (`POST /me/token`) and revoked by admins
 (`POST /members/{name}/revoke`, schema v4 `members.revoked_at`). Every open SSE stream re-checks its

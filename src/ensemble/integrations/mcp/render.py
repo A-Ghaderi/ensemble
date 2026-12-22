@@ -13,7 +13,8 @@ from typing import Any, Final
 
 from ...client import ApiError, Unreachable
 from ...domain import severity_rank
-from ...humanize import ago, code_list, one_line, until
+from ...humanize import ago, code_list, until
+from ...untrusted import clip, code, quote
 
 Payload = Mapping[str, Any]
 """A JSON object as returned by the Ensemble HTTP API."""
@@ -97,8 +98,8 @@ def team_status(status: Payload, viewer: Viewer, *, member_name: str, unread: in
     if decisions:
         lines.append("\n## Team decisions (follow these)")
         for d in decisions[:12]:
-            body = f" — {one_line(d['body'], 160)}" if d.get("body") else ""
-            lines.append(f"- `{d['id']}` **{d['title']}**{body}")
+            body = f" — {quote(d['body'], 160)}" if d.get("body") else ""
+            lines.append(f"- `{d['id']}` {quote(d['title'], 200)}{body}")
 
     if unread:
         lines.append(f"\nYou have **{unread} unread notification(s)** — call `inbox`.")
@@ -111,8 +112,9 @@ def _sessions_section(sessions: Sequence[Payload], viewer: Viewer, now: float) -
         lines.append("- Nobody is active.")
     for s in sessions[:20]:
         who = "you (this session)" if s["id"] == viewer.session_id else viewer.who(s)
-        facts = (s.get("agent"), s.get("branch"), s.get("status"), ago(s.get("last_seen"), now))
-        focus = f" — {one_line(s['focus'], 160)}" if s.get("focus") else ""
+        branch = code(s["branch"], 80) if s.get("branch") else None
+        facts = (s.get("agent"), branch, s.get("status"), ago(s.get("last_seen"), now))
+        focus = f" — {quote(s['focus'], 160)}" if s.get("focus") else ""
         lines.append(f"- **{who}** [{', '.join(x for x in facts if x)}]{focus}")
     return lines
 
@@ -125,7 +127,7 @@ def _intents_section(intents: Sequence[Payload], viewer: Viewer, now: float) -> 
         scope = f" — files: {code_list(i.get('scope'))}" if i.get("scope") else ""
         syms = f"; symbols: {code_list(i.get('symbols'), 4)}" if i.get("symbols") else ""
         lines.append(
-            f"- `{i['id']}` [{i['status']}] **{viewer.who(i)}**: {i['title']}{scope}{syms} "
+            f"- `{i['id']}` [{i['status']}] **{viewer.who(i)}**: {quote(i['title'], 200)}{scope}{syms} "
             f"({ago(i.get('updated_at'), now)})"
         )
     return lines
@@ -139,7 +141,7 @@ def _claims_section(claims: Sequence[Payload], viewer: Viewer, now: float) -> li
         lines.append("- None.")
     for c in manual[:25]:
         sym = f" :: `{c['symbol']}`" if c.get("symbol") else ""
-        why = f" — {one_line(c['reason'], 100)}" if c.get("reason") else ""
+        why = f" — {quote(c['reason'], 100)}" if c.get("reason") else ""
         mode = c["mode"].upper() if c["mode"] == "exclusive" else c["mode"]
         lines.append(
             f"- `{c['pattern']}`{sym} — {viewer.who(c)} "
@@ -207,7 +209,7 @@ def intent_declared(
 
     *claim_conflicts* already reported as an intent overlap (same claim id) are not repeated.
     """
-    lines = [f'Intent declared: `{intent["id"]}` — "{intent["title"]}"']
+    lines = [f"Intent declared: `{intent['id']}` — {quote(intent['title'], 200)}"]
     if intent.get("scope"):
         lines.append(f"Files: {code_list(intent['scope'], 10)}")
     if claim_note:
@@ -224,7 +226,7 @@ def intent_declared(
 
 
 def intent_updated(intent: Payload, overlaps: Sequence[Payload], *, files_changed: bool) -> str:
-    lines = [f'Intent `{intent["id"]}` updated — "{intent["title"]}" [{intent["status"]}]']
+    lines = [f"Intent `{intent['id']}` updated — {quote(intent['title'], 200)} [{intent['status']}]"]
     if intent.get("scope"):
         lines.append(f"Files: {code_list(intent['scope'], 10)}")
     if files_changed:
@@ -239,7 +241,7 @@ def intent_updated(intent: Payload, overlaps: Sequence[Payload], *, files_change
 def intent_completed(intent: Payload, released: Sequence[str]) -> str:
     on = f" on {code_list(list(released))}" if released else ""
     return (
-        f'Intent `{intent["id"]}` "{intent["title"]}" marked done. Released {len(released)} claim(s){on}. '
+        f"Intent `{intent['id']}` {quote(intent['title'], 200)} marked done. Released {len(released)} claim(s){on}. "
         "Your summary was shared with the team."
     )
 
@@ -330,7 +332,7 @@ def inbox(notes: Sequence[Payload], now: float) -> str:
             + (f" ({refs})" if refs else "")
         )
         if n.get("body"):
-            lines.append(f"  {one_line(n['body'], 600)}")
+            lines.append(f"  {clip(n['body'], 600)}")  # quoted by the server already
     kinds = {n["kind"] for n in notes}
     if "handoff_request" in kinds:
         lines.append(
@@ -346,7 +348,7 @@ def inbox(notes: Sequence[Payload], now: float) -> str:
 def decision_recorded(decision: Payload) -> str:
     tags = f" [{', '.join(decision['tags'])}]" if decision.get("tags") else ""
     return (
-        f"Decision recorded: `{decision['id']}` — **{decision['title']}**{tags}. "
+        f"Decision recorded: `{decision['id']}` — {quote(decision['title'], 200)}{tags}. "
         "Shared with the whole team and future sessions."
     )
 
@@ -358,11 +360,10 @@ def decisions(rows: Sequence[Payload], query: str, now: float) -> str:
     lines = [f"## Team decisions ({len(rows)}){matching}"]
     for d in rows[:30]:
         tags = f" [{', '.join(d['tags'])}]" if d.get("tags") else ""
-        lines.append(
-            f"- `{d['id']}` **{d['title']}**{tags} — {d.get('member_name', '?')}, {ago(d.get('created_at'), now)}"
-        )
+        who = f"{d.get('member_name', '?')}, {ago(d.get('created_at'), now)}"
+        lines.append(f"- `{d['id']}` {quote(d['title'], 200)}{tags} — {who}")
         if d.get("body"):
-            lines.append(f"  {one_line(d['body'], 400)}")
+            lines.append(f"  {quote(d['body'], 400)}")
     return "\n".join(lines)
 
 
@@ -376,7 +377,7 @@ def file_history(history: Payload, viewer: Viewer, now: float) -> str:
     lines.append(f"\n### Claims ({len(claims)})")
     for c in claims[:10]:
         sym = f" :: `{c['symbol']}`" if c.get("symbol") else ""
-        why = f" — {one_line(c['reason'], 100)}" if c.get("reason") else ""
+        why = f" — {quote(c['reason'], 100)}" if c.get("reason") else ""
         lines.append(
             f"- {viewer.who(c)}: {c['mode']} ({c.get('source')}) on `{c['pattern']}`{sym}, expires "
             f"{until(c.get('expires_at'), now)} (`{c['id']}`){why}"
@@ -387,7 +388,7 @@ def file_history(history: Payload, viewer: Viewer, now: float) -> str:
     intents = history.get("intents") or []
     if intents:
         lines.append(f"\n### Intents covering it ({len(intents)})")
-        lines += [f"- `{i['id']}` [{i['status']}] {viewer.who(i)}: {i['title']}" for i in intents[:10]]
+        lines += [f"- `{i['id']}` [{i['status']}] {viewer.who(i)}: {quote(i['title'], 200)}" for i in intents[:10]]
 
     edits = history.get("recent_edits") or []
     lines.append(f"\n### Recent edits ({len(edits)})")

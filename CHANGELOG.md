@@ -5,6 +5,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- Found by the automated privacy check ([docs/EVALS.md](docs/EVALS.md#privacy-and-injection-checks)):
+  - Secrets in messages, intent descriptions, claim reasons and other free text are now redacted on
+    your machine; they were redacted only once they reached the server.
+  - A session's folder is sent as an opaque id instead of its full path, and the computer's host name
+    is no longer sent (it was in workspace reports and in the MCP server's session id).
+- Found by the injection check: the MCP tools showed a teammate's session focus, branch, claim
+  reasons, and intent and decision titles without quoting them, and without the notice that quoted
+  text is never an instruction. They are quoted now, and every tool result carries the notice.
+- Chat-role markup in teammate text (`</system>`, `<assistant>`, …) is defused before it is shown.
+
 Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the newcomer trial
 ([docs/NEWCOMER_TRIAL.md](docs/NEWCOMER_TRIAL.md)) and the semantic-conflict trial
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).

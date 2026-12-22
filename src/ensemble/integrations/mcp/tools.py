@@ -16,6 +16,7 @@ doubles as a heartbeat.
 from __future__ import annotations
 
 import functools
+import hashlib
 import os
 import socket
 import time
@@ -26,6 +27,7 @@ from typing import Annotated, Any, Concatenate, Final, Literal, ParamSpec, TypeV
 from ...client import ApiError, Client, Config, Unreachable, git, load_config
 from ...domain import BROADCAST_RECIPIENT, INTENT_CLAIM_MODES, IntentClaimMode, IntentStatus
 from ...paths import to_repo_pattern
+from ...untrusted import with_notice
 from . import render
 from .render import Payload
 
@@ -71,7 +73,7 @@ def _tool(method: Callable[Concatenate[Tools, P], str]) -> Callable[Concatenate[
         if not self.ensure_configured():
             return NOT_CONFIGURED
         try:
-            return method(self, *args, **kwargs)
+            return with_notice(method(self, *args, **kwargs))  # what quoted teammate text is, when there is some
         except ApiError as error:
             return render.api_error(error)
 
@@ -100,7 +102,8 @@ class Tools:
         self.cwd = os.path.abspath(cwd or os.getcwd())
         self.client = client or (Client.from_config(cfg) if cfg.complete else None)
         self.agent = agent or os.environ.get("ENSEMBLE_AGENT") or "mcp"
-        self.external_id = external_id or f"mcp-{os.getpid()}-{socket.gethostname()}"
+        machine = hashlib.sha256(socket.gethostname().encode()).hexdigest()[:10]  # the name stays here
+        self.external_id = external_id or f"mcp-{os.getpid()}-{machine}"
         self.clock = clock
         self._reload_config = reload_config
         self._session: Payload | None = None

@@ -17,6 +17,7 @@ from typing import Annotated, get_args, get_origin
 import pytest
 
 from ensemble.client import ApiError, Client, Config, Unreachable
+from ensemble.client.api import place
 from ensemble.integrations.mcp import render
 from ensemble.integrations.mcp.render import Viewer
 from ensemble.integrations.mcp.tools import NOT_CONFIGURED, Doc, Tools
@@ -97,7 +98,7 @@ def test_intent_declared_does_not_repeat_claim_overlaps():
         {"severity": "low", "message": "carol claims src/**", "claim_id": "clm_2"},
     ]
     out = render.intent_declared(intent, overlaps, claim_note="Claimed (soft) ...", claim_conflicts=conflicts)
-    assert out.splitlines()[:3] == ['Intent declared: `int_1` — "Refactor"', "Files: `src/a.py`", "Claimed (soft) ..."]
+    assert out.splitlines()[:3] == ["Intent declared: `int_1` — «Refactor»", "Files: `src/a.py`", "Claimed (soft) ..."]
     assert "## Claim overlaps\n- [low] carol claims src/**" in out
     assert out.count("bob claims src/a.py") == 1
     assert "- [medium] bob claims src/a.py (`clm_1`)" in out
@@ -152,8 +153,8 @@ def test_decisions_rendering():
     assert render.decisions([], "money", NOW) == "No team decisions matching 'money'."
     rows = [{"id": "dec_1", "title": "Use Decimal", "tags": ["billing"], "member_name": "alice", "created_at": NOW}]
     out = render.decisions(rows, " ", NOW)
-    assert out == "## Team decisions (1)\n- `dec_1` **Use Decimal** [billing] — alice, just now"
-    assert render.decision_recorded(rows[0]).startswith("Decision recorded: `dec_1` — **Use Decimal** [billing].")
+    assert out == "## Team decisions (1)\n- `dec_1` «Use Decimal» [billing] — alice, just now"
+    assert render.decision_recorded(rows[0]).startswith("Decision recorded: `dec_1` — «Use Decimal» [billing].")
 
 
 def test_claims_taken_and_refused():
@@ -184,12 +185,12 @@ def test_team_status_rendering():
     out = render.team_status(status, ME, member_name="me", unread=2, now=NOW)
     assert out.startswith('# Team status — project "shop" (policy: strict)\nYou are **me**; your session: `ses_mine`.')
     assert "- **you (this session)** [mcp, active, just now]" in out
-    assert "- **bob** [main, never] — cart totals" in out
+    assert "- **bob** [`main`, never] — «cart totals»" in out
     assert "## Intents (0)\n- None declared." in out
     assert "## Claims (1)\n- `src/db/**` — bob (EXCLUSIVE, expires no expiry; id `clm_1`)" in out
     assert "- Being edited right now: `src/a.py` (you)" in out
     assert "- `src/a.py` — 3 edits by bob (last 2h ago)" in out
-    assert "- `dec_1` **Use Decimal** — never float" in out
+    assert "- `dec_1` «Use Decimal» — «never float»" in out
     assert out.endswith("You have **2 unread notification(s)** — call `inbox`.")
 
 
@@ -203,7 +204,7 @@ def test_file_history_rendering():
     }
     out = render.file_history(history, ME, NOW)
     assert "### Claims (0)\n- None." in out
-    assert "- `int_1` [active] you: Cart" in out
+    assert "- `int_1` [active] you: «Cart»" in out
     assert "### Recent edits (0)\n- None recorded." in out
     assert out.endswith("### Imported by\n`src/checkout.py`")
     assert "### Imports" not in out
@@ -467,7 +468,8 @@ def test_session_resolution_falls_back_to_own_session(env):
     st = env.client("bob").status()
     own = next(s for s in st["sessions"] if s["id"] == sid)
     assert own["agent"] == "mcp"
-    assert own["cwd"] == env.roots["bob"]
+    assert own["cwd"] == place(env.roots["bob"], env.pid)  # the folder, never its path
+    assert env.roots["bob"] not in str(st)
     # cached, and re-upserting after the TTL resumes the same session
     assert bob.session_id() == sid
     bob._resolved_at -= 3600

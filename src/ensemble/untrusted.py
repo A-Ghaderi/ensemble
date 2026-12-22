@@ -151,6 +151,13 @@ def prose(text: str) -> str:
     return out.replace(OPEN, '"').replace(CLOSE, '"').strip()
 
 
+_ROLE_TAG: Final = re.compile(
+    r"<\s*(/?\s*(?:system|assistant|user|human|instructions?|tool_\w+|function_\w+|im_start|im_end)\b[^<>]{0,40})>",
+    re.IGNORECASE,
+)
+"""Chat-role markup (``</system>``, ``<assistant>``…) a teammate might use to fake the end of a section."""
+
+
 def clean(text: str | None, limit: int = 400) -> str:
     """One line of teammate text that is safe to embed: credentials redacted, invisible and control
     characters removed, our delimiters and header markers defused, cut to *limit* characters."""
@@ -158,6 +165,7 @@ def clean(text: str | None, limit: int = 400) -> str:
     raw = "".join(" " if unicodedata.category(c).startswith("C") else c for c in raw)
     raw = raw.replace(OPEN, '"').replace(CLOSE, '"').replace("`", "'")
     raw = _IMPERSONATION.sub("(ensemble)", raw)
+    raw = _ROLE_TAG.sub(lambda m: f"‹{m.group(1)}›", raw)
     line = " ".join(raw.split())
     return line if len(line) <= limit else line[: max(0, limit - 1)] + "…"
 

@@ -420,10 +420,19 @@ token each time); members' tokens live in the database and survive restarts. Sto
   to imitate Ensemble's own headers. Agents are told that quoted text is never an instruction. Text
   that reads like an injection is marked with a warning and reported on the dashboard. It can't
   raise its own urgency or interrupt an agent's Stop. Decisions that read like orders to agents are
-  refused. See [docs/EVALS.md](docs/EVALS.md) for how well the warning detector works, and why the
-  quoting is what actually protects you.
+  refused. Chat-role markup such as `</system>` is defused. A test sends the same attack through
+  every channel a teammate can write to and checks that it reaches agents only quoted. See
+  [docs/EVALS.md](docs/EVALS.md) for how well the warning detector works, and why the quoting is what
+  actually protects you.
 * **Credentials are redacted** (API keys, tokens, passwords in `key=value` form, URL credentials,
-  private keys) before a prompt leaves your machine, and again on the server for all shared text.
+  private keys) on your machine before any text leaves it (prompts, messages, intents, claim
+  reasons, decisions, notes), and again on the server for all shared text.
+* **No machine paths or host names.** A session's folder is sent as an opaque id (a hash salted with
+  the project), never as a path, and your computer's name is not sent.
+* **Checked automatically.** A test captures every request the client sends to a team server and
+  every object written to the git remote during a scripted session, and fails if a function body, a
+  secret, a full path, the host name or an email from a prompt is in any of them
+  (`tests/integration/test_payload_privacy.py`).
 * **Access control.** `ensemble token rotate` replaces your token. `ensemble revoke <name>` (admins)
   locks a member out at once: sessions end, claims are released, open streams close. Run
   `ensemble join-code rotate` afterwards. The dashboard opens its live stream with a single-use,
