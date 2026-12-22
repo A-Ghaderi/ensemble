@@ -61,3 +61,10 @@ def test_interface_changes_leave_without_headers_when_signatures_are_off():
     assert shared_interface(changes, headers=False) == [{"symbol": "f", "kind": "removed", "before": "", "after": None}]
     [shared] = shared_interface(changes, headers=True)
     assert "sk-ant-abcdefghijklmnopqrstuv" not in str(shared["before"])
+
+
+def test_a_sentence_wrapped_over_two_lines_stays_one():
+    prompt = "You are alice, one of 2 developers on depot, a small\nPython project. Fix the rounding in totals."
+    assert task_of(prompt) == "Fix the rounding in totals."
+    assert task_of("Your issue:\n\n# Weights in grams\n\nThe scales report grams.") == "Weights in grams"
+    assert task_of("fix the login bug\n- it crashes on an empty password") == "fix the login bug"

@@ -253,3 +253,30 @@ def test_landing_marks_done_the_intents_it_covers(clone, monkeypatch, capsys):
     shown = capsys.readouterr().out
     assert "Marked done: Round tax" in shown
     assert "Docs" not in shown
+
+
+def test_land_stops_once_when_teammates_landed_code_that_imports_your_change(clone, remote, monkeypatch, capsys):
+    alice, bob, carol = clone("alice"), clone("bob"), clone("carol")
+    _commit(alice, "return x * 0.2", "return x * 20", "alice: tax in percent")
+    (bob / "report.py").write_text("from mod import tax\n\n\ndef line(x):\n    return tax(x)\n")
+    _git(bob, "add", "report.py")
+    _git(bob, "commit", "-qm", "bob: report")
+    _as(bob, monkeypatch)
+    assert cli.main(["land", "--test", OK]) == 0
+    _as(alice, monkeypatch)
+    assert cli.main(["land", "--test", OK]) == land_cmd.USES_YOUR_CHANGE
+    shown = capsys.readouterr().out
+    assert "report.py (bob) imports mod.py" in shown
+    assert _remote_log(remote)[0] == "bob: bob: report"  # nothing pushed
+    assert LOCK_REF not in _git(remote, "for-each-ref", "--format=%(refname)")
+    assert cli.main(["land", "--test", OK]) == 0  # shown once: now it lands
+    assert _remote_log(remote)[0] == "alice: alice: tax in percent"
+    # a teammate's file that doesn't import what you changed doesn't stop you
+    (carol / "notes.py").write_text("X = 1\n")
+    _git(carol, "add", "notes.py")
+    _git(carol, "commit", "-qm", "carol: notes")
+    _commit(alice, "return sum(items)", "return sum(items, 0)", "alice: totals start at 0")
+    _as(carol, monkeypatch)
+    assert cli.main(["land", "--no-test"]) == 0
+    _as(alice, monkeypatch)
+    assert cli.main(["land", "--no-test"]) == 0

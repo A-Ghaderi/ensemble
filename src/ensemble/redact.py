@@ -100,7 +100,9 @@ FULL_CHARS: Final = 1000
 _PREAMBLE: Final = re.compile(
     r"(?i)^\s*(?:you are|you're|act as|pretend|as an? \w+ (?:engineer|developer)|hi|hello|hey)\b"
 )
-_SENTENCE: Final = re.compile(r"(?<=[.!?])\s+|\n+")
+_SENTENCE: Final = re.compile(r"(?<=[.!?])\s+")
+_BLOCK: Final = re.compile(r"\n\s*\n|\n(?=\s*(?:[#>*-]|\d+[.)])\s)")
+"""Paragraphs, headings and list items: a single line break inside a paragraph only wraps a sentence."""
 _PERSONAL: Final = (
     (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "[email]"),
     (re.compile(r"\bhttps?://\S+"), "[url]"),
@@ -120,9 +122,10 @@ def share_level(pref: object) -> str:
 def task_of(prompt: str) -> str:
     """The sentence of *prompt* that says what the work is: the first one that isn't a greeting or a
     role ("You are …"), on one line, at most :data:`TASK_CHARS`. Pasted logs and code after it stay here."""
-    parts = [p.strip() for p in _SENTENCE.split(prompt.strip()) if p.strip()]
-    task = next((p for p in parts if not _PREAMBLE.match(p)), parts[0] if parts else "")
-    task = " ".join(task.split())
+    blocks = [" ".join(b.split()) for b in _BLOCK.split(prompt.strip())]
+    parts = [p.strip() for b in blocks for p in _SENTENCE.split(b) if p.strip()]
+    task = next((p for p in parts if not _PREAMBLE.match(p) and not p.endswith(":")), parts[0] if parts else "")
+    task = " ".join(task.split()).lstrip("#> ").strip()
     return task if len(task) <= TASK_CHARS else task[: TASK_CHARS - 1].rstrip() + "…"
 
 

@@ -47,8 +47,14 @@ def test_whoever_starts_importing_a_changed_file_is_told(team, clock):
     assert "removed or renamed" in note["body"]
     assert "probably not on origin/main yet" in note["body"]
     assert "Don't add new uses of `minutes`" in note["body"]
+    # and mike is told who now builds on the old interface
+    [told] = [n for n in team.inbox("mike") if "imports `cli/noise.py`" in n["title"]]
+    assert told["title"] == (
+        "sara is writing `cli/coordinate.py`, which imports `cli/noise.py`, whose interface you're changing"
+    )
     edit(team, "sara", "cli/coordinate.py", imports=["cli/noise.py"])
     assert len(interface_notes(team, "sara")) == 1  # once
+    assert len([n for n in team.inbox("mike") if "imports `cli/noise.py`" in n["title"]]) == 1  # once
     clock.advance(hours=25)
     edit(team, "aref", "cli/coordinate.py", imports=["cli/noise.py"])
     assert not interface_notes(team, "aref")  # a day later it's old news

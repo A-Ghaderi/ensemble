@@ -5,13 +5,16 @@
 2. **Rebase** on the latest ``origin/<target>``. A conflict stops here, with the files to resolve; the
    turn is given back so nobody waits on you meanwhile.
 3. **Check** that the change adds no calls to a function a teammate is removing or renaming (Ensemble
-   told you about it; git would merge the two without a conflict).
+   told you about it; git would merge the two without a conflict), and that nothing teammates landed
+   meanwhile imports a file the change touches: the tests run next may not reach their code, so ``land``
+   stops once, names the files, and goes on when run again.
 4. **Test** with the team's command (``.ensemble/team.json`` → ``land.test``, or ``--test``).
 5. **Push**, and give the turn back. A push refused because someone pushed without ``land`` starts
    again from step 2.
 
 Exit codes say what to do next: 0 landed (or nothing to land), 3 resolve the conflict, 4 fix the tests,
-5 the turn didn't come in time, 6 agree on the removed function first. 2 is an error in the setup.
+5 the turn didn't come in time, 6 agree on the removed function first, 7 check the teammates' code that
+uses your change. 2 is an error in the setup.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ import os
 import re
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
 
 from ...client import git
@@ -33,6 +37,7 @@ from ...client.landing import (
     land_settings,
     save_land_settings,
 )
+from ...codeintel import imports
 from ...daemon import gitsync
 from ...domain import OPEN_INTENT_STATUSES
 from ...humanize import ago
@@ -41,7 +46,11 @@ from ..context import CliError, project_root
 from ..output import done, me, out, style
 from . import Registry
 
-LANDED, CONFLICT, TESTS_FAILED, NO_TURN, REMOVED_IN_USE = 0, 3, 4, 5, 6
+LANDED, CONFLICT, TESTS_FAILED, NO_TURN, REMOVED_IN_USE, USES_YOUR_CHANGE = 0, 3, 4, 5, 6, 7
+MAX_INCOMING = 500
+"""At most this many files teammates landed meanwhile are read for imports."""
+CHECKED_FILE = "ensemble-land-checked"
+"""In the git dir: the upstream commit whose incoming users of the change were already shown."""
 POLL: float = 5.0
 ATTEMPTS = 3
 REMOVED_WINDOW = 24 * 3600.0
@@ -151,11 +160,14 @@ def land(a: argparse.Namespace) -> int:
         return NO_TURN
     try:
         for attempt in range(1, ATTEMPTS + 1):
+            base = g.ok("merge-base", "HEAD", f"{remote}/{target}").strip()
             code = _rebase(g, remote, target)
             if code is not None:
                 return code
             if not a.force:
                 code = _check_removed(g, cfg, remote, target)
+                if code is None:
+                    code = _check_incoming(g, remote, target, base)
                 if code is not None:
                     return code
             if test:
@@ -303,6 +315,48 @@ def _check_removed(g: _Git, cfg: Any, remote: str, target: str) -> int | None:
         f"to keep it: `{me()} land --force`."
     )
     return REMOVED_IN_USE
+
+
+def _check_incoming(g: _Git, remote: str, target: str, base: str) -> int | None:
+    """Stop once when files teammates landed since *base* import a file this change touches.
+
+    Git merges such work without a conflict, and a test command that runs only the tests of the files
+    you changed never reaches theirs. Shown once per upstream commit: running ``land`` again goes on.
+    """
+    upstream = g.ok("rev-parse", f"{remote}/{target}").strip()
+    if not base or base == upstream:
+        return None
+    checked = Path(_git_dir(g)) / CHECKED_FILE
+    if checked.is_file() and checked.read_text().strip() == upstream:
+        return None
+    mine = set(g.ok("diff", "--name-only", f"{remote}/{target}", "HEAD").split())
+    if not mine:
+        return None
+    incoming = g.ok("diff", "--name-only", "--diff-filter=AM", base, upstream).split()
+    users: list[tuple[str, str, list[str]]] = []
+    for path in [p for p in incoming if p not in mine and imports.supported(p)][:MAX_INCOMING]:
+        try:
+            source = (Path(g.root) / path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        used = sorted(set(imports.extract_imports(g.root, path, source)) & mine)
+        if used:
+            who = g.ok("log", "-1", "--format=%an", f"{base}..{upstream}", "--", path).strip()
+            users.append((path, who or "a teammate", used))
+    if not users:
+        return None
+    checked.write_text(upstream + "\n")
+    out(style.red("✗ Teammates just landed code that imports files you changed; your tests may not reach it:"))
+    for path, who, used in users[:10]:
+        out(f"    {path} ({who}) imports {', '.join(used)}")
+    if len(users) > 10:
+        out(f"    and {len(users) - 10} more")
+    out(
+        f"  Your branch is rebased on {remote}/{target}, not pushed. Check their code still works with your "
+        f"change: read it and run its tests (or the whole suite). Commit any fix, then `{me()} land` again: "
+        "it won't stop for these again."
+    )
+    return USES_YOUR_CHANGE
 
 
 def _defined_on(g: _Git, ref: str, symbol: str) -> bool:

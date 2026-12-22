@@ -457,15 +457,36 @@ class ActivityService:
         project_id = actor["project_id"]
         now = self.ctx.now()
         wanted = set(imported)
-        latest: dict[str, tuple[str, float, list[dict[str, Any]]]] = {}
+        latest: dict[str, tuple[str, str | None, float, list[dict[str, Any]]]] = {}
         for event in self.store.events.of_types(project_id, ["edit"], now - INTERFACE_WINDOW):
             payload = event["payload"] or {}
             target = payload.get("path")
             if target in wanted and payload.get("interface") and event["actor"] not in (None, actor["name"]):
-                latest[str(target)] = (str(event["actor"]), event["created_at"], list(payload["interface"]))
+                changer = (str(event["actor"]), payload.get("session_id"))
+                latest[str(target)] = (*changer, event["created_at"], list(payload["interface"]))
         created = 0
-        for target, (who, at, changes) in sorted(latest.items()):
+        for target, (who, their_session, at, changes) in sorted(latest.items()):
             keys = ",".join(str(c.get("symbol")) for c in changes)
+            changer_member = self.store.members.by_name(project_id, who)
+            if changer_member is not None:  # and the one changing it: new code was written against the old one
+                created += self.notifications.notify(
+                    project_id,
+                    member_id=changer_member["id"],
+                    session_id=their_session,
+                    kind="edit_impact",
+                    severity="medium",
+                    title=(
+                        f"{actor['name']} is writing {code(path)}, which imports {code(target)}, whose interface "
+                        "you're changing"
+                    ),
+                    body=(
+                        f"Their code may be written against the current version of {code(target)}. Before you land, "
+                        f"check {code(path)} works with your change (and its tests), or tell {actor['name']}."
+                    ),
+                    ref={"path": path, "by": actor["name"], "imports": target, "session_id": session_id},
+                    dedupe=f"interface-user:{their_session}:{path}:{target}",
+                    dedupe_window=INTERFACE_WINDOW,
+                )
             created += self.notifications.notify(
                 project_id,
                 member_id=actor["id"],
