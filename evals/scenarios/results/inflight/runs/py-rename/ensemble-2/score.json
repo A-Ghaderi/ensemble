@@ -1,0 +1,101 @@
+{
+  "scenario": "py-rename",
+  "category": "rename",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 2,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 1.1,
+  "final": {
+    "commits": {
+      "alice": 2,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "10 passed in 0.01s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 1,
+      "land_tests_failed": 1,
+      "landed": 1,
+      "ensemble_tools": {
+        "send_message": 1
+      },
+      "cost_usd": 0.087,
+      "input_tokens": 146910,
+      "output_tokens": 1907,
+      "turns": 10,
+      "minutes": 0.3,
+      "error": false,
+      "start": 46.1,
+      "end": 64.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {},
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "team_status": 1,
+        "declare_intent": 1,
+        "complete_intent": 1
+      },
+      "cost_usd": 0.075,
+      "input_tokens": 101570,
+      "output_tokens": 1690,
+      "turns": 7,
+      "minutes": 0.2,
+      "error": false,
+      "start": 0.0,
+      "end": 14.0,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {},
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.162,
+    "input_tokens": 248480,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 1,
+    "timed_out": 0,
+    "alarms": 0,
+    "alarms_low": 0,
+    "alarms_self": 0
+  }
+}

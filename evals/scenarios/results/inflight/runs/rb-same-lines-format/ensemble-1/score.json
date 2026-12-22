@@ -1,0 +1,125 @@
+{
+  "scenario": "rb-same-lines-format",
+  "category": "same-lines",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 1,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 1.4,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "7 runs, 16 assertions, 0 failures, 0 errors, 0 skips"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 2,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "declare_intent": 1,
+        "send_message": 1,
+        "complete_intent": 1
+      },
+      "cost_usd": 0.166,
+      "input_tokens": 340403,
+      "output_tokens": 4457,
+      "turns": 23,
+      "minutes": 0.5,
+      "error": false,
+      "start": 46.1,
+      "end": 80.2,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "edit",
+            "severity": "medium",
+            "about": "alice,bob",
+            "path": "lib/ledger/money.rb"
+          },
+          {
+            "kind": "edit",
+            "severity": "medium",
+            "about": "bob",
+            "path": "test/money_test.rb"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 2,
+          "intent_overlap": 2,
+          "merge_risk": 1,
+          "message": 2
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 5,
+      "alarms_low": 2
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "declare_intent": 1,
+        "send_message": 2,
+        "complete_intent": 1
+      },
+      "cost_usd": 0.085,
+      "input_tokens": 124354,
+      "output_tokens": 2028,
+      "turns": 10,
+      "minutes": 0.2,
+      "error": false,
+      "start": 0.0,
+      "end": 16.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 2,
+          "merge_risk": 1,
+          "message": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 3,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.251,
+    "input_tokens": 464757,
+    "conflicts": 2,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 8,
+    "alarms_low": 2,
+    "alarms_self": 1
+  }
+}

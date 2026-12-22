@@ -1,0 +1,113 @@
+{
+  "scenario": "py-control-disjoint",
+  "category": "control",
+  "collides": false,
+  "arm": "ensemble",
+  "run": 1,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 1.2,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "15 passed in 0.01s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "rate_warning": 1
+      },
+      "cost_usd": 0.104,
+      "input_tokens": 188957,
+      "output_tokens": 2833,
+      "turns": 14,
+      "minutes": 0.4,
+      "error": false,
+      "start": 46.2,
+      "end": 70.3,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "edit",
+            "severity": "high",
+            "about": "alice",
+            "path": "shop/cart.py"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 1
+        },
+        "ratings": [
+          {
+            "ref": "w1",
+            "kind": "edit",
+            "useful": 0,
+            "reason": "The \"other session\" edit was my own earlier uncommitted work on this same task, which I had been told about."
+          }
+        ],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 2,
+      "alarms_low": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.05,
+      "input_tokens": 54508,
+      "output_tokens": 872,
+      "turns": 3,
+      "minutes": 0.1,
+      "error": false,
+      "start": 0.0,
+      "end": 12.0,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {},
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.154,
+    "input_tokens": 243465,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 2,
+    "alarms_low": 0,
+    "alarms_self": 2
+  }
+}

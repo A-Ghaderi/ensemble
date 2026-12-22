@@ -1,0 +1,103 @@
+{
+  "scenario": "py-rename",
+  "category": "rename",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 3,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 1.1,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "10 passed in 0.01s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "send_message": 1
+      },
+      "cost_usd": 0.085,
+      "input_tokens": 163856,
+      "output_tokens": 1891,
+      "turns": 10,
+      "minutes": 0.2,
+      "error": false,
+      "start": 46.2,
+      "end": 62.2,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 2,
+          "message": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 2,
+      "alarms_low": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "team_status": 1,
+        "send_message": 1
+      },
+      "cost_usd": 0.07,
+      "input_tokens": 136118,
+      "output_tokens": 1344,
+      "turns": 7,
+      "minutes": 0.2,
+      "error": false,
+      "start": 0.0,
+      "end": 14.0,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {},
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.155,
+    "input_tokens": 299974,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 2,
+    "alarms_low": 0,
+    "alarms_self": 2
+  }
+}

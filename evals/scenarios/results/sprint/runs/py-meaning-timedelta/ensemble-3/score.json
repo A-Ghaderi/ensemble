@@ -1,0 +1,97 @@
+{
+  "scenario": "py-meaning-timedelta",
+  "category": "meaning",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 3,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 0.5,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 2
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "7 passed in 0.01s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.068,
+      "input_tokens": 110050,
+      "output_tokens": 1888,
+      "turns": 7,
+      "minutes": 0.2,
+      "error": false,
+      "start": 0.0,
+      "end": 16.0,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {},
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 1,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.102,
+      "input_tokens": 242496,
+      "output_tokens": 2672,
+      "turns": 15,
+      "minutes": 0.4,
+      "error": false,
+      "start": 6.0,
+      "end": 30.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 1
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.17,
+    "input_tokens": 352546,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 1,
+    "timed_out": 0,
+    "alarms": 0,
+    "alarms_low": 1,
+    "alarms_self": 0
+  }
+}

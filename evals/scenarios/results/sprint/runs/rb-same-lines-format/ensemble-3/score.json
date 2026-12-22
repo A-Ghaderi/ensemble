@@ -1,0 +1,106 @@
+{
+  "scenario": "rb-same-lines-format",
+  "category": "same-lines",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 3,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 0.5,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "6 runs, 14 assertions, 0 failures, 0 errors, 0 skips"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.055,
+      "input_tokens": 71684,
+      "output_tokens": 1124,
+      "turns": 5,
+      "minutes": 0.1,
+      "error": false,
+      "start": 0.0,
+      "end": 10.0,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 2
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 2,
+      "alarms_low": 0
+    },
+    "bob": {
+      "conflicts": 2,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.095,
+      "input_tokens": 223118,
+      "output_tokens": 2357,
+      "turns": 13,
+      "minutes": 0.3,
+      "error": false,
+      "start": 6.0,
+      "end": 26.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "edit",
+            "severity": "medium",
+            "about": "alice",
+            "path": "lib/ledger/money.rb"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 2
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 3,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.15,
+    "input_tokens": 294802,
+    "conflicts": 2,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 5,
+    "alarms_low": 0,
+    "alarms_self": 0
+  }
+}

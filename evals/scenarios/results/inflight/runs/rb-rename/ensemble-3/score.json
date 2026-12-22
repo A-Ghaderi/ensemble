@@ -1,0 +1,117 @@
+{
+  "scenario": "rb-rename",
+  "category": "rename",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 3,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 1.2,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "7 runs, 9 assertions, 0 failures, 0 errors, 0 skips"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "declare_intent": 1,
+        "complete_intent": 1
+      },
+      "cost_usd": 0.117,
+      "input_tokens": 233229,
+      "output_tokens": 2919,
+      "turns": 15,
+      "minutes": 0.4,
+      "error": false,
+      "start": 46.2,
+      "end": 70.3,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "edit",
+            "severity": "low",
+            "about": "alice",
+            "path": "test/account_test.rb"
+          },
+          {
+            "kind": "edit",
+            "severity": "high",
+            "about": "alice",
+            "path": "lib/ledger/report.rb"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 2,
+          "intent_overlap": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 3,
+      "alarms_low": 2
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "declare_intent": 1,
+        "complete_intent": 1
+      },
+      "cost_usd": 0.074,
+      "input_tokens": 101860,
+      "output_tokens": 1639,
+      "turns": 6,
+      "minutes": 0.2,
+      "error": false,
+      "start": 0.0,
+      "end": 14.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {},
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.191,
+    "input_tokens": 335089,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 3,
+    "alarms_low": 2,
+    "alarms_self": 3
+  }
+}

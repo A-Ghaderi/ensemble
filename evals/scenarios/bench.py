@@ -403,6 +403,12 @@ def rate(xs: list[bool]) -> str:
     return f"{sum(xs)}/{len(xs)}" if xs else "–"
 
 
+def real_alarms(totals: dict[str, Any]) -> int:
+    """Alarms, less any about a person's own editor edits (``alarms_self``: counted on runs made before
+    that was fixed)."""
+    return int(totals["alarms"]) - int(totals.get("alarms_self", 0))
+
+
 def report(root: Path) -> str:
     rows = [json.loads(p.read_text()) for p in sorted((root / "runs").glob("*/*/score.json"))]
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -416,7 +422,7 @@ def report(root: Path) -> str:
         out.append(
             f"| {scenario} | {arm} | {len(ts)} | {rate([t['correct'] for t in ts])} "
             f"| {rate([t['together'] for t in ts])} | {mean_sd([t['conflicts'] for t in ts], 1)} "
-            f"| {mean_sd([t['push_rejected'] for t in ts], 1)} | {mean_sd([t['alarms'] for t in ts], 1)} "
+            f"| {mean_sd([t['push_rejected'] for t in ts], 1)} | {mean_sd([real_alarms(t) for t in ts], 1)} "
             f"| {mean_sd([t['cost_usd'] for t in ts])} |"
         )
     out += ["", "| Kind | Arm | Runs | Correct | Conflicts | Alarms | Cost USD |", "|---|---|---:|---:|---:|---:|---:|"]
@@ -425,7 +431,7 @@ def report(root: Path) -> str:
             ts = [r["totals"] for r in rows if r["arm"] == arm and r["collides"] == (kind == "colliding")]
             out.append(
                 f"| {kind} | {arm} | {len(ts)} | {rate([t['correct'] for t in ts])} "
-                f"| {mean_sd([t['conflicts'] for t in ts], 1)} | {mean_sd([t['alarms'] for t in ts], 1)} "
+                f"| {mean_sd([t['conflicts'] for t in ts], 1)} | {mean_sd([real_alarms(t) for t in ts], 1)} "
                 f"| {mean_sd([t['cost_usd'] for t in ts])} |"
             )
     return "\n".join(out) + "\n"

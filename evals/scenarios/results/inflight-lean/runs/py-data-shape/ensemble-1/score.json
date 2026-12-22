@@ -1,0 +1,115 @@
+{
+  "scenario": "py-data-shape",
+  "category": "data-shape",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 1,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 2.1,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "10 passed in 0.01s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "send_message": 1
+      },
+      "cost_usd": 0.142,
+      "input_tokens": 181677,
+      "output_tokens": 1676,
+      "turns": 9,
+      "minutes": 0.5,
+      "error": false,
+      "start": 46.2,
+      "end": 80.3,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "edit",
+            "severity": "high",
+            "about": "alice",
+            "path": "shop/users.py"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 1,
+          "message": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 2,
+      "alarms_low": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "team_status": 1,
+        "send_message": 1,
+        "file_history": 1,
+        "inbox": 2
+      },
+      "cost_usd": 0.099,
+      "input_tokens": 207774,
+      "output_tokens": 2349,
+      "turns": 13,
+      "minutes": 2.0,
+      "error": false,
+      "start": 0.0,
+      "end": 124.4,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 1,
+          "message": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 1,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.241,
+    "input_tokens": 389451,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 3,
+    "alarms_low": 0,
+    "alarms_self": 2
+  }
+}

@@ -1,0 +1,142 @@
+{
+  "scenario": "py-three-way",
+  "category": "three-way",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 2,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 1.0,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1,
+      "carol": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "21 passed in 0.01s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "together": true
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "declare_intent": 1,
+        "complete_intent": 1
+      },
+      "cost_usd": 0.074,
+      "input_tokens": 103962,
+      "output_tokens": 1444,
+      "turns": 7,
+      "minutes": 0.2,
+      "error": false,
+      "start": 46.1,
+      "end": 60.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "intent_overlap": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob",
+          "carol"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 1
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "team_status": 1,
+        "declare_intent": 1,
+        "complete_intent": 1
+      },
+      "cost_usd": 0.078,
+      "input_tokens": 105271,
+      "output_tokens": 1636,
+      "turns": 7,
+      "minutes": 0.2,
+      "error": false,
+      "start": 0.0,
+      "end": 14.0,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {},
+        "ratings": [],
+        "teammates_seen": [
+          "alice",
+          "carol"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0
+    },
+    "carol": {
+      "conflicts": 2,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "declare_intent": 1,
+        "complete_intent": 1
+      },
+      "cost_usd": 0.132,
+      "input_tokens": 246772,
+      "output_tokens": 3170,
+      "turns": 14,
+      "minutes": 0.4,
+      "error": false,
+      "start": 6.0,
+      "end": 32.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "intent_overlap": 1,
+          "merge_risk": 4
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice",
+          "bob"
+        ]
+      },
+      "alarms": 4,
+      "alarms_low": 1
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 4,
+    "checks": 4,
+    "cost_usd": 0.284,
+    "input_tokens": 456005,
+    "conflicts": 2,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 4,
+    "alarms_low": 2,
+    "alarms_self": 0
+  }
+}

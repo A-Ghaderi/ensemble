@@ -1,0 +1,92 @@
+{
+  "scenario": "py-three-way",
+  "category": "three-way",
+  "collides": true,
+  "arm": "baseline",
+  "run": 2,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 1.0,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1,
+      "carol": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "14 passed in 0.02s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "together": true
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.073,
+      "input_tokens": 96435,
+      "output_tokens": 1603,
+      "turns": 6,
+      "minutes": 0.2,
+      "error": false,
+      "start": 46.1,
+      "end": 60.1,
+      "exit": 0
+    },
+    "bob": {
+      "conflicts": 3,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.135,
+      "input_tokens": 257502,
+      "output_tokens": 3886,
+      "turns": 18,
+      "minutes": 0.5,
+      "error": false,
+      "start": 0.0,
+      "end": 32.1,
+      "exit": 0
+    },
+    "carol": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.053,
+      "input_tokens": 52870,
+      "output_tokens": 1168,
+      "turns": 3,
+      "minutes": 0.1,
+      "error": false,
+      "start": 6.0,
+      "end": 16.0,
+      "exit": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 4,
+    "checks": 4,
+    "cost_usd": 0.261,
+    "input_tokens": 406807,
+    "conflicts": 3,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 0
+  }
+}

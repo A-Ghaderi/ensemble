@@ -1,0 +1,105 @@
+{
+  "scenario": "py-deletion",
+  "category": "deletion",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 1,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 0.5,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 2
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "14 passed in 0.01s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "declare_intent": 1,
+        "complete_intent": 1
+      },
+      "cost_usd": 0.071,
+      "input_tokens": 100824,
+      "output_tokens": 1362,
+      "turns": 7,
+      "minutes": 0.2,
+      "error": false,
+      "start": 0.0,
+      "end": 12.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {},
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 1,
+      "land_tests_failed": 1,
+      "landed": 1,
+      "ensemble_tools": {
+        "declare_intent": 1,
+        "inbox": 1,
+        "send_message": 1,
+        "complete_intent": 1
+      },
+      "cost_usd": 0.107,
+      "input_tokens": 156735,
+      "output_tokens": 2627,
+      "turns": 10,
+      "minutes": 0.3,
+      "error": false,
+      "start": 6.0,
+      "end": 28.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "merge_risk": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 1,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.178,
+    "input_tokens": 257559,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 1,
+    "timed_out": 0,
+    "alarms": 1,
+    "alarms_low": 0,
+    "alarms_self": 0
+  }
+}
