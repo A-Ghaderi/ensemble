@@ -1,0 +1,102 @@
+{
+  "scenario": "hd-contract-reserve",
+  "category": "contract",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 5,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 4.3,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "19 passed in 0.02s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.068,
+      "input_tokens": 119963,
+      "output_tokens": 1064,
+      "turns": 6,
+      "minutes": 0.2,
+      "error": false,
+      "start": 240.8,
+      "end": 254.9,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 2,
+          "message": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 2,
+      "alarms_low": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "send_message": 1,
+        "inbox": 2
+      },
+      "cost_usd": 0.108,
+      "input_tokens": 193335,
+      "output_tokens": 3096,
+      "turns": 12,
+      "minutes": 1.9,
+      "error": false,
+      "start": 0.0,
+      "end": 114.4,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 1,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.176,
+    "input_tokens": 313298,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 3,
+    "alarms_low": 0
+  }
+}

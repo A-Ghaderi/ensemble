@@ -1,0 +1,74 @@
+{
+  "scenario": "hd-contract-reserve",
+  "category": "contract",
+  "collides": true,
+  "arm": "baseline",
+  "run": 5,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 4.3,
+  "final": {
+    "commits": {
+      "alice": 2,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "20 passed in 0.02s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.072,
+      "input_tokens": 135099,
+      "output_tokens": 1365,
+      "turns": 7,
+      "minutes": 0.2,
+      "error": false,
+      "start": 240.9,
+      "end": 256.9,
+      "exit": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.095,
+      "input_tokens": 159927,
+      "output_tokens": 2983,
+      "turns": 10,
+      "minutes": 0.4,
+      "error": false,
+      "start": 0.0,
+      "end": 22.1,
+      "exit": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.167,
+    "input_tokens": 295026,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 0,
+    "alarms_low": 0
+  }
+}

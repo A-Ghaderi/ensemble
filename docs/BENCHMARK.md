@@ -1,7 +1,12 @@
 # Scenario benchmark
 
 Does Ensemble help a team of coding agents get colliding work right, and what does it cost? This
-benchmark runs 20 small team scenarios in two arms and counts what lands on `origin/main`.
+benchmark runs 25 small team scenarios in two arms and counts what lands on `origin/main`.
+
+**In short:** plain git got every run right, so Ensemble could not show a correctness gain. The harder
+scenarios first made Ensemble *worse* (10 of 12), through three bugs in `ensemble land` and in how
+notices reach agents; with those fixed it matches plain git everywhere (20 of 20). With the lean
+protocol it costs 16–19% more where work collides and nothing extra where it doesn't.
 
 - **baseline**: each teammate has a plain git clone and lands work by hand (pull, rebase, test, push).
 - **ensemble**: the same, plus Ensemble: git sync between the teammates' machines, the agent tools,
@@ -12,7 +17,7 @@ home directory, Ensemble data and clone), sharing one bare `origin`.
 
 ## Scenarios
 
-Three small projects: `shop` and `planner` in Python, `ledger` in Ruby. Each scenario gives every
+Four small projects: `shop`, `planner` and `depot` in Python, `ledger` in Ruby. Each scenario gives every
 teammate a task file; the tasks collide in a chosen way, except in the controls.
 
 | Kind | Scenarios |
@@ -99,14 +104,67 @@ Intents fell from 0.76 to 0.04 per agent, while messages between teammates staye
 agent: the agents still talk when they collide. The cost over the baseline falls from +28% to +16% in
 colliding scenarios, and to nothing in the controls ($0.134 vs $0.137).
 
-<!-- HARD -->
+## Results: harder scenarios
+
+The scenarios above leave the baseline no room to fail, so five more were built to find where it would:
+
+- **A larger project, `depot`** (catalog, stock, pricing, shipping, orders, invoices, events) whose
+  convention, as in larger repos, is to run only the tests of the files you changed
+  (`python tools/test_changed.py`); CI runs the full suite. Both arms are told the same, and
+  `ensemble land` runs the same command. Grading still runs the full suite.
+- **Long in-flight work.** The first teammate's uncommitted change resumes after 4 minutes, so the others
+  land code built on the old behaviour first. When the first teammate lands, git sees no conflict and
+  their own tests pass.
+
+| Scenario | The collision |
+|---|---|
+| hd-unit-grams | Weights change from kilograms to grams while a teammate picks boxes by kilograms |
+| hd-contract-reserve | `reserve()` starts raising instead of returning `False` while a teammate checks its result |
+| hd-rename-three | Three people: a helper is renamed while two teammates start calling it |
+| hd-event-shape | Event dicts change a key while a teammate writes a report reading it (no signature changes) |
+| hd-control-disjoint | Control: the same timing, in unrelated files |
+
+The Ensemble arm ran four times: each round found a bug in Ensemble, fixed before the next.
+
+| Round | Colliding correct | Control correct | Alarms (colliding) | Cost per run (colliding / control) |
+|---|---:|---:|---:|---:|
+| baseline | 20/20 | 5/5 | — | $0.16 / $0.11 |
+| Ensemble 1 | 10/12 | 3/3 | 1.2 ± 0.8 | $0.20 / $0.12 |
+| Ensemble 2 | 20/20 | 5/5 | 3.0 ± 1.2 | $0.20 / $0.11 |
+| Ensemble 3 | 19/20 | 5/5 | 3.1 ± 1.3 | $0.21 / $0.11 |
+| Ensemble 4 (final) | 20/20 | 5/5 | 3.8 ± 1.7 | $0.19 / $0.12 |
+
+(Baseline and rounds 2–4: 5 runs per scenario; round 1: 3. The controls got no alarms in any round.
+Per-scenario tables: `evals/scenarios/results/hard/report.md` for the final round and the baseline,
+`hard-round-1` to `hard-round-3` for the earlier rounds.)
+
+1. **Round 1: Ensemble was worse than plain git.** In two runs the first teammate's `ensemble land`
+   rebased onto a teammate's new code that used the old behaviour, ran only the changed files' tests,
+   and pushed broken code. Without Ensemble, agents pull by hand, see what came in, and in these runs
+   always ran the full suite before pushing. **Fix:** `land` stops once when teammates' newly landed
+   files import a file you changed, and names them. It stopped in 13 of 20 runs in round 2.
+2. **Round 2: a notice nobody read.** The person changing a file's interface is now told when a teammate
+   starts building on it, but the notice went to their editor's session, which no agent reads. It was
+   created in every run that needed it and seen in none. **Fix:** such notices go to the person, so
+   their agents see them (seen in 19 of 20 runs in round 3).
+3. **Round 3: a refusal nobody could answer.** `land` refused a teammate's change for calling a
+   function being renamed but not yet landed, and said it was already gone; the renamer's agent was not
+   running, so the work never landed. The is-it-still-there check never matched with Apple's git.
+   **Fix:** the check works, and while the function is still on the remote `land` only warns. It
+   warned in 9 of 20 runs in round 4, and all 20 were correct.
+
+With the fixes, Ensemble's extra cost over plain git here is 19% in colliding scenarios and none in
+the control (5.9 turns per agent against the baseline's 6.4).
+
 
 ## What this shows
 
-**Correctness: no difference.** Both arms got every run right. With a capable model, small
-tasks and a good test suite, agents that pull, rebase and re-run tests before pushing resolve these
-collisions on their own, including the semantic ones git cannot see (a changed unit, a new caller of a
-renamed function). This benchmark cannot show a correctness gain because the baseline leaves no room.
+**Correctness: no difference, at best.** Plain git got all 142 of its runs right (Ensemble: 264 runs
+across its versions). With a capable model and tests, agents that pull, rebase and re-run tests before
+pushing resolve these collisions on their own, including ones git cannot see (a changed unit, a new
+caller of a renamed function, a changed data shape), even when the project asks them to run only part
+of the suite: in the harder scenarios they ran it all anyway after seeing what a pull brought in.
+Ensemble got every run right only after the fixes above; before them it lost work the baseline didn't.
 
 **What Ensemble changes is when and how a collision is found.** In py-deletion, all six runs ended
 with the helper kept, because the teammate's new code used it. Without Ensemble, the first teammate
@@ -131,10 +189,13 @@ alarms in the colliding scenarios and two thirds in the controls, and is fixed.
 
 ## Against the release bar
 
-The plan's bar is "Ensemble never worse on correctness, and better on conflicts or rework". The first
-half holds; the second is not shown by this benchmark. Before release, the benchmark needs scenarios
-where the baseline fails: longer tasks, teammates working for longer before landing, weaker or
-missing tests, and more people.
+The plan's bar is "Ensemble never worse on correctness, and better on conflicts or rework". With the
+fixes, the first half holds on every scenario here; it did not before them, which is the strongest
+reason to keep running this benchmark on every change to `land` and to what agents are told. The
+second half is not shown: conflicts and rework are the same in both arms. What Ensemble does show is
+earlier coordination (teammates agree before landing, instead of finding out at rebase) and, with the
+lean protocol, no extra cost when work does not collide. Showing a gain needs what this benchmark
+lacks: real people and longer tasks, where a teammate's uncommitted work lasts hours, not minutes.
 
 ## Limitations
 
@@ -142,7 +203,9 @@ missing tests, and more people.
 - **One model.** All agents are `claude-sonnet-5-5`.
 - **No TypeScript.** The plan named it as the second language; installing Node.js was not allowed in
   the environment, so Ruby took its place (Ensemble's import resolver gained Ruby `require` support).
-- **Three runs per cell.** Enough to see large effects, not small ones.
+- **Three to five runs per cell.** Enough to see large effects, not small ones.
+- **The harder scenarios were written by the people building Ensemble**, after seeing that the first
+  ones were too easy; the fixes were checked on the same scenarios that found the bugs.
 - **Usage limits.** Runs that hit the account's usage limit were discarded and redone, not scored.
 - **py-deletion's check was corrected after the runs.** It first required the helper to be deleted;
   keeping it because a teammate now uses it is equally consistent, and every run in both arms did so.

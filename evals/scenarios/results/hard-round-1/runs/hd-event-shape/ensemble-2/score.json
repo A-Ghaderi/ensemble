@@ -1,0 +1,96 @@
+{
+  "scenario": "hd-event-shape",
+  "category": "data-shape",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 2,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 4.2,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1
+    },
+    "suite_passes": false,
+    "suite_tail": [
+      "1 failed, 16 passed in 0.02s"
+    ],
+    "checks": {
+      "A": true,
+      "B": false,
+      "together": false
+    }
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.048,
+      "input_tokens": 72307,
+      "output_tokens": 613,
+      "turns": 4,
+      "minutes": 0.1,
+      "error": false,
+      "start": 240.9,
+      "end": 250.9,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {},
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.072,
+      "input_tokens": 131488,
+      "output_tokens": 1834,
+      "turns": 8,
+      "minutes": 0.3,
+      "error": false,
+      "start": 0.0,
+      "end": 20.0,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 1,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": false,
+    "together": false,
+    "checks_passing": 1,
+    "checks": 3,
+    "cost_usd": 0.12,
+    "input_tokens": 203795,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 1,
+    "alarms_low": 0
+  }
+}
