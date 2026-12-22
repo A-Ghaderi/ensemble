@@ -362,7 +362,14 @@ machines publishing one name are told apart by a random machine id in the snapsh
 ## 8. HTTP API (v1)
 
 Auth: `Authorization: Bearer <member token>` on every `/api/v1/p/{project_id}/…` route; the
-token must belong to that project. Admin routes use the admin token.
+token must belong to that project. Admin routes use the admin token. `tests/server/test_authz.py`
+walks every route in the OpenAPI schema and checks it is refused without a token, or with
+another project's token.
+
+Middleware (`server/api/headers.py`): bodies over `ENSEMBLE_MAX_BODY_BYTES` (4 MiB) get 413 before
+any route reads them; the dashboard gets a strict Content-Security-Policy; every answer gets
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Threats and defenses:
+[THREAT_MODEL.md](THREAT_MODEL.md).
 All bodies JSON. Errors: `{"detail": "..."}` with 4xx.
 
 ```

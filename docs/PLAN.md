@@ -53,5 +53,6 @@ Items are done in order; each lands with tests, docs and, where it changes agent
 - `make check` and the Postgres tests pass on macOS and Linux, Python 3.11–3.13, in CI.
 - Agent trials: 3+ runs per arm; Ensemble never worse on correctness, and better on conflicts or rework.
 - Merge-prediction eval at or above its current F1; false alarms below an agreed rate.
-- Security review of signing, privacy and hook inputs, with every high finding fixed.
+- Security review of signing, privacy and hook inputs, with every high finding fixed. *Done
+  (December 2026): no high findings; mediums fixed. See [THREAT_MODEL.md](THREAT_MODEL.md).*
 - 2–3 real developers for about a week with no blocking bug.

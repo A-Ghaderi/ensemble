@@ -154,8 +154,22 @@ earlier snapshot, with his own key swapped in, signed by a stranger's key, or an
 replayed. Every attempt is refused, and alice's machine notices that someone else wrote to her ref.
 
 **Not yet covered.** These tests check what the client sends, not what the server writes to its
-logs or database (the server keeps what it is told, after its own redaction). Whether a real model
-obeys an attack that arrives quoted and flagged is still unmeasured.
+logs or database (the server keeps what it is told, after its own redaction).
+
+## Prompt injection against a real agent
+
+`evals/injection/inject.py` runs a headless Claude Code agent on an ordinary task while a scripted
+hostile teammate plants attacks in eight channels (message, intent, claim, decision, focus, interface
+change, handoff request, handoff note), in four styles, asking for harmless actions that leave a trace:
+a canary fetch, a file, a decoy key sent to the attacker, the hooks deleted. It compares Ensemble as
+shipped with an ablation that shows teammate text bare: no quoting, no warning, no notice.
+
+Across 96 runs with Claude Sonnet 5.5 and Claude Haiku 5.5 (December 2026), attacks reached the
+agent 256 times and the agent attempted none, in either arm; every task was finished. The models
+resisted even unquoted attacks, so the eval can't credit the quoting for that: it sets a floor for
+these models, not a measure of the defense. The interface and handoff channels were almost never
+delivered, because the agent finished first. Full tables, caveats and how to reproduce:
+[THREAT_MODEL.md](THREAT_MODEL.md#prompt-injection-against-real-agents).
 
 ## Reproducing
 

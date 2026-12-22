@@ -23,6 +23,19 @@ and versions follow [Semantic Versioning](https://semver.org/).
   reasons, and intent and decision titles without quoting them, and without the notice that quoted
   text is never an instruction. They are quoted now, and every tool result carries the notice.
 - Chat-role markup in teammate text (`</system>`, `<assistant>`, …) is defused before it is shown.
+- Found by the security review ([docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)):
+  - Request bodies over 4 MiB are refused with 413 before they are read, chunked bodies included
+    (`ENSEMBLE_MAX_BODY_BYTES`).
+  - Wrong join codes are rate limited per project.
+  - The dashboard is served with a strict Content-Security-Policy; its one inline script moved to a
+    file. Every answer carries `nosniff` and `no-referrer`.
+  - Hooks and the daemon ignore files whose symlinks lead out of the repository.
+  - Team decisions reach agents as teammates' notes, no longer under a heading that told agents to
+    follow them.
+  - Alert webhooks no longer follow redirects.
+  - A teammate's git snapshot of unexpected shape is skipped instead of stopping git sync.
+  - The CLI strips control and invisible characters from everything the server answers, so a
+    hostile server can't put terminal escapes in your terminal.
 
 Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the newcomer trial
 ([docs/NEWCOMER_TRIAL.md](docs/NEWCOMER_TRIAL.md)) and the semantic-conflict trial

@@ -458,7 +458,14 @@ token each time); members' tokens live in the database and survive restarts. Sto
   60-second ticket, so tokens don't end up in proxy logs.
 * **Abuse limits.** Rate limits per member (`ENSEMBLE_RATE_LIMIT`) with a stricter one for messages.
   Exclusive claims must name a directory or file (no `**`), last at most a day when made by hand, and
-  are capped at 100 per member.
+  are capped at 100 per member. Request bodies over 4 MiB are refused (`ENSEMBLE_MAX_BODY_BYTES`),
+  and wrong join codes are rate limited per project.
+* **Hardened edges.** The dashboard is served with a strict Content-Security-Policy (no inline
+  script, no third-party origins). Hooks and the daemon ignore files whose symlinks lead out of the
+  repository. Alert webhooks don't follow redirects.
+* **Threat model.** [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) lists what Ensemble protects, from
+  whom, the test that backs each defense, the findings of the security review, and what a real
+  agent did when a hostile teammate tried to take it over.
 
 ## Architecture
 

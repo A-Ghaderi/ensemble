@@ -24,6 +24,9 @@ Known limits are documented, not vulnerabilities: the injection detector is a he
 measured recall (docs/EVALS.md), and anyone holding a valid join code can join a project until the
 code is rotated (`ensemble join-code`).
 
+What Ensemble defends against, how, and the evidence for each defense are in
+[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), together with the risks it accepts.
+
 ## Supported versions
 
 Only the latest release receives fixes while Ensemble is below 1.0.
