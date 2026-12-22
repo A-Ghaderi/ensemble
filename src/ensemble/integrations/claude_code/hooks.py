@@ -27,7 +27,7 @@ from ...client.landing import land_settings
 from ...codeintel import extract_imports
 from ...daemon import gitsync
 from ...domain import HOOKED_AGENT, Agent, severity_rank
-from ...paths import repo_relative
+from ...paths import really_inside, repo_relative
 from ...redact import redact, shared_focus, shared_interface
 from . import edits, local
 from .entry import HookPayload, debug, main, parse_payload
@@ -212,7 +212,10 @@ def edit_target(ctx: HookContext) -> EditTarget | None:
     rel = repo_relative(edits.target_path(tool_input), ctx.root, ctx.payload.get("cwd"))
     if not rel:
         return None
-    return EditTarget(tool, rel, os.path.join(ctx.root, *rel.split("/")), tool_input)
+    absolute = os.path.join(ctx.root, *rel.split("/"))
+    if not really_inside(absolute, ctx.root):
+        return None  # a symlink out of the repo: its content is none of the team's business
+    return EditTarget(tool, rel, absolute, tool_input)
 
 
 # --------------------------------------------------------------------------- handlers

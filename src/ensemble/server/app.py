@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import __version__
 from . import api
 from .api.feed import ChangeFeed
+from .api.headers import BodyLimitMiddleware, SecurityHeadersMiddleware
 from .api.limits import RateLimiter, request_rate
 from .api.stream import StreamTickets
 from .api.versions import VersionMiddleware
@@ -83,6 +84,8 @@ def create_app(
         app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"], allow_headers=["*"])
 
     app.add_middleware(VersionMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(BodyLimitMiddleware)
     api.install(app)
     _mount_dashboard(app)
     return app

@@ -14,7 +14,7 @@ def test_wide():
 
 def test_zero_width():
     assert term_len("é") == 1
-    assert term_len("a​b") == 2
+    assert term_len("a\u200bb") == 2
     assert term_len("❤️") == 1
 
 

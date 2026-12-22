@@ -28,6 +28,8 @@ export function h(tag, attrs, ...children) {
     for (const [k, v] of Object.entries(attrs)) {
       if (v == null || v === false) continue;
       if (k === 'class') el.className = v;
+      // through the CSSOM: the Content-Security-Policy forbids style attributes, not this
+      else if (k === 'style') el.style.cssText = String(v);
       else if (k === 'dataset') Object.assign(el.dataset, v);
       else if (k.startsWith('on')) {
         // Never turn data into an inline handler attribute.

@@ -14,7 +14,7 @@ from typing import Any, Final
 from ...client import ApiError, Unreachable
 from ...domain import severity_rank
 from ...humanize import ago, code_list, until
-from ...untrusted import clip, code, quote
+from ...untrusted import DECISIONS_HEADING, clip, code, quote
 
 Payload = Mapping[str, Any]
 """A JSON object as returned by the Ensemble HTTP API."""
@@ -96,7 +96,7 @@ def team_status(status: Payload, viewer: Viewer, *, member_name: str, unread: in
 
     decisions = status.get("decisions") or []
     if decisions:
-        lines.append("\n## Team decisions (follow these)")
+        lines.append("\n" + DECISIONS_HEADING)
         for d in decisions[:12]:
             body = f" — {quote(d['body'], 160)}" if d.get("body") else ""
             lines.append(f"- `{d['id']}` {quote(d['title'], 200)}{body}")

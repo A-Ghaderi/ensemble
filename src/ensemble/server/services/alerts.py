@@ -72,12 +72,22 @@ def payload(channel: Channel, project: str, severity: Severity, title: str, body
     return {"content": text + (f"\n> {_plain(first)}" if first else ""), "allowed_mentions": {"parse": []}}
 
 
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """The allowlist checks the URL an admin gave; a redirect would send the alert somewhere it didn't check."""
+
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
+        return None
+
+
+_OPENER: Final = urllib.request.build_opener(_NoRedirects)
+
+
 def post_json(url: str, body: JSONObject) -> None:
     request = urllib.request.Request(  # noqa: S310 (valid_url: https to Slack/Discord only)
         url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST"
     )
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT):  # noqa: S310
+        with _OPENER.open(request, timeout=TIMEOUT):
             pass
     except (urllib.error.URLError, OSError) as error:
         log.warning("alert webhook failed: %s", error)

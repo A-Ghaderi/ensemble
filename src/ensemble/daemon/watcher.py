@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Final
 
 from ..codeintel import extract_imports, interface_changes, line_delta, signatures, symbols_of_rewrite
+from ..paths import really_inside
 from .gitstate import Git, GitError
 
 DEBOUNCE: Final = 2.0
@@ -162,6 +163,8 @@ class Watcher:
         return os.path.join(self.git.root, *path.split("/"))
 
     def _read(self, path: str) -> str | None:
+        if not really_inside(self._absolute(path), self.git.root):
+            return None  # a symlink out of the repo
         try:
             if os.path.getsize(self._absolute(path)) > MAX_TRACKED_BYTES:
                 return None

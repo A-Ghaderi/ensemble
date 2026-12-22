@@ -10,7 +10,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query, Request
 
 from ... import __version__, compat
-from ..errors import NotFound
+from ..errors import NotFound, PermissionDenied
 from ..records import (
     AckResult,
     AlertConfig,
@@ -53,7 +53,7 @@ from ..records import (
 )
 from . import schemas
 from .deps import EnsembleDep, MemberDep, limiter, require_admin
-from .limits import MESSAGE_RATE
+from .limits import JOIN_FAILURES, MESSAGE_RATE
 
 public = APIRouter(prefix="/api/v1")
 admin = APIRouter(prefix="/api/v1/admin", dependencies=[Depends(require_admin)], tags=["admin"])
@@ -70,8 +70,14 @@ def health() -> Health:
 
 
 @public.post("/join")
-def join(body: schemas.JoinProject, ensemble: EnsembleDep) -> JoinResult:
-    return ensemble.projects.join(body.project_id, body.join_code, body.name)
+def join(body: schemas.JoinProject, request: Request, ensemble: EnsembleDep) -> JoinResult:
+    # wrong codes are counted per project: guessing a code (48 bits) is slow even unlimited; this makes it hopeless
+    limiter(request).check(f"join:{body.project_id}", JOIN_FAILURES, "failed joins")
+    try:
+        return ensemble.projects.join(body.project_id, body.join_code, body.name)
+    except PermissionDenied:
+        limiter(request).take(f"join:{body.project_id}", JOIN_FAILURES, "failed joins")
+        raise
 
 
 @public.get("/auth/github")

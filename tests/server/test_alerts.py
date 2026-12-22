@@ -106,3 +106,35 @@ def test_a_test_message(t, posted):
     ((url, body),) = posted
     assert url == DISCORD
     assert "Ensemble alerts work" in body["content"]
+
+
+def test_an_alert_never_follows_a_redirect():
+    import http.server
+    import threading
+
+    from ensemble.server.services import alerts
+
+    hits: list[tuple[str, str]] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            hits.append(("POST", self.path))
+            self.send_response(302)
+            self.send_header("Location", "/internal-admin")
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            hits.append(("GET", self.path))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        alerts.post_json(f"http://127.0.0.1:{server.server_address[1]}/services/x", {"text": "hi"})
+    finally:
+        server.shutdown()
+    assert hits == [("POST", "/services/x")]

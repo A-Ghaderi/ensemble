@@ -702,7 +702,8 @@ class Syncer:
             m = Mirror.load(mirrors.get(name) or {})
             try:
                 report.teammates[name] = self._mirror_one(name, commit, m)
-            except (SyncError, ApiError, ValueError, KeyError, TypeError) as error:
+            except (SyncError, ApiError, ValueError, KeyError, TypeError, AttributeError) as error:
+                # a teammate's snapshot of the wrong shape (signed, so theirs) stops their mirror, nobody else's
                 m.error = str(error)[:300]
                 if isinstance(error, Untrusted):
                     report.problems.append(m.error)

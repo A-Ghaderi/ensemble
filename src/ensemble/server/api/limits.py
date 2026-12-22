@@ -53,6 +53,18 @@ class RateLimiter:
                 self._buckets.clear()  # bounded memory: forgetting buckets only ever lets requests through
             self._buckets[key] = (tokens - cost, now)
 
+    def check(self, key: str, rate: Rate, what: str = "requests") -> None:
+        """Raise :class:`RateLimited` if *key*'s bucket is empty, without spending from it."""
+        if rate.per_second <= 0:
+            return
+        now = self._clock()
+        with self._lock:
+            tokens, updated = self._buckets.get(key, (rate.burst, now))
+        tokens = min(rate.burst, tokens + (now - updated) * rate.per_second)
+        if tokens < 1:
+            wait = (1 - tokens) / rate.per_second
+            raise RateLimited(f"too many {what}; retry in {math.ceil(wait)} s", retry_after=wait)
+
 
 def request_rate() -> Rate:
     """``ENSEMBLE_RATE_LIMIT``: sustained requests per second per member (burst is 20x); ``0`` disables."""
@@ -65,3 +77,5 @@ def request_rate() -> Rate:
 
 
 MESSAGE_RATE: Final = Rate(MESSAGES_PER_MINUTE / 60, MESSAGE_BURST)
+JOIN_FAILURES: Final = Rate(10 / 60, 20.0)
+"""Wrong join codes per project: 20 at once, then 10 a minute."""

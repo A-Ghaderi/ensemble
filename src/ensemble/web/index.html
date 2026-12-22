@@ -12,18 +12,7 @@
   <link rel="stylesheet" href="/static/css/components.css">
   <link rel="stylesheet" href="/static/css/layout.css">
   <link rel="stylesheet" href="/static/css/views.css">
-  <script>
-    // Runs before first paint so there is no theme flash (a module script would run too late); js/theme.js owns it after.
-    // Stored choice wins; otherwise dark unless the OS asks for light.
-    (function () {
-      var t = null;
-      try { t = localStorage.getItem('ensemble.theme'); } catch (e) {}
-      if (t !== 'light' && t !== 'dark') {
-        t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
-      }
-      document.documentElement.setAttribute('data-theme', t);
-    })();
-  </script>
+  <script src="/static/js/theme-early.js"></script>
   <script type="module" src="/static/js/main.js"></script>
 </head>
 <body>

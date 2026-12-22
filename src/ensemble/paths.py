@@ -217,6 +217,13 @@ def repo_relative(file_path: str, root: str, cwd: str | None = None) -> str | No
     return None
 
 
+def really_inside(path: str, root: str) -> bool:
+    """Whether *path*, with every symlink resolved, is inside *root*: a file in the repo that links to
+    one outside it (``src/notes.py -> ~/elsewhere/secret.py``) is not, so nothing reads it for the team."""
+    real, base = os.path.realpath(path), os.path.realpath(root)
+    return real == base or real.startswith(base.rstrip(os.sep) + os.sep)
+
+
 def to_repo_pattern(raw: str, root: str | None) -> str:
     """Leniently turn user input (a path or glob, absolute or relative) into a repo-relative pattern.
 

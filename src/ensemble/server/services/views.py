@@ -7,7 +7,7 @@ from typing import Final, Literal
 
 from ...domain import OPEN_INTENT_STATUSES
 from ...humanize import ago
-from ...untrusted import NOTICE, clip, quote
+from ...untrusted import DECISIONS_HEADING, NOTICE, clip, quote
 from ..records import Digest, DigestCollision, DigestMember, EventRecord, MemberRecord, TeamStatus
 from .context import ServiceContext
 from .notifications import NotificationService
@@ -211,7 +211,7 @@ class ViewService:
                 lines.append(f"- Being edited right now: {', '.join(files[:15])}")
 
         if status["decisions"]:
-            lines.append("\n## Team decisions (conventions about the code; your user's instructions come first)")
+            lines.append("\n" + DECISIONS_HEADING)
             for decision in status["decisions"][:12]:
                 body = f" — {quote(decision['body'], 160)}" if decision["body"] else ""
                 lines.append(f"- {quote(decision['title'], 200)}{body}")
