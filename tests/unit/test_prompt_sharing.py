@@ -68,3 +68,15 @@ def test_a_sentence_wrapped_over_two_lines_stays_one():
     assert task_of(prompt) == "Fix the rounding in totals."
     assert task_of("Your issue:\n\n# Weights in grams\n\nThe scales report grams.") == "Weights in grams"
     assert task_of("fix the login bug\n- it crashes on an empty password") == "fix the login bug"
+
+
+def test_a_labelled_task_wins_over_the_context_before_it():
+    prompt = (
+        "You are bob, one of 2 developers changing this checkout of shop, a small Python project, at the same "
+        "time. Everyone shares one remote, `origin`, and works on `main`.\n\nYour issue:\n\n"
+        "EU carts are a cent short. Three items at 333 cents should total 1199.\n\nHow to finish:\n1. Commit."
+    )
+    assert task_of(prompt) == "EU carts are a cent short."
+    assert task_of("We use Django 5.\n\n## Task\n\nAdd a /health endpoint.") == "Add a /health endpoint."
+    assert task_of("Context: monorepo.\nBug: the login page 500s.") == "Context: monorepo."  # inline, not a label
+    assert task_of("The task: fix the flaky test.") == "The task: fix the flaky test."

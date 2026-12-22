@@ -164,6 +164,7 @@ class ActivityService:
         wanted = _symbols(symbols)
         settings = self.ctx.settings(project_id)
         claims = self.ctx.active_claims(project_id)
+        live = self.ctx.intents_with_status(project_id)
         result = evaluate(
             path=path,
             symbols=wanted,
@@ -172,7 +173,8 @@ class ActivityService:
             policy=settings.policy,
             claims=claims,
             edits=self._recent_edits(project_id, settings, path),
-            intents=self.ctx.declared_intents(project_id),
+            intents=[i for i in live if not i["implicit"]],
+            work=live,
             dependent_activity=self._dependent_activity(project_id, path, claims, settings),
             now=self.ctx.now(),
             working_changes=self.workspaces.working_changes(

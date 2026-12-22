@@ -100,6 +100,11 @@ FULL_CHARS: Final = 1000
 _PREAMBLE: Final = re.compile(
     r"(?i)^\s*(?:you are|you're|act as|pretend|as an? \w+ (?:engineer|developer)|hi|hello|hey)\b"
 )
+_LABEL: Final = re.compile(
+    r"(?i)^[#>*\s]*(?:(?:your|the|my|this|current)\s+)?(?:issue|task|bug|ticket|request|goal|problem|job|"
+    r"assignment|story|todo|what to do)(?:\s+(?:is|to fix|to do))?\s*:?$"
+)
+"""A line that introduces the task ("Your issue:", "## Task"): the work is what follows it."""
 _SENTENCE: Final = re.compile(r"(?<=[.!?])\s+")
 _BLOCK: Final = re.compile(r"\n\s*\n|\n(?=\s*(?:[#>*-]|\d+[.)])\s)")
 """Paragraphs, headings and list items: a single line break inside a paragraph only wraps a sentence."""
@@ -120,10 +125,14 @@ def share_level(pref: object) -> str:
 
 
 def task_of(prompt: str) -> str:
-    """The sentence of *prompt* that says what the work is: the first one that isn't a greeting or a
-    role ("You are …"), on one line, at most :data:`TASK_CHARS`. Pasted logs and code after it stay here."""
+    """The sentence of *prompt* that says what the work is: the first one after a label such as "Your
+    issue:" or "## Task" if there is one, else the first that isn't a greeting or a role ("You are …"),
+    on one line, at most :data:`TASK_CHARS`. Pasted logs and code after it stay here."""
     blocks = [" ".join(b.split()) for b in _BLOCK.split(prompt.strip())]
     parts = [p.strip() for b in blocks for p in _SENTENCE.split(b) if p.strip()]
+    labelled = next((i for i, p in enumerate(parts[:-1]) if _LABEL.match(p)), None)
+    if labelled is not None:  # context first, then "Your issue:": the setting isn't the work
+        parts = parts[labelled + 1 :]
     task = next((p for p in parts if not _PREAMBLE.match(p) and not p.endswith(":")), parts[0] if parts else "")
     task = " ".join(task.split()).lstrip("#> ").strip()
     return task if len(task) <= TASK_CHARS else task[: TASK_CHARS - 1].rstrip() + "…"

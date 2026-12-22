@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Final
 
 from ..domain import EXTERNAL_EDIT_TOOL, ConflictKind, Decision, Policy, Severity, severity_rank
 from ..humanize import ago, until
@@ -67,6 +67,8 @@ class CheckResult:
     decision: Decision = "allow"
     conflicts: list[Conflict] = field(default_factory=list)
     context: str = ""
+    work: dict[str, str] = field(default_factory=dict)
+    """What each teammate in a same-code conflict is working on (their live intent's title), by name."""
 
     def to_dict(self) -> CheckResultDict:
         return {
@@ -279,8 +281,11 @@ def evaluate(
     dependent_activity: Sequence[DependentActivity],
     now: float,
     working_changes: Sequence[WorkingChange] = (),
+    work: Sequence[IntentRecord] = (),
 ) -> CheckResult:
-    """Everything that collides with editing *path* (touching *symbols*), and the resulting decision."""
+    """Everything that collides with editing *path* (touching *symbols*), and the resulting decision.
+    *work* is everyone's live intents, inferred ones too: they only say what a colliding teammate is
+    doing, so the agent can tell a clash from the same task asked twice."""
     # What the person did by hand in their own editor is theirs: it never warns their own agents.
     by_hand = [e for e in edits if e["member_id"] == member_id and e.get("tool") == EXTERNAL_EDIT_TOOL]
     hand_sessions = {e.get("session_id") for e in by_hand}
@@ -317,8 +322,30 @@ def evaluate(
     conflicts = _drop_redundant(found, claims)
     conflicts.sort(key=lambda c: (-severity_rank(c.severity), -c.at))
     result = CheckResult(path=path, decision=decide(conflicts, policy), conflicts=conflicts)
+    result.work = their_work(conflicts, work, session_id, member_id)
     result.context = render_context(result)
     return result
+
+
+SAME_CODE: Final = frozenset({"merge", "edit", "claim"})
+
+
+def their_work(
+    conflicts: Sequence[Conflict], intents: Sequence[IntentRecord], session_id: str | None, member_id: str
+) -> dict[str, str]:
+    """The title of the live intent behind each same-code conflict (its session's, else its member's
+    latest), by member name."""
+    out: dict[str, str] = {}
+    mine = [i for i in intents if not owned_by(i, session_id, member_id)]
+    for c in conflicts:
+        if c.kind not in SAME_CODE or c.severity != "high" or c.member in out:
+            continue
+        theirs = [i for i in mine if i["member_name"] == c.member]
+        same_session = [i for i in theirs if c.session_id and i.get("session_id") == c.session_id]
+        pick = max(same_session or theirs, key=lambda i: i["updated_at"], default=None)
+        if pick is not None and pick["title"].strip():
+            out[c.member] = pick["title"]
+    return out
 
 
 def _drop_redundant(conflicts: list[Conflict], claims: Sequence[ClaimRecord]) -> list[Conflict]:
@@ -365,6 +392,13 @@ def render_context(result: CheckResult, limit: int = CONTEXT_LIMIT) -> str:
     lines += [f"- ({c.severity}) {c.message}" for c in result.conflicts[:limit]]
     if len(result.conflicts) > limit:
         lines.append(f"- …and {len(result.conflicts) - limit} more.")
+    if result.work:
+        lines += [f"- {who} is working on {quote(title, 160)}." for who, title in result.work.items()]
+        lines.append(
+            "Same code, so maybe the same work: if theirs already does what your task needs (the same fix "
+            "or feature, asked for in other words), don't build it again: wait for it to land (`git fetch`), "
+            "build on it, and tell them with `send_message`. If the tasks differ, go ahead and keep their change."
+        )
     if denied:
         lines.append(
             "Do not work around this. Options: work on something else, ask the holder with the "

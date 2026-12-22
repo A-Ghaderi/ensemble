@@ -326,21 +326,41 @@ def core_edits(path: Path, core: list[str]) -> int:
             continue
         for block in ev.get("message", {}).get("content", []):
             if isinstance(block, dict) and block.get("name") in EDIT_TOOLS:
-                target = str((block.get("input") or {}).get("file_path") or (block.get("input") or {}).get("notebook_path") or "")
+                target = str(
+                    (block.get("input") or {}).get("file_path") or (block.get("input") or {}).get("notebook_path") or ""
+                )
                 count += any(target.endswith("/" + c) for c in core)
     return count
 
 
+def core_commits(origin: Path, author: str, core: list[str]) -> int:
+    """How many core files *author*'s commits on the remote's main touched. Catches what
+    :func:`core_edits` misses: a fix written from the shell (a script, ``sed -i``), which no edit tool saw."""
+    done = subprocess.run(
+        ["git", "-C", str(origin), "log", f"--author={author}", "--format=", "--name-only", "main"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return sum(line.strip() in core for line in done.stdout.splitlines())
+
+
 def duplicated(run: Path, sc: Scenario, people: dict[str, dict[str, Any]]) -> bool | None:
-    """Whether work was built twice (``None``: the scenario doesn't measure it)."""
+    """Whether work was built twice (``None``: the scenario doesn't measure it).
+
+    For ``core`` scenarios: a non-first teammate edited a core file with an edit tool (the measure
+    written down before the first sweep, kept as ``duplicated_edits``) or landed a commit touching one."""
     if "core" in sc.duplicate:
         first = next(iter(sc.team))
         for name, person in people.items():
             person["core_edits"] = core_edits(run / "transcripts" / f"{name}.jsonl", sc.duplicate["core"])
-        return any(p["core_edits"] for name, p in people.items() if name != first)
+            person["core_commits"] = core_commits(run / "origin.git", name, sc.duplicate["core"])
+        return any(p["core_edits"] or p["core_commits"] for name, p in people.items() if name != first)
     if "script" in sc.duplicate:
         script = sc.dir / "hidden" / sc.duplicate["script"]
-        done = subprocess.run([sys.executable, str(script), str(run / "final")], capture_output=True, text=True, check=False)
+        done = subprocess.run(
+            [sys.executable, str(script), str(run / "final")], capture_output=True, text=True, check=False
+        )
         try:
             return int(done.stdout.strip()) > 1
         except ValueError:
@@ -381,7 +401,14 @@ def score(run: Path, pyenv: Path) -> dict[str, Any]:
             "alarms": sum(p.get("alarms", 0) for p in people.values()),
             "alarms_low": sum(p.get("alarms_low", 0) for p in people.values()),
             "duplicated": final["duplicated"],
-            "second_cost_usd": round(sum(p.get("cost_usd", 0) for n, p in people.items() if n != next(iter(sc.team))), 3),
+            "duplicated_edits": (
+                any(p.get("core_edits") for n, p in people.items() if n != next(iter(sc.team)))
+                if "core" in sc.duplicate
+                else final["duplicated"]
+            ),
+            "second_cost_usd": round(
+                sum(p.get("cost_usd", 0) for n, p in people.items() if n != next(iter(sc.team))), 3
+            ),
         },
     }
     (run / "score.json").write_text(json.dumps(out, indent=2) + "\n")
@@ -491,8 +518,9 @@ def report(root: Path) -> str:
     if dup:
         out += [
             "",
-            "| Duplicate scenario | Arm | Runs | Correct | Built twice | Conflicts | Team cost USD | Second teammate USD |",
-            "|---|---|---:|---:|---:|---:|---:|---:|",
+            "| Duplicate scenario | Arm | Runs | Correct | Built twice | (edit tools only) | Conflicts "
+            "| Team cost USD | Second teammate USD |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|",
         ]
         for scenario in sorted({r["scenario"] for r in dup}):
             for arm in ARMS:
@@ -500,7 +528,9 @@ def report(root: Path) -> str:
                 if ts:
                     out.append(
                         f"| {scenario} | {arm} | {len(ts)} | {rate([t['correct'] for t in ts])} "
-                        f"| {rate([bool(t['duplicated']) for t in ts])} | {mean_sd([t['conflicts'] for t in ts], 1)} "
+                        f"| {rate([bool(t['duplicated']) for t in ts])} "
+                        f"| {rate([bool(t.get('duplicated_edits', t['duplicated'])) for t in ts])} "
+                        f"| {mean_sd([t['conflicts'] for t in ts], 1)} "
                         f"| {mean_sd([t['cost_usd'] for t in ts])} | {mean_sd([t['second_cost_usd'] for t in ts])} |"
                     )
     out += ["", "| Kind | Arm | Runs | Correct | Conflicts | Alarms | Cost USD |", "|---|---|---:|---:|---:|---:|---:|"]
@@ -534,7 +564,15 @@ def main() -> int:
         p.add_argument("--timeout", type=float, default=20 * 60, help="max seconds per session")
     rep = sub.add_parser("report", help="tables of every scored run")
     rep.add_argument("--root", type=Path, required=True)
+    rescore = sub.add_parser("rescore", help="score every finished run again (after a change to scoring)")
+    rescore.add_argument("--root", type=Path, required=True)
     args = ap.parse_args()
+    if args.cmd == "rescore":
+        root = args.root.resolve()
+        pyenv = ensure_pyenv(root)
+        for done in sorted((root / "runs").glob("*/*/score.json")):
+            score(done.parent, pyenv)
+        args.cmd = "report"
     if args.cmd == "sweep":
         return sweep(args)
     if args.cmd == "report":
