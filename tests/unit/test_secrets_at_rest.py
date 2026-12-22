@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 
 import pytest
 
 from ensemble.client.config import credentials_path, save_credentials
 from ensemble.daemon import signing
+
+# Unix modes: on Windows the files sit in the user's profile, private by its default access rules
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
 
 
 def _mode(path: str) -> int:

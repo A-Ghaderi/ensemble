@@ -446,8 +446,10 @@ needs Unix sockets; without it hooks talk to the server directly, a little slowe
 only when you run `ensemble sync`), and `ensemble up`'s one-machine server is untested there; run the
 team server on Linux, macOS or Docker. Claude Code runs hooks through Git Bash on Windows: install
 Git for Windows, and set `CLAUDE_CODE_GIT_BASH_PATH` if Claude Code can't find it. The committed
-`.mcp.json` starts the server with `sh`, which Git Bash puts on `PATH`. WSL works like Linux. CI runs
-the unit tests on Windows; nobody has run a full team session on it yet.
+`.mcp.json` starts the server with `sh`, which Git Bash puts on `PATH`. WSL works like Linux. Tokens
+and keys are kept in your profile folder (`%USERPROFILE%\.config\ensemble`), which Windows keeps
+private to you: the Unix file modes Ensemble sets elsewhere mean nothing there. CI runs the unit tests
+on Windows; nobody has run a full team session on it yet.
 
 **What to commit.** For a team server: `.ensemble/config.json`, `.claude/settings.json` and `.mcp.json`
 (they hold no secrets or machine paths). For a one-machine setup made by `ensemble up`: nothing.

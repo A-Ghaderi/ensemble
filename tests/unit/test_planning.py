@@ -6,6 +6,9 @@ import json
 import os
 import stat
 import subprocess
+import sys
+
+import pytest
 
 from ensemble import planning
 
@@ -118,6 +121,7 @@ def test_message_and_summary_say_who_does_what() -> None:
     assert log.endswith("1 first")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake CLI is a #! script")
 def test_cli_asker_sends_the_input_on_stdin_with_no_tools(tmp_path) -> None:
     fake = tmp_path / "claude"
     record = tmp_path / "args.json"

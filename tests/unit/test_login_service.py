@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import plistlib
+import sys
 
 import pytest
 
 from ensemble.cli import service
 from ensemble.cli.commands import server
 
+POSIX_PATHS = pytest.mark.skipif(sys.platform == "win32", reason="launchd and systemd files hold POSIX paths")
 
+
+@POSIX_PATHS
 def test_launchd_definition_runs_the_server_and_never_holds_the_token(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     s = service.spec("launchd", "/py/bin/python3", 8799, "/data/ensemble", {"ENSEMBLE_SEMANTIC": "off"})
@@ -25,6 +29,7 @@ def test_launchd_definition_runs_the_server_and_never_holds_the_token(tmp_path, 
     assert b"adm_" not in s.content
 
 
+@POSIX_PATHS
 def test_systemd_definition(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     s = service.spec("systemd", "/py/bin/python3", 8799, "/data/ens", {"PATH": "/a b:/usr/bin"})

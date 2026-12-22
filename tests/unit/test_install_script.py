@@ -5,7 +5,12 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="install.sh is POSIX sh; Windows installs with pip")
 
 SCRIPT = Path(__file__).resolve().parents[2] / "install.sh"
 
