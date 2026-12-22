@@ -29,7 +29,7 @@ Items are done in order; each lands with tests, docs and, where it changes agent
 
 ## Evaluation
 
-1. **Scenario benchmark.** 20–30 scenarios, 3+ runs each, reported with variance: same lines, meaning,
+1. **Scenario benchmark.** *(done: see [BENCHMARK.md](BENCHMARK.md))* 20–30 scenarios, 3+ runs each, reported with variance: same lines, meaning,
    contract change, rename, dependency, a new caller with no test, and *control* tasks where nothing
    collides (false alarms, overhead), in more than one language.
 2. **Robustness.** Server down (fail-open), remote unreachable, clock skew, many worktrees, long

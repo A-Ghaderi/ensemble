@@ -207,11 +207,8 @@ def test_the_team_test_command_is_saved_in_team_json(clone, monkeypatch):
     assert json.loads((repo / ".ensemble" / "team.json").read_text()) == {"land": {"test": OK}}
 
 
-def test_land_refuses_new_calls_to_a_function_a_teammate_is_removing(clone, remote, monkeypatch, capsys):
-    bob = clone("bob")
-    (bob / "report.py").write_text("from mod import tax\n\n\ndef show(x):\n    return tax(x)\n")
-    _git(bob, "add", "report.py")
-    _git(bob, "commit", "-qm", "bob: report uses tax")
+def _removing_tax(monkeypatch) -> None:
+    """bob's Ensemble told him alice is removing `tax`."""
     removed = {"symbol": "tax", "kind": "removed", "before": "def tax(x)", "after": None}
     note = {"created_at": 9e12, "ref": {"by": "alice", "interface": [removed]}}  # "now", whatever the clock
     monkeypatch.setattr(land_cmd.time, "time", lambda: 9e12)
@@ -219,10 +216,38 @@ def test_land_refuses_new_calls_to_a_function_a_teammate_is_removing(clone, remo
     monkeypatch.setattr(land_cmd, "load_config", lambda root: cfg)
     fake = SimpleNamespace(notifications=lambda **kw: [note])
     monkeypatch.setattr("ensemble.client.Client.from_config", lambda *a, **k: fake)
+
+
+def _report_uses_tax(bob: Path) -> None:
+    (bob / "report.py").write_text("from mod import tax\n\n\ndef show(x):\n    return tax(x)\n")
+    _git(bob, "add", "report.py")
+    _git(bob, "commit", "-qm", "bob: report uses tax")
+
+
+def test_land_warns_of_calls_to_a_function_a_teammate_is_removing_while_it_is_still_there(
+    clone, remote, monkeypatch, capsys
+):
+    bob = clone("bob")
+    _report_uses_tax(bob)
+    _removing_tax(monkeypatch)
+    _as(bob, monkeypatch)
+    assert cli.main(["land", "--no-test"]) == 0  # `tax` is still on the remote: the call works there
+    shown = capsys.readouterr().out
+    assert "`tax` in report.py: alice is removing it" in shown
+    assert "Tell alice about your calls" in shown
+    assert _remote_log(remote)[0] == "bob: bob: report uses tax"
+
+
+def test_land_refuses_new_calls_to_a_function_a_teammate_removed(clone, remote, monkeypatch, capsys):
+    alice, bob = clone("alice"), clone("bob")
+    _commit(alice, "\n\ndef tax(x):\n    return x * 0.2\n", "\n", "alice: tax goes")
+    _git(alice, "push", "-q", "origin", "HEAD:main")
+    _report_uses_tax(bob)
+    _removing_tax(monkeypatch)
     _as(bob, monkeypatch)
     assert cli.main(["land", "--no-test"]) == land_cmd.REMOVED_IN_USE
     shown = capsys.readouterr().out
-    assert "`tax` in report.py: alice is removing it" in shown
+    assert "`tax` in report.py: alice removed it" in shown
     assert "Ask alice what replaces it" in shown
     assert cli.main(["land", "--no-test", "--force"]) == 0
 

@@ -249,8 +249,11 @@ turn they no longer hold. The turn lasts 15 minutes, or the test timeout plus 5 
 With the turn: `git fetch` and `git rebase origin/<target>` as the user; on conflict, list the files and
 give the turn back (exit 3). Then the removed-function check: the member's own notifications from the
 last 24 hours that carry `interface` changes of kind `removed` by a teammate, matched as whole words
-against the lines the change adds (`git diff origin/<target> HEAD`); a match stops with who to ask
-(exit 6). Then the test command (`--test`, or `land.test` in `.ensemble/team.json`; exit 4 on failure,
+against the lines the change adds (`git diff origin/<target> HEAD`); a match for a function already gone
+from `origin/<target>` stops with who to ask (exit 6); one still defined there only warns. Then the incoming-users check: files added or changed between the branch's old merge-base and
+the new `origin/<target>`, not touched by the change, whose imports (the same resolvers as the import
+graph) include a file the change touches; any stop the landing once (exit 7), and the upstream commit is
+kept in `.git/ensemble-land-checked` so running `land` again goes on. Then the test command (`--test`, or `land.test` in `.ensemble/team.json`; exit 4 on failure,
 with the last 40 lines), then `git push origin HEAD:<target>`, or a `--force-with-lease` push of the
 branch itself when it isn't the target. A push refused because someone pushed without `land` starts over
 from the rebase, up to 3 times. The turn is released in every case.

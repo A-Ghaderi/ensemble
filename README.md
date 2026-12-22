@@ -133,8 +133,12 @@ lands committed work one teammate at a time:
    waits, saying for whom, while someone else lands. A turn left by a crash frees itself after 15 minutes.
 2. It **rebases** on the latest `origin/<branch>`. A conflict stops it with the files to resolve, and
    frees the turn.
-3. It **refuses** a change that adds calls to a function a teammate is removing or renaming (Ensemble
-   told you about it; git would merge the two silently). `--force` once you've agreed.
+3. It **refuses** a change that adds calls to a function a teammate removed or renamed on the remote
+   (Ensemble told you about it; git would merge the two silently). `--force` if it's still there under
+   that name. While the teammate hasn't landed the removal yet, it only warns: your calls work on the
+   remote, and their `land` stops to check them.
+   It also stops, once, when teammates have just landed code that imports a file you changed: the tests
+   it runs next may not reach their code. It names the files; check them, then run `ensemble land` again.
 4. It runs the team's **tests**: `ensemble land --test "make test" --save` keeps the command in
    `.ensemble/team.json`; commit it so everyone lands with the same one.
 5. It **pushes**, and frees the turn. On a feature branch it pushes the rebased branch for its pull
@@ -185,6 +189,7 @@ The first Claude Code session in a checkout starts a small background process, `
   changed (never the code). The server compares them with everyone's unmerged work and warns both
   people when a real `git merge` would conflict. Measured accuracy is in [docs/EVALS.md](docs/EVALS.md);
   a trial with five real coding agents, with and without Ensemble, is in [docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md).
+  A benchmark of 25 team scenarios, with and without Ensemble, is in [docs/BENCHMARK.md](docs/BENCHMARK.md).
   To test it with people: [docs/USABILITY_TEST.md](docs/USABILITY_TEST.md).
 * **No waiting on the network.** Edits and heartbeats go through the daemon in the background.
 

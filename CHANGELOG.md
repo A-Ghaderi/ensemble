@@ -10,6 +10,22 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
 
 ### Fixed
+- Found by the scenario benchmark ([docs/BENCHMARK.md](docs/BENCHMARK.md)):
+  - `ensemble land` stops once when teammates landed code, since your branch last met the remote, that
+    imports files you changed (exit code 7): it rebased onto that code silently, and a test command
+    that runs only your files' tests never reached theirs. Run again, it lands.
+  - A person is no longer warned, before or after their agent's edit, about their own editor's edits
+    ("your other agent session changed it", rated high).
+  - Notices about edits made in a person's editor reach their agents: they went to the daemon's
+    workspace session, which no agent reads.
+  - `ensemble land` no longer refuses calls to a function a teammate is removing while it is still on
+    the remote (it lands, with a warning to tell them): an agent was stuck waiting for a teammate who
+    wasn't there. It refuses once the function is gone. Its check of whether the function is still
+    there never matched with Apple's git, so every such function counted as gone.
+  - The person changing a file's interface is told when a teammate starts writing a file that imports
+    it, not only the teammate.
+  - A prompt's task sentence (a session's focus, an inferred intent's title) is no longer cut at a line
+    break.
 - The daemon's outbox counts the task it is sending, so shutting down waits for the report being sent
   (it could exit before the last one finished), and a daemon test that only failed under load is stable.
 - The daemon no longer records files a `git pull`, rebase or merge brought in as the puller's edits
@@ -52,6 +68,9 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 - `ensemble serve` suggests `ensemble up --server` to create a project, as the README does.
 
 ### Changed
+- A leaner protocol for agents: declare an intent only for multi-file or longer work, and
+  `ensemble land` marks your open intents done when it lands the work they cover. In the benchmark this
+  cut Ensemble's extra cost over plain git from 28% to 16%, and to nothing where work doesn't collide.
 - Prompts are shared at the new `task` level by default: only the sentence that says what to do
   (≤200 characters), with emails, URLs, home folders and long numbers masked. The old default sent up
   to 1000 characters; `ensemble privacy --prompts full` brings that back.

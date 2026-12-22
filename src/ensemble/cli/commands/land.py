@@ -4,8 +4,9 @@
    says who it waits for; a turn that expired is taken over.
 2. **Rebase** on the latest ``origin/<target>``. A conflict stops here, with the files to resolve; the
    turn is given back so nobody waits on you meanwhile.
-3. **Check** that the change adds no calls to a function a teammate is removing or renaming (Ensemble
-   told you about it; git would merge the two without a conflict), and that nothing teammates landed
+3. **Check** that the change adds no calls to a function a teammate removed or renamed on the remote
+   (Ensemble told you about it; git would merge the two without a conflict; while it is still there,
+   only a warning), and that nothing teammates landed
    meanwhile imports a file the change touches: the tests run next may not reach their code, so ``land``
    stops once, names the files, and goes on when run again.
 4. **Test** with the team's command (``.ensemble/team.json`` → ``land.test``, or ``--test``).
@@ -304,15 +305,22 @@ def _check_removed(g: _Git, cfg: Any, remote: str, target: str) -> int | None:
             uses += [(s, path) for s in removed if re.search(rf"\b{re.escape(s)}\b", line[1:])]
     if not uses:
         return None
-    out(style.red("✗ Your change adds calls to code a teammate is removing or renaming:"))
-    for symbol, file in sorted(set(uses))[:10]:
-        landed = "" if symbol in still_there else " (already gone on the remote)"
-        out(f"    `{symbol}` in {file}: {removed[symbol]} is removing it{landed}")
-    names = ", ".join(sorted({removed[s] for s, _ in uses}))
+    gone = sorted({(s, f) for s, f in uses if s not in still_there})
+    if not gone:  # still on the remote: your calls work there, and their `land` will stop to check them
+        out(style.yellow("! Your change calls code a teammate is removing or renaming, not landed yet:"))
+        for symbol, file in sorted(set(uses))[:10]:
+            out(f"    `{symbol}` in {file}: {removed[symbol]} is removing it")
+        names = ", ".join(sorted({removed[s] for s, _ in uses}))
+        out(f"  It still works on the remote, so this lands. Tell {names} about your calls so they update them.")
+        return None
+    out(style.red("✗ Your change adds calls to code a teammate removed or renamed on the remote:"))
+    for symbol, file in gone[:10]:
+        out(f"    `{symbol}` in {file}: {removed[symbol]} removed it")
+    names = ", ".join(sorted({removed[s] for s, _ in gone}))
     out(
         f"  Git merges these without a conflict and the calls break. Ask {names} what replaces it "
-        f"(`{me()} msg NAME ...` or the send_message tool), use that, commit, and land again. If you agreed "
-        f"to keep it: `{me()} land --force`."
+        f"(`{me()} msg NAME ...` or the send_message tool), use that, commit, and land again. If it's "
+        f"still there under that name: `{me()} land --force`."
     )
     return REMOVED_IN_USE
 
@@ -360,7 +368,9 @@ def _check_incoming(g: _Git, remote: str, target: str, base: str) -> int | None:
 
 
 def _defined_on(g: _Git, ref: str, symbol: str) -> bool:
-    found = g.run("grep", "-q", "-E", rf"(def|class|function|func|fn)\s+{re.escape(symbol)}\b", ref)
+    # POSIX classes: git grep -E has no \s or \b everywhere (Apple's git 2.39 matched nothing)
+    pattern = rf"(def|class|function|func|fn)[[:space:]]+{re.escape(symbol)}([^[:alnum:]_]|$)"
+    found = g.run("grep", "-q", "-E", pattern, ref)
     return found.returncode == 0
 
 
