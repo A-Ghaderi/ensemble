@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 
 import pytest
-import tomllib
 
 from ensemble.integrations.agents import installer, patch
 from ensemble.integrations.agents.dialects import DIALECTS, merge
@@ -157,6 +156,7 @@ def test_install_is_idempotent_keeps_the_users_own_entries_and_uninstalls_cleanl
     assert "my-linter" in json.dumps(config)
     assert sum("hook --agent" in json.dumps(v) for v in config["hooks"].values()) >= 5
     if agent == "codex":
+        tomllib = pytest.importorskip("tomllib")  # reading TOML back needs Python 3.11+
         toml = tomllib.loads(mcp_file.read_text())
         assert toml["model"] == "o4"
         assert toml["mcp_servers"]["other"]["command"] == "x"
