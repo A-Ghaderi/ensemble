@@ -28,7 +28,7 @@ from typing import Any, Final
 
 from .. import __version__, compat
 from ..client import ApiError, Client, Config
-from ..domain import EXTERNAL_EDIT_TOOL, SEVERITIES
+from ..domain import EXTERNAL_EDIT_TOOL, SEVERITIES, WORKSPACE_SESSION_PREFIX
 from ..paths import REPO_CONFIG_DIR, REPO_CONFIG_FILE
 from ..redact import redact, shared_interface
 from . import gitsync, protocol, sse
@@ -433,7 +433,7 @@ class Daemon:
         return str(
             self.client.upsert_session(
                 agent="other",
-                external_id=f"workspace:{self.runtime.key}",
+                external_id=f"{WORKSPACE_SESSION_PREFIX}{self.runtime.key}",
                 cwd=self.runtime.root,
                 branch=self.git.value("rev-parse", "--abbrev-ref", "HEAD"),
                 head=self.git.value("rev-parse", "HEAD"),

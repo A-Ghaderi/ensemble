@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
-from ...domain import BROADCAST_RECIPIENT, NotificationKind, Severity
+from ...domain import BROADCAST_RECIPIENT, WORKSPACE_SESSION_PREFIX, NotificationKind, Severity
 from ...humanize import truncate
 from ...untrusted import quote
 from ..errors import InvalidInput, NotFound
@@ -59,7 +59,7 @@ class NotificationService:
         if self.wanted is not None and not self.wanted(project_id, member_id, kind, severity, ref):
             self._alert(project_id, member_id, kind, severity, title, body, ref)
             return False
-        if session_id and not self.store.sessions.is_live(session_id):
+        if session_id and not self._reads_inbox(project_id, session_id):
             session_id = None
         self.store.notifications.insert(
             project_id=project_id,
@@ -75,6 +75,15 @@ class NotificationService:
         )
         self._alert(project_id, member_id, kind, severity, title, body, ref)
         return True
+
+    def _reads_inbox(self, project_id: str, session_id: str) -> bool:
+        """Whether a notice for *session_id* will be seen there: the session is live and an agent's. Edits
+        made in the person's editor are recorded on a workspace session nobody reads, so a notice about
+        them goes to the person, and their agents see it."""
+        if not self.store.sessions.is_live(session_id):
+            return False
+        session = self.store.sessions.get(project_id, session_id)
+        return session is not None and not (session["external_id"] or "").startswith(WORKSPACE_SESSION_PREFIX)
 
     def _alert(
         self,

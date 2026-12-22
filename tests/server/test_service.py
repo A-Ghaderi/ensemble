@@ -1054,3 +1054,16 @@ def test_concurrency_smoke(tmp_path):
     assert len(autos) == len({(c["session_id"], c["pattern"]) for c in autos}) == 8 * 4
     assert sorted(svc.activity.dependents(t.pid, "src/shared/base.py")) == [f"src/shared/f{i}.py" for i in range(4)]
     assert len([e for e in svc.views.events(t.pid, 0, 500) if e["type"] == "edit"]) == 8 * rounds
+
+
+def test_a_notice_for_the_editors_session_reaches_the_persons_agents(team):
+    svc = team.svc
+    editor = svc.sessions.upsert(team.m("aref"), external_id="workspace:x", agent="other", cwd="/home/aref/shop")["id"]
+    common = {"member_id": team.m("aref")["id"], "kind": "edit_impact", "severity": "medium", "ref": {}}
+    assert svc.notifications.notify(team.pid, session_id=editor, title="about the editor's edit", **common)
+    shown = svc.notifications.pending(team.m("aref"), team.s("aref"))
+    assert [n["title"] for n in shown] == ["about the editor's edit"]
+    assert shown[0]["session_id"] is None  # the person's: every session of theirs sees it
+    # a notice for one of their agent sessions stays with that session
+    assert svc.notifications.notify(team.pid, session_id=team.s("aref"), title="for this session", **common)
+    assert [n["session_id"] for n in svc.notifications.pending(team.m("aref"), team.s("aref"))][-1] == team.s("aref")

@@ -75,6 +75,8 @@ AGENTS: Final[tuple[Agent, ...]] = get_args(Agent)
 HOOKED_AGENT: Final[Agent] = "claude-code"
 EXTERNAL_EDIT_TOOL: Final = "editor"
 """``tool`` of edits the daemon's watcher noticed outside any hooked agent (an editor, a script)."""
+WORKSPACE_SESSION_PREFIX: Final = "workspace:"
+"""``external_id`` prefix of the session a daemon records editor edits on: no agent reads its inbox."""
 """The agent whose sessions are registered by hooks (and which MCP processes attach to)."""
 
 SessionStatus = Literal["active", "idle", "ended"]
