@@ -51,8 +51,8 @@ Items are done in order; each lands with tests, docs and, where it changes agent
 ## Release bar
 
 - `make check` and the Postgres tests pass on macOS and Linux, Python 3.11–3.13, in CI.
-  *The CI matrix covers it (Python 3.10–3.13 on both, Postgres on both); unverified until the
-  first push.*
+  *Met (December 2026): green on GitHub Actions for Python 3.10–3.13 on Linux and macOS, Postgres on
+  both, and Windows unit tests (client side), which are now required too.*
 - Agent trials: 3+ runs per arm; Ensemble never worse on correctness, and better on conflicts or rework.
   *Met for rework (December 2026): built the same work twice in 6/15 and 9/15 runs against plain
   git's 12/15, every run correct, same cost; not for the same bug reported twice. See

@@ -146,7 +146,6 @@ jobs:
   windows:
     name: tests (windows-latest, py3.12; client side only, the daemon is POSIX)
     runs-on: windows-latest
-    continue-on-error: true  # not yet seen green: no Windows machine to try it on before the first run
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
