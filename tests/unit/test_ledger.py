@@ -62,3 +62,17 @@ def test_output_chars_counts_everything_a_hook_puts_before_the_agent():
     assert ledger.output_chars({"hookSpecificOutput": {"additionalContext": "abc"}}) == 3
     assert ledger.output_chars({"hookSpecificOutput": {"permissionDecisionReason": "no"}}) == 2
     assert ledger.output_chars({"decision": "block", "reason": "look first"}) == 10
+
+
+def test_an_mcp_tool_result_is_recorded_by_size_not_text(tmp_path):
+    from ensemble.integrations.mcp.server import _ToolFunction
+
+    repo = _repo(tmp_path / "repo")
+
+    def team_status() -> str:
+        return "bob is rewriting billing"
+
+    assert _ToolFunction(team_status, str(repo))() == "bob is rewriting billing"
+    (entry,) = ledger.read(str(repo))
+    assert (entry["kind"], entry["tool"], entry["chars"]) == ("mcp", "team_status", 24)
+    assert "billing" not in (repo / ".git" / ledger.FILE).read_text()
