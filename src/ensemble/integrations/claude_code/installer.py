@@ -38,6 +38,9 @@ HOOK_MARKER: Final = "ensemble hook"
 MCP_INSTALL_HINT: Final = "pip install 'ensemble-agents[mcp]' (into the same install as the ensemble command)"
 PYTHON_KEY: Final = "ensemble.python"
 """Git config key (per clone, never committed) naming the interpreter Ensemble is installed in."""
+PLUGIN_NAME: Final = "ensemble"
+"""The Claude Code plugin (``plugins/ensemble``), installed as ``ensemble@<marketplace>``. When it is
+enabled, its hooks replace a clone's own: see :func:`plugin_enabled`."""
 STATUSLINE_MARKER: Final = "ensemble statusline"
 StatusLineOutcome = Literal["installed", "kept"]
 """``kept``: the user already has their own status line, which we never replace."""
@@ -271,6 +274,8 @@ class InstallReport:
     mcp_changed: bool
     statusline: StatusLineOutcome | None = None
     """Set when a status line was requested."""
+    plugin: bool = False
+    """The Claude Code plugin is enabled and runs the hooks: none were written to the clone."""
 
 
 @dataclass(frozen=True)
@@ -290,6 +295,50 @@ class InstallState:
     hook_events: Mapping[Scope, tuple[str, ...]]
     """Claude Code events running our hooks, per scope (scopes without any are omitted)."""
     mcp_registered: bool
+    plugin: bool = False
+    """The Ensemble Claude Code plugin is enabled for this clone (it brings the hooks)."""
+
+    @property
+    def hooked(self) -> bool:
+        """Something runs our hooks here: the clone's settings or the plugin."""
+        return bool(self.hook_events) or self.plugin
+
+
+def claude_config_dir() -> str:
+    """Claude Code's user folder (``CLAUDE_CONFIG_DIR``, else ``~/.claude``)."""
+    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+
+
+def plugin_enabled(root: str) -> bool:
+    """Whether Claude Code enables the Ensemble plugin in *root*: ``enabledPlugins`` in the user's,
+    the project's and the clone's settings, the later overriding the earlier, as Claude Code reads them."""
+    enabled = False
+    for path in (
+        os.path.join(claude_config_dir(), "settings.json"),
+        settings_path(root, "project"),
+        settings_path(root, "local"),
+    ):
+        try:
+            plugins = read_json_object(path).get("enabledPlugins")
+        except SettingsFileError:
+            continue
+        if not isinstance(plugins, Mapping):
+            continue
+        for key, value in plugins.items():
+            if isinstance(key, str) and key.split("@", 1)[0] == PLUGIN_NAME and isinstance(value, bool):
+                enabled = value
+    return enabled
+
+
+def repo_hooks(root: str) -> bool:
+    """Whether the clone's own settings (either scope) run our hooks."""
+    for scope in SCOPES:
+        try:
+            if installed_events(read_json_object(settings_path(root, scope))):
+                return True
+        except SettingsFileError:
+            continue
+    return False
 
 
 def install(root: str, scope: Scope, *, statusline: bool = False) -> InstallReport:
@@ -299,6 +348,14 @@ def install(root: str, scope: Scope, *, statusline: bool = False) -> InstallRepo
     """
     remember_interpreter(root)
     target = settings_path(root, scope)
+    if scope == "local" and plugin_enabled(root) and not repo_hooks(root):
+        # The plugin runs the hooks: only the MCP server goes in the clone (plugins/ensemble/README.md)
+        mcp_file = mcp_path(root)
+        mcp = read_json_object(mcp_file)
+        mcp_changed = _mcp_servers(mcp, mcp_file).get(MCP_SERVER_NAME) != mcp_entry(scope)
+        if mcp_changed:
+            write_json_object(mcp_file, with_mcp_server(mcp, scope, mcp_file))
+        return InstallReport(scope, target, 0, False, None, mcp_file, mcp_changed, None, plugin=True)
     if scope == "local" and installed_events(read_json_object(settings_path(root, "project"))):
         # The team's committed hooks already run this clone's install (see launcher): adding local ones
         # would run every hook twice, and removing the committed ones would break teammates on commit.
@@ -416,4 +473,5 @@ def inspect(root: str) -> InstallState:
     return InstallState(
         hook_events={scope: found for scope, found in events.items() if found},
         mcp_registered=MCP_SERVER_NAME in _mcp_servers(read_json_object(mcp_file), mcp_file),
+        plugin=plugin_enabled(root),
     )

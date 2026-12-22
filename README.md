@@ -1,532 +1,159 @@
-# Ensemble
+<p align="center">
+  <img src="https://raw.githubusercontent.com/A-Ghaderi/ensemble/main/docs/assets/ensemble-icon.png" alt="Ensemble" width="96">
+</p>
 
-**Your team's coding agents see each other's work, before they collide.**
+<h1 align="center">Ensemble</h1>
 
-Each person keeps their own agent (Claude Code, Codex, Gemini CLI, Cursor, …). Ensemble connects all
-of them to one server that knows *who is working on what, right now*, and tells every agent before it
-edits something a teammate is in the middle of.
+<p align="center">
+  <b>Your team's coding agents see each other's work, before they collide.</b>
+</p>
 
-```
-sara's agent ─┐                                   ┌─ "aref's agent is migrating billing/money.py
-mike's agent ─┼──►  Ensemble server  ──► hooks ───┤   (exclusive). Edit blocked — request a handoff."
-aref's agent ─┘   sessions · intents · claims     └─ "sara changed invoice.py::compute_tax 2m ago —
-                  edits · dep graph · decisions       re-read before editing."
-```
+<p align="center">
+  <a href="https://github.com/A-Ghaderi/ensemble/actions/workflows/ci.yml"><img src="https://github.com/A-Ghaderi/ensemble/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/license-Apache--2.0-green" alt="Apache-2.0">
+  <img src="https://img.shields.io/badge/status-alpha-orange" alt="Alpha">
+</p>
+
+---
+
+When several people each run a coding agent on the same repository, the agents can't see each other.
+Two of them rewrite the same function. One deletes a helper another just started calling. Both build
+the same feature from two differently worded issues. You find out at merge time, or later.
+
+**Ensemble gives every agent on the team a live picture of who is working on what.** Each agent is
+briefed on teammates' work when it starts, warned before it edits something a teammate is in the middle
+of, and told when someone changes code it depends on. When the work is done, agents land it one at a
+time. Everyone keeps their own agent, their own editor and their own git workflow.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/A-Ghaderi/ensemble/main/docs/demo.svg" alt="ensemble up, then ensemble demo: a pretend teammate edits total() and the agent is warned before editing the same function" width="760">
+</p>
 
 ## Get started
+
+### In Claude Code (recommended)
+
+Install the plugin from inside Claude Code, then let your agent set Ensemble up:
+
+```text
+/plugin install ensemble --marketplace A-Ghaderi/ensemble
+/ensemble:setup
+```
+
+`/ensemble:setup` installs the `ensemble` command if it's missing (it asks first), then starts a team,
+joins your team's, or repairs the setup. On Claude Code older than 2.1.275, add the marketplace first:
+`/plugin marketplace add A-Ghaderi/ensemble`, then `/plugin install ensemble@ensemble`.
+
+### From the terminal
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/A-Ghaderi/ensemble/main/install.sh | sh
 cd your-repo
-ensemble up
-ensemble demo    # optional: a pretend teammate shows what your agent will be told
+ensemble up        # set this repository up (safe to re-run: it also repairs)
+ensemble demo      # optional: a pretend teammate shows what your agent will be told
 ```
 
-<img src="docs/demo.svg" alt="ensemble up, then ensemble demo: a pretend teammate edits total() and the agent is warned before editing the same function" width="760">
+Then start your agents as usual. Give each agent its own checkout (`git worktree add ../your-repo-2`,
+then `ensemble up` there).
 
-Then start your agents in the repo as usual. `ensemble up` starts a small server on this machine,
-creates a project, and connects every agent it finds: Claude Code, plus Codex, Gemini CLI and Cursor
-when they're installed. Give each agent its own checkout (`git worktree add ../your-repo-2`, then
-`ensemble up` there). Nothing needs committing. `ensemble doctor` checks the setup, and running
-`ensemble up` again repairs it (after a reboot, too; `--service` keeps the server running by itself).
-
-<details><summary>Other ways to install</summary>
+<details>
+<summary>Other ways to install</summary>
 
 ```bash
 uv tool install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble"
 pipx install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble"
 ```
 
-The script uses uv or pipx when you have one (uv is the fastest), else Python 3.10+ and a private
-virtualenv in `~/.local/share/ensemble`. Nothing is installed system-wide. Until the first release
-reaches PyPI, every method installs from this repository. Hooks don't depend on `PATH`: each clone
-records which install to run. Extras: `server` runs a server, `mcp` gives agents the `ensemble` tools,
-`semantic` adds the Claude API judge, `github` the GitHub App, `postgres` PostgreSQL storage
-(`ENSEMBLE_EXTRAS=server,mcp,semantic` for the script).
+The script uses uv or pipx when you have one, else Python 3.10+ and a private virtualenv in
+`~/.local/share/ensemble`. Nothing is installed system-wide. Until the first release reaches PyPI,
+every method installs from this repository.
 </details>
 
-## With a team
+## Use it with your team
 
-**No server: git sync.** Everyone already shares the repository's remote, so Ensemble can use it:
+Pick how your teammates' agents share their work. You can switch later.
 
-```bash
-# The lead, once, in the repo:
-ensemble up --git-sync
-git add .ensemble/team.json && git commit -m "Use Ensemble" && git push
+| | **Git sync** (no server) | **Team server** |
+|---|---|---|
+| Good for | getting started; small teams | larger teams; Slack alerts, GitHub checks, a dashboard |
+| Teammates see your work | in about half a minute | instantly |
+| Runs on | your repository's own git remote | a small server you deploy (Docker, Fly.io, Render) |
+| You run, once | `ensemble up --git-sync`, then commit `.ensemble/team.json` | `ensemble up --server URL --admin-token TOKEN`, then commit what it lists |
+| Teammates run | `/ensemble:setup` (or `ensemble up`) | `/ensemble:setup` with the join line you send them |
 
-# Every teammate: the install line above, then in an up-to-date clone:
-ensemble up
-```
+With git sync, each person's work (never their code) travels on a hidden ref of the remote, signed with
+a key from their machine. Server deployment, GitHub login and the rest: [the guide](docs/GUIDE.md#with-a-team).
 
-Each machine runs its own small server, and each person's work (intents, claims, recent edits,
-unmerged changes, messages; never code) is pushed to a hidden ref of their own,
-`refs/ensemble/v1/members/<name>`. It's not a branch: it shows up in no pull request, and in
-`git log --all` only as one commit per teammate. While agents work, the daemon syncs every 10 seconds,
-so a teammate's work arrives in about half a minute. Pushing uses your usual git credentials. Anyone
-who can push to the repository can write these refs, so each snapshot is signed with a key made on your
-machine (`ssh-keygen -Y sign`, as git signs commits); teammates remember that key the first time they see
-your name and ignore snapshots on your ref it didn't sign. To have teammates trust only your committed keys,
-run `ensemble sync --key` and commit `.ensemble/keys/NAME.pub`: from then on only work signed by a key in
-it counts, and moving to a new machine is a reviewed one-line change. Without that file, a name's key is
-remembered the first time it's seen, and after moving machines teammates run `ensemble sync --trust NAME`. Anyone who can read the repository can read the refs, so `up --git-sync` refuses a remote anyone can read (a public repository)
-unless you pass `--allow-public`. `ensemble sync` runs a round by hand and `ensemble sync --status`
-lists who was seen. Pick unique names (`ensemble up --as NAME`; the default comes from
-`git config user.name`).
+## What your agent gets
 
-**A team server** is faster (instant), and needed for the GitHub App, Slack/Discord alerts and a team
-dashboard. Pick one:
+| When | What happens |
+|---|---|
+| **It starts** | A briefing: who is active and on what, claimed files, team decisions, messages for you. |
+| **Before every edit** | A check against teammates' work. Silent when nothing overlaps; otherwise who, what and which function. Blocked only by an *exclusive* claim. |
+| **After every edit** | The edit is shared (paths, function names, line counts; never the code), and teammates whose code depends on it are told. |
+| **While it works** | Teammates' messages and new conflicts arrive within one step; likely merge conflicts are flagged before they happen. |
+| **When it's done** | `ensemble land` (or `/ensemble:land`): wait for the team's landing turn, rebase, run the tests, push. |
 
-* **One click:** [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/A-Ghaderi/ensemble)
-  It runs on a paid *starter* instance (Render keeps data on disks only for paid instances). The admin
-  token is in the service's *Environment* tab.
-* **Your own host:** `ensemble deploy compose --domain ensemble.example.com` (any host with Docker,
-  automatic HTTPS), `ensemble deploy fly` or `ensemble deploy render`. Each writes the files and prints
-  the steps. More in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-
-```bash
-# The lead, once, in the repo:
-ensemble up --server https://ensemble.example.com --admin-token <admin token>
-git add .ensemble/config.json .claude/settings.json .mcp.json   # `up` lists the files, other agents' too
-git commit -m "Use Ensemble" && git push
-
-# Every teammate: the install line above, then in an up-to-date clone (the lead's `up` printed this):
-ensemble join https://ensemble.example.com --project <id> --code <join-code> --name sara
-```
-
-**Joining with GitHub instead of a code.** When the server has a GitHub OAuth App
-(`ENSEMBLE_GITHUB_CLIENT_ID`, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)), the lead runs
-`ensemble settings --github-repo acme/shop --github-allow collaborators` (or a list of GitHub logins).
-Teammates then run `ensemble login` in the clone, enter the code GitHub shows, and they're in.
-On a new machine, `ensemble login` again finds the same member; the token on the old machine stops
-working. For a private repo add `--private-repo`, so the server may check your access to it. The
-GitHub token is used once and never stored.
-
-On the first start in a team repo, Claude Code may ask you to trust the folder and to approve the
-project's `ensemble` MCP server (from the committed `.mcp.json`); approve both. Codex asks you to
-approve its hooks once, in `/hooks`.
+Agents also get tools to coordinate on purpose: declare what they're about to do, message a teammate,
+ask for a handoff, record a decision the team should follow.
 
 ## Every day
 
-Mostly nothing: the agents coordinate by themselves. Each one is briefed on the team when it starts,
-warned before it edits a teammate's work, and told when someone changes what it depends on. When you
-want to look or steer:
+Mostly nothing: the agents coordinate by themselves. When you want to look or steer:
 
-```bash
-ensemble status                              # who is working on what, right now
-ensemble plan "add CSV export" --to alex,sara  # split a task into parts that don't collide
-ensemble msg sara "I'll take the API side"   # a message her agent sees on its next step
-ensemble land                                # land your commits: wait your turn, rebase, test, push
-ensemble dashboard                           # the live dashboard
-ensemble feedback                            # rate warnings that were wrong; see how often they miss
-ensemble report                              # this week: conflicts predicted and avoided, and what it cost
-ensemble mute docs/ --for 2h                 # no warnings about docs/ for two hours (or --from NAME, --kind KIND)
-ensemble update                              # the latest version, installed the way you installed it
-ensemble help --all                          # everything else
-```
-
-### Is it worth it? `ensemble report`
-
-```
-Ensemble report: the last 7 days  (this checkout and your team)
-
-Conflicts
-  3 predicted for you: 2 avoided (landed without a conflict), 0 caught by `land`, 1 happened anyway, 0 not landed yet
-    shop/cart.py  merge/warned with sara, 5d ago → avoided
-    …
-
-Warnings before an edit
-  58 edits checked: 4 warned (about 3 files), 1 blocked by a teammate's claim
-  After a warning, the agent did not make that edit 2 of 4 times
-
-Landings
-  6 `land` runs: 5 landed, 1 stopped at a rebase conflict, 0 stopped by Ensemble's checks, 0 by tests
-
-What it cost
-  ≈21,400 tokens of context added to your agents in 97 messages, ≈$0.06 at $3 per million input tokens
-  session briefings 9,800, updates after edits 6,100, checks before edits 3,900, MCP tool results 1,600
-  First reads only: later turns re-read this context, mostly from the prompt cache.
-
-The team
-  9 warnings; after 9 shown, agents acted on 4 (messaged, asked for a handoff, changed their plan) and …
-```
-
-The week in numbers, for deciding whether to keep Ensemble on (and the data a pilot reports). A
-conflict is *predicted* when your agent was warned or blocked before an edit, or a merge conflict was
-predicted between you and a teammate; *avoided* when you later landed that file without a conflict.
-The checkout's part comes from a local record in `.git/ensemble-ledger.jsonl` (sizes and paths, never
-text; never sent; `ensemble uninstall` deletes it); the team's part from the server. `--days 30` looks
-further back, `--price` sets the dollars per million input tokens, `--json` gives the raw numbers.
-
-## Landing: `ensemble land`
-
-When several agents work at once, most of the friction is at the end: a push refused because a
-teammate pushed first, a rebase conflict, a fix commit after the rebase showed a break. `ensemble land`
-lands committed work one teammate at a time:
-
-1. It takes the team's **landing turn**, a ref on your git remote (`refs/ensemble/v1/landing`), and
-   waits, saying for whom, while someone else lands. A turn left by a crash frees itself after 15 minutes.
-2. It **rebases** on the latest `origin/<branch>`. A conflict stops it with the files to resolve, and
-   frees the turn.
-3. It **refuses** a change that adds calls to a function a teammate removed or renamed on the remote
-   (Ensemble told you about it; git would merge the two silently). `--force` if it's still there under
-   that name. While the teammate hasn't landed the removal yet, it only warns: your calls work on the
-   remote, and their `land` stops to check them.
-   It also stops, once, when teammates have just landed code that imports a file you changed: the tests
-   it runs next may not reach their code. It names the files; check them, then run `ensemble land` again.
-4. It runs the team's **tests**: `ensemble land --test "make test" --save` keeps the command in
-   `.ensemble/team.json`; commit it so everyone lands with the same one.
-5. It **pushes**, and frees the turn. On a feature branch it pushes the rebased branch for its pull
-   request (`--onto main`).
-
-Agents are told to land this way. It works with git sync and with a team server: all it needs is a
-remote everyone pushes to. Exit codes tell an agent what to do next (3 conflict, 4 tests, 5 no turn yet,
-6 a removed function is still called).
-
-## Why not just specs / AGENTS.md / git?
-
-| Approach | Gap |
-|---|---|
-| Spec-driven dev, AGENTS.md | Static, and only advisory. It says what the system *should* be, not what 12 agents are doing to it *this minute*. |
-| Git branches / worktrees | They isolate filesystems, but conflicts surface at merge time, and *semantic* conflicts never surface at all. |
-| File locks | They serialize everything, crashed agents hold locks forever, and they're blind to "same file, different function". |
-
-Ensemble combines the parts that work:
-
-* **Hooks run every time**, unlike instructions the model may skip. Every edit is checked. Every
-  agent gets a team briefing at start and live updates on every prompt.
-* **Visibility by default, blocking by exception.** Only *exclusive* claims block. Every other overlap
-  becomes precise, actionable context.
-* **Symbol-level awareness.** Two agents editing different functions of one file is fine. The same
-  function is a real conflict. Python, TypeScript/JavaScript, Go and Java are read to the same depth
-  (definitions, headers, public API, imports; [measured](docs/EVALS.md#code-intelligence-per-language));
-  Rust, Kotlin, C#, Swift, C and Ruby by simpler patterns.
-* **Dependency impact.** If you change `billing/money.py`, the agent working on a file that *imports* it
-  hears about it. When an edit removes a public function or changes its header line (`def total(items)`
-  becomes `def total(items, tax)`), that agent is told exactly what changed, and so is anyone who starts
-  importing the file within a day. Git merges such changes without a conflict; the calls break anyway.
-* **Intents = shared plans.** Agents declare what they're about to do. Overlaps are found by
-  scope, by symbol and by meaning (an optional Claude-powered semantic judge).
-* **Leases, not locks.** Every claim has a TTL and is renewed by activity. Sessions that stop responding expire on their own.
-* **Fail-open.** If the server is down, agents keep working (configurable to fail-closed).
-* **Team decisions** form a living spec. They are injected into every new agent session.
-* **Live dashboard** for the humans.
-
-## Live mode
-
-The first Claude Code session in a checkout starts a small background process, `ensemble daemon`
-(one per checkout, standard library only). It keeps the team's notes flowing in real time:
-
-* **Pushed, not polled.** The daemon holds a server-sent-event stream open, so a teammate's message
-  or a new conflict reaches your agent after its **next tool call**, not its next prompt. If something
-  urgent arrives while the agent is finishing, it is asked to read it before stopping.
-* **Edits outside agents count.** Saves from your editor, a formatter or a `git checkout` are
-  noticed (by watching `git status`) and shared just like agent edits.
-* **Merge conflicts, predicted.** The daemon reports which line ranges of which files your branch
-  changed (never the code). The server compares them with everyone's unmerged work and warns both
-  people when a real `git merge` would conflict. Measured accuracy is in [docs/EVALS.md](docs/EVALS.md);
-  a trial with five real coding agents, with and without Ensemble, is in [docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md).
-  A benchmark of 25 team scenarios, with and without Ensemble, is in [docs/BENCHMARK.md](docs/BENCHMARK.md).
-  To test it with people: [docs/USABILITY_TEST.md](docs/USABILITY_TEST.md).
-* **No waiting on the network.** Edits and heartbeats go through the daemon in the background.
-
-```bash
-ensemble daemon status        # or start | stop | restart
-ensemble install --statusline # show the team and urgent notes in Claude Code's status line
-```
-
-Turn it off with `ENSEMBLE_DAEMON=off` or `"daemon": false` in `.ensemble/prefs.json`. Hooks then
-talk to the server directly. macOS and Linux only for now.
-
-## GitHub App (optional)
-
-Install the Ensemble GitHub App on the repository and every pull request gets an **Ensemble** check
-plus one comment that is kept current. It lists teammates whose unmerged work overlaps the PR, other
-open PRs it will conflict with, and whether a merge conflict is certain or likely. With a model judge it
-also names work elsewhere that the PR duplicates or contradicts. It updates when *their* work
-changes, too.
-Server setup: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#github-app-optional). Then:
-`ensemble settings --github-repo owner/name`.
-
-## What an agent experiences
-
-| Moment | What happens |
-|---|---|
-| Session start | Gets a briefing: who is active and on what, declared intents, claimed files, team decisions, unread messages, and the coordination protocol. |
-| Every prompt | Receives new team updates that matter to it (someone changed a file it is working on, a message, a new decision). |
-| Before each edit | `allow` (silent), `warn` (context added: who, what, when, which symbol), or `deny` (exclusive claim, with how to resolve it). |
-| After each edit | Edit recorded with symbols and line deltas, a lease on the file is renewed, the import graph is updated, and affected teammates are notified. |
-| After any tool call | New team notes, read from the local daemon's inbox (no server call). |
-| Before stopping | If an urgent note arrived during the turn (say, a predicted merge conflict), it is asked to read it first. Happens once per turn. |
-| Deliberately | MCP tools: `declare_intent`, `check_conflicts`, `claim`, `release`, `send_message`, `request_handoff`, `complete_intent`, `record_decision`, `team_status`, `file_history`, `inbox`, `rate_warning`. |
-
-What it costs: about 1,000 extra input tokens per request in Claude Code (mostly cached), and 35 to 65 ms
-per hook. Warnings and updates add text only when something overlaps. Measurements: [docs/OVERHEAD.md](docs/OVERHEAD.md).
-
-## Other agents
-
-Claude Code is the default. Other agents get hooks of their own, so a team can mix them:
-
-| Agent | Set up | What works |
+| In Claude Code | In the terminal | |
 |---|---|---|
-| Codex CLI | `ensemble install --agent codex` (`.codex/hooks.json`, `.codex/config.toml`), then approve the hooks with `/hooks` in Codex | Everything in the table above. `apply_patch` edits are checked and recorded per file. |
-| Gemini CLI | `ensemble install --agent gemini` (`.gemini/settings.json`) | Everything in the table above. |
-| Cursor | `ensemble install --agent cursor` (`.cursor/hooks.json`, `.cursor/mcp.json`) | Briefing at session start, prompts and edits recorded. No check before an edit; team updates come through the MCP tools. |
-| Aider, anything else | `ensemble run -- aider --message "…"` | A session while it runs. The daemon records the files it changes as its edits (with symbols and signatures), so teammates are warned and the work is compared like any other. No context injection. |
+| `/ensemble:status` | `ensemble status` | who is working on what, right now |
+| | `ensemble msg sara "I'll take the API"` | a message her agent sees on its next step |
+| | `ensemble plan "add CSV export" --to alex,sara` | split a task into parts that don't collide |
+| `/ensemble:land` | `ensemble land` | land your commits, one teammate at a time |
+| | `ensemble report` | this week: conflicts predicted and avoided, and what it cost |
+| `/ensemble:setup` | `ensemble doctor` | check the setup, with the fix for each problem |
 
-Agents with an MCP client (Windsurf, for one) can also use the MCP server alone (`ensemble mcp`).
-The CLI covers humans and CI. `ensemble uninstall` removes every agent's entries.
+There's also a live dashboard (`ensemble dashboard`) and a [VS Code panel](docs/GUIDE.md#in-your-editor-vs-code-people-in-the-loop)
+for answering agents' messages and approving changes to shared interfaces.
 
-Cursor's hook format is documented only in beta notes and blog posts, and these hooks were tested
-against recorded payloads, not a live Cursor. Codex and Gemini CLI hooks follow their published
-references (December 2026).
+## Does it help?
 
-## One project, several repositories
+We test Ensemble against plain git with real coding agents on scripted team tasks, and publish what we
+find, including what didn't work ([full results](docs/BENCHMARK.md)):
 
-A backend and its frontend, or a service and its client library, can share one project, so each
-side's agents see the other side's work in progress, get its messages and are compared with it by
-the semantic judge. Name each repository, then add the others from a checkout already on the project:
+- **Same correctness.** With good tests, capable agents untangle most collisions on their own. Ensemble
+  hasn't made their work more correct, and it hasn't made it less correct.
+- **Collisions are found earlier,** while the work is still uncommitted, and agents settle them in
+  messages before either one lands.
+- **Less work done twice.** When two issues asked for the same thing in different words, plain git built
+  it twice in 12 of 15 runs; with Ensemble, in 6 to 9 of 15.
+- **The cost:** about 16% more tokens in runs where agents collide, and none extra when they don't.
 
-```bash
-cd backend  && ensemble repo backend                  # in the repository already on the project
-cd ../web   && ensemble repo web --from ../backend    # adds this one, with the same server and token
-ensemble install                                      # then commit .ensemble/config.json in both
-```
+## Your code stays yours
 
-Paths then go to the server as `backend/src/app.py` and `web/src/app.py`, so files with the same name
-never collide, and agents see which repository a teammate is in. Paths you give the tools stay
-relative to your own checkout. Teammates join once, in any of the repositories. For the GitHub App,
-link each repository with its name: `ensemble settings --github-repo acme/api:backend,acme/web:web`.
-Name repositories before work starts: work already recorded keeps its old paths.
+- **Code never leaves your machine.** Teammates see paths, function names and line counts, the one-line
+  task of each prompt (with emails, URLs and secrets masked), and the header line of functions an agent
+  writes. `ensemble privacy` shows exactly what you share, and lets you share less.
+- **Teammates' words can't steer your agent.** Everything a teammate writes reaches your agent as quoted
+  text it is told never to obey.
+- **It fails open.** If the server is down, agents keep working.
 
-## Splitting a task: `ensemble plan`
+More: [privacy & security](docs/GUIDE.md#privacy--security) · [threat model](docs/THREAT_MODEL.md).
 
-```bash
-ensemble plan "Add a --since flag to ensemble decisions and to the dashboard" --to alice,bob
-ensemble plan --send
-```
+## Works with
 
-Claude splits the task into parts that touch different files, and spells out the interfaces between
-them (function signatures, the meaning of a date) so parts that depend on each other agree up front.
-It assigns the parts to the members you name. It sees the repository's file list, the definition
-headers of the files that look relevant, and the team's live work, and it gets no tools. The plan is
-then checked without the model: files in two parts, or in a teammate's live work, are flagged.
-
-The plan is saved in the clone's `.git/ensemble-plan.json`; edit it if you like. `--send` records it as a
-team decision, sends each teammate their part (their agent sees it on its next prompt) and declares your
-own part as your intent. It uses the Claude API when credentials are set up (`ant auth login` or
-`ANTHROPIC_API_KEY`, with the `semantic` extra), else Claude Code's `claude` and its login (`--via`).
-
-## Alerts in Slack or Discord
-
-An admin can send the team's important notices to a chat channel through an incoming webhook:
-
-```bash
-ensemble alerts slack https://hooks.slack.com/services/…        # or: discord https://discord.com/api/webhooks/…
-ensemble alerts slack --test                                     # send a test message
-ensemble alerts discord URL --min-severity medium                # default: high (predicted conflicts, blocks)
-ensemble alerts                                                  # list channels (URLs shown masked)
-ensemble alerts slack --off
-```
-
-Each alert names the member it is for, so the person whose agent is about to collide hears about it
-even when no session is open. The same subject is posted once per dedupe window (at least a minute).
-Direct messages between members are never posted. Only Slack and Discord webhook URLs over HTTPS are
-accepted, and the URL is a secret: anyone with it can post to the channel.
-
-## In your editor (VS Code): people in the loop
-
-[`editors/vscode/`](editors/vscode/) is a small extension with no dependencies. An **Ensemble** panel
-in the activity bar shows:
-
-* **Team:** every teammate's agents, live: what each is doing, its branch, the tasks it declared.
-* **For you:** warnings and messages your agents got. Answer a message with *Reply* (the sender's
-  agents get it as a message from you), or *Dismiss* it.
-* **Approve interface changes:** when your agent changes or removes a function other files use, it
-  waits here for you, showing the old and new signature and who uses it.
-* **Daily digest** (the history button): what each person's agents did in the last 24 hours, and
-  where their work collided. `ensemble digest` prints the same.
-
-The status bar shows who is active and what waits for you, and you're warned when the file you open
-is being worked on by a teammate, or is claimed. It runs the `ensemble` CLI of the clone, so it needs
-no settings of its own. To try it: `code --install-extension` on a package built with
-`npx @vscode/vsce package` in that folder, or open the folder in VS Code and press F5.
-
-**Approving interface changes.** A team turns it on with `ensemble approvals --require on` (it writes
-`.ensemble/team.json`; commit it). From then on, `ensemble land` pushes a change to a function other
-files use only after a person approved it, in the panel or with `ensemble approve` in their own
-terminal; `--force` doesn't skip it. An approval covers that exact change: if the agent changes the
-signature again, it waits again. Agents are told about it right after the edit, and
-`ensemble approve` refuses to run from an agent's shell, so a teammate's planted text can't talk an
-agent into approving. This keeps a person in the loop; it is not a lock against a program that runs
-as you and sets out to get around it.
-
-## Policies
-
-| Policy | Behaviour |
+| | |
 |---|---|
-| `advisory` | Never blocks. Only informs. |
-| `guarded` (default) | Blocks edits that collide with someone's **exclusive** claim. Informs otherwise. |
-| `strict` | Also blocks editing the same symbol someone else edited within the recent-edit window. |
+| **Agents** | Claude Code (the plugin, or `ensemble up`). Codex CLI, Gemini CLI and Cursor: `ensemble install --agent NAME` (experimental: not yet tried with the real tools). Anything else: `ensemble run -- <command>`. |
+| **Languages** | Python, TypeScript/JavaScript, Go and Java, down to the function; Rust, Kotlin, C#, Swift, C and Ruby by simpler patterns. |
+| **Systems** | macOS and Linux. Windows: the client side (hooks, CLI); run the server on Linux, macOS or Docker. |
 
-**Who a claim binds.** A claim one of your agents takes (its `claim` tool, or automatically when it
-edits) counts against your other agents too: they are warned, and an exclusive claim blocks them, so
-two of your parallel agents keep off each other's files. A claim you take yourself with `ensemble claim`
-counts against teammates and their agents, but not against your own agents, which act for you.
+## Learn more
 
-`ensemble settings --policy strict` (admins). Timing knobs: recent-edit window, auto-claim lease,
-intent-claim lease, idle/expiry for sessions, notification de-duplication.
+- **[The guide](docs/GUIDE.md):** everything in depth: teams, landing, live mode, the GitHub App, other
+  agents, policies, troubleshooting.
+- **[Deployment](docs/DEPLOYMENT.md):** running a team server.
+- **[Architecture](docs/ARCHITECTURE.md):** how it works inside.
+- **[Benchmark](docs/BENCHMARK.md)** and **[evaluations](docs/EVALS.md):** what we measured.
+- **[Contributing](CONTRIBUTING.md):** `make check` runs what CI runs.
 
-## Semantic overlap (optional)
-
-Two agents can collide without touching the same files, for example *"change the JWT claims format"*
-vs *"add token refresh to the mobile client"*, or two people each writing a byte-size formatter.
-When a model is available, Ensemble compares each newly declared intent with everyone's active
-work. It runs in the background, so declaring never waits on it. Both agents get a notice that
-quotes the model's reason.
-
-- **With Anthropic API credentials** (`ANTHROPIC_API_KEY` or `ant auth login`): used automatically
-  (`claude-opus-5-5` at low effort, structured output, server-side refusal fallback).
-- **With Claude Code only**: `ensemble up --judge claude-code` (remembered for this machine's server;
-  for `serve`, `ENSEMBLE_SEMANTIC=claude-code`) asks through the `claude` CLI and its login, with no
-  tools, MCP servers or settings. Each check takes a few seconds and about a cent. Use it for a server
-  on your own machine: it spends the login of whoever runs the server.
-- **With a local model** (nothing leaves your machines): any OpenAI-compatible endpoint, such as
-  Ollama, LM Studio or vLLM: `ensemble up --judge openai --judge-url http://localhost:11434/v1
-  --judge-model qwen3:8b` (for `serve`: `ENSEMBLE_SEMANTIC=openai`, `ENSEMBLE_JUDGE_URL`,
-  `ENSEMBLE_JUDGE_MODEL`, optionally `ENSEMBLE_JUDGE_KEY`). Small models miss more and say more; we
-  have not measured them the way [the trial](docs/SEMANTIC_TRIAL.md) measured Claude.
-- **None of these**: a word-matching heuristic, which misses most duplicates.
-
-`ENSEMBLE_SEMANTIC=off` disables the model; `ENSEMBLE_JUDGE_MODEL` changes it. New work is also
-compared with work landed in the last two hours, so an agent learns to reuse a helper a teammate just
-merged.
-
-Agents don't have to declare anything. When an agent edits without a declared intent, Ensemble infers
-one from its prompt and the files and definitions it has written. These intents show as "inferred",
-and the model compares them like declared ones. As the work drifts (a new prompt, new files, new
-helpers), it is compared again, at most every 30 seconds. Edits also send the **signatures** of the
-definitions they write (`def format_size(n: int) -> str`, never the body), so the model can spot two
-helpers that do the same thing under different names. How well this works with real agents: [docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md).
-
-## Troubleshooting
-
-Start with `ensemble doctor` in the checkout: it checks the config, the server, your token, the hooks,
-the MCP entry and the install the hooks will run, and prints the fix for each failure.
-
-| Symptom | Fix |
-|---|---|
-| Claude Code shows no team briefing, or the `ensemble` tools are missing | `ensemble doctor`. For a one-machine setup, `ensemble up` fixes the usual causes at once: it starts the server again after a reboot (on the port the repo already uses) and puts back missing hooks or the `.mcp.json` entry. |
-| `doctor`: "MCP server can start" fails | Install the `mcp` extra into the same install as `ensemble`: `pip install "ensemble-agents[mcp]"`. |
-| A hook error says "Ensemble is not installed for this clone" | Run `ensemble install` in that clone (it records which install the hooks use). |
-| `join` says the repo's config points at another server or project | Use the server URL exactly as in the committed `.ensemble/config.json` (`localhost` and `127.0.0.1` differ). |
-| `up` says another Ensemble server runs on the port | Stop that server, or use `ensemble up --port <port>`. |
-| Your agents ignore a claim you took with `ensemble claim` | By design: see *Who a claim binds* above. |
-| `doctor` passes in your shell, but a Claude Code session gets no briefing | Start Claude Code with the same `XDG_CONFIG_HOME` / `ENSEMBLE_CREDENTIALS` as the shell that ran `up` or `join`: the hooks look for your token there. |
-| You need the join line of a one-machine project again | `ensemble up --show-join` (it is printed only when the project is created). |
-| Git sync: a teammate's work never arrives | `ensemble sync` shows what fails. Pushing and fetching use your usual git credentials for the remote (an SSH key or a credential helper; Ensemble never prompts). Both of you need a daemon running (any agent session starts it) or to run `ensemble sync`. |
-| Git sync: "someone else also syncs as NAME" | Two people got the same name from `git config user.name`: one of you runs `ensemble up --as another-name`. |
-| `doctor`: "too old for the server" | `ensemble update` on this machine. If the *server* is too old, whoever runs it updates it. |
-| A warning was wrong | Tell Ensemble: your agent can call `rate_warning`, or run `ensemble feedback` to see recent warnings and rate one. `ensemble status` shows how often warnings were judged not useful, and, without anyone rating, how often a warned agent reacted (messaged the teammate, asked for a handoff, or changed its plan within 30 minutes) and how often the warned pair later had a predicted merge conflict on that file anyway. |
-| Too many warnings | Mute what you don't need for a while: `ensemble mute PATH`, `--from NAME` or `--kind KIND` (edit, intent, claim, dependency, semantic, merge), for `--for 4h` by default. Mutes are yours alone and end by themselves, and a refused edit always shows. Rating helps too: when most of the team's ratings of a kind in the last 14 days say "not useful" (at least 5 ratings, 60%), low and medium warnings of that kind stop for everyone (`ensemble settings --auto-quiet off` turns this off). `ensemble mute --list` shows both. |
-
-**Join codes.** One code serves the whole team and stays valid until an admin rotates it
-(`ensemble join-code rotate`, e.g. after `ensemble revoke`). Each person joins once per machine.
-
-**Keeping a team server up.** `ensemble deploy` sets up restarts for you (Docker `restart:
-unless-stopped`, Fly and Render keep the machine running). By hand, `ensemble serve` runs in the
-foreground: use the systemd unit in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), or on a Mac for a small
-team `nohup ensemble serve --port 8787 --db ~/ensemble.db > ~/ensemble.log 2>&1 &`. Keep
-`ENSEMBLE_ADMIN_TOKEN` set to the same value for every start (without it, `serve` makes a new admin
-token each time); members' tokens live in the database and survive restarts. Stop it with
-`kill $(lsof -ti tcp:8787 -sTCP:LISTEN)`; `ensemble down` only stops the server `ensemble up` started.
-
-**Windows.** The client side works: hooks, the MCP server, `join`, `land`, `report` and the rest of
-the CLI, with UTF-8 handled whatever the console's code page. What does not: the local daemon (it
-needs Unix sockets; without it hooks talk to the server directly, a little slower, and git sync runs
-only when you run `ensemble sync`), and `ensemble up`'s one-machine server is untested there; run the
-team server on Linux, macOS or Docker. Claude Code runs hooks through Git Bash on Windows: install
-Git for Windows, and set `CLAUDE_CODE_GIT_BASH_PATH` if Claude Code can't find it. The committed
-`.mcp.json` starts the server with `sh`, which Git Bash puts on `PATH`. WSL works like Linux. Tokens
-and keys are kept in your profile folder (`%USERPROFILE%\.config\ensemble`), which Windows keeps
-private to you: the Unix file modes Ensemble sets elsewhere mean nothing there. CI runs the unit tests
-on Windows; nobody has run a full team session on it yet.
-
-**What to commit.** For a team server: `.ensemble/config.json`, `.claude/settings.json` and `.mcp.json`
-(they hold no secrets or machine paths). For a one-machine setup made by `ensemble up`: nothing.
-
-**Where things live.** Credentials: `~/.config/ensemble/credentials.json` (mode 0600). The server
-`ensemble up` runs: `~/.local/share/ensemble/` (`server.db`, `admin_token`, `server.log`). Both follow
-`XDG_CONFIG_HOME` / `XDG_DATA_HOME`; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for every variable.
-
-## Privacy & security
-
-* Code never leaves developer machines. The server stores **paths, symbol names, line counts,
-  import edges**, intent text, the session's "focus" taken from each prompt, and (unless
-  `share_signatures` is off) the header line of each function or class an agent writes, such as
-  `def format_size(n: int) -> str`, never its body.
-* **Prompts: only the task, by default.** Teammates see the sentence of a prompt that says what to
-  do (≤200 characters), with role preambles skipped and emails, URLs, home folders and long numbers
-  masked. `ensemble privacy --prompts full` shares up to 1000 characters; `--prompts off` shares
-  nothing. `ensemble privacy` shows what leaves your machine. Settings are kept with your
-  credentials, per project, and everything is redacted for secrets before it leaves.
-* **Retention, export, forget.** Activity (edits, events, notifications, warnings, finished intents,
-  the focus of ended sessions) is deleted after `retention_days` (default 90; `ensemble settings
-  --retention-days N`). Decisions stay until someone retires them. `ensemble export` writes
-  everything the server stores about you as JSON (`--all`: the whole project, admins).
-  `ensemble forget` deletes your activity and messages, replaces your name everywhere with
-  `forgotten-…`, and frees the name; with git sync it also deletes your snapshot from the remote.
-  Admins can `ensemble forget NAME`.
-* Member tokens are random 256-bit bearer tokens, stored as SHA-256 hashes server-side and in
-  `~/.config/ensemble/credentials.json` (0600) client-side. Join codes are hashed too.
-* For merge prediction the daemon sends changed **line ranges** and git **blob ids** (hashes),
-  never file contents. The daemon's socket lives in a directory only you can read (0700).
-* Run the server behind TLS (reverse proxy) for anything beyond localhost.
-* **Teammates' words can't take over your agent.** Messages, intents, claim reasons, decisions and
-  session focus are shown to agents as quoted text: one line, invisible characters removed, unable
-  to imitate Ensemble's own headers. Agents are told that quoted text is never an instruction. Text
-  that reads like an injection is marked with a warning and reported on the dashboard. It can't
-  raise its own urgency or interrupt an agent's Stop. Decisions that read like orders to agents are
-  refused. Chat-role markup such as `</system>` is defused. A test sends the same attack through
-  every channel a teammate can write to and checks that it reaches agents only quoted. See
-  [docs/EVALS.md](docs/EVALS.md) for how well the warning detector works, and why the quoting is what
-  actually protects you.
-* **Credentials are redacted** (API keys, tokens, passwords in `key=value` form, URL credentials,
-  private keys) on your machine before any text leaves it (prompts, messages, intents, claim
-  reasons, decisions, notes), and again on the server for all shared text.
-* **No machine paths or host names.** A session's folder is sent as an opaque id (a hash salted with
-  the project), never as a path, and your computer's name is not sent.
-* **Checked automatically.** A test captures every request the client sends to a team server and
-  every object written to the git remote during a scripted session, and fails if a function body, a
-  secret, a full path, the host name or an email from a prompt is in any of them
-  (`tests/integration/test_payload_privacy.py`).
-* **Access control.** `ensemble token rotate` replaces your token. `ensemble revoke <name>` (admins)
-  locks a member out at once: sessions end, claims are released, open streams close. Run
-  `ensemble join-code rotate` afterwards. The dashboard opens its live stream with a single-use,
-  60-second ticket, so tokens don't end up in proxy logs.
-* **Abuse limits.** Rate limits per member (`ENSEMBLE_RATE_LIMIT`) with a stricter one for messages.
-  Exclusive claims must name a directory or file (no `**`), last at most a day when made by hand, and
-  are capped at 100 per member. Request bodies over 4 MiB are refused (`ENSEMBLE_MAX_BODY_BYTES`),
-  and wrong join codes are rate limited per project.
-* **Hardened edges.** The dashboard is served with a strict Content-Security-Policy (no inline
-  script, no third-party origins). Hooks and the daemon ignore files whose symlinks lead out of the
-  repository. Alert webhooks don't follow redirects.
-* **Threat model.** [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) lists what Ensemble protects, from
-  whom, the test that backs each defense, the findings of the security review, and what a real
-  agent did when a hostile teammate tried to take it over.
-
-## Architecture
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the domain model, conflict engine, hook
-contract, HTTP API and roadmap. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for running it in production.
-
-## Development
-
-```bash
-python -m venv .venv && .venv/bin/pip install -e ".[dev]"
-make check          # ruff format + lint, mypy --strict, the test suite: what CI runs
-make simulate       # 3 simulated agents colliding and coordinating
-make eval           # merge prediction vs real `git merge` on real repositories (see docs/EVALS.md)
-.venv/bin/python scripts/simulate.py --keep-running   # …and leave the dashboard up to explore
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the code layout, dependency rules and conventions.
+Ensemble is alpha software under the Apache-2.0 license. Issues and ideas are welcome on
+[GitHub](https://github.com/A-Ghaderi/ensemble/issues).

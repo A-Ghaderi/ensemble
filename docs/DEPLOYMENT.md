@@ -118,7 +118,7 @@ The App puts Ensemble's view on every pull request: an **Ensemble** check run, a
 is kept up to date, listing the teammates whose unmerged work overlaps the PR. Each entry says
 whether that overlap is a *certain* or *likely* merge conflict, or concerns the same symbols or
 declared intent. Open PRs are also compared with each other, so PRs from people who don't use
-Ensemble are covered too. With a model judge (see [Semantic overlap](../README.md#semantic-overlap-optional)),
+Ensemble are covered too. With a model judge (see [Semantic overlap](GUIDE.md#semantic-overlap-optional)),
 the comment also names work that the PR duplicates or contradicts: other open PRs and everyone's work in
 progress, inferred included. It re-reviews open PRs when the team's work changes, not only on push.
 

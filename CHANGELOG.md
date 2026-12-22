@@ -6,6 +6,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Claude Code plugin**, in a marketplace in this repository:
+  `/plugin install ensemble --marketplace A-Ghaderi/ensemble`. It brings the hooks (silent, and about
+  3 ms, in repositories without Ensemble) and the `/ensemble:setup`, `/ensemble:status`,
+  `/ensemble:land` and `/ensemble:demo` skills. `/ensemble:setup` installs the CLI if it's missing
+  (asking first), then starts, joins or repairs a team. A clone that hasn't joined its team's project
+  gets a one-line hint at session start. With the plugin enabled, `ensemble up` writes no hooks to the
+  clone's settings, only `.mcp.json`; a clone that already has hooks keeps them, and the plugin's step
+  aside, so nothing runs twice. Evaluated with real Claude Code sessions:
+  [docs/EVALS.md](docs/EVALS.md#claude-code-plugin).
+- A new README, short and task-first; everything else moved to [docs/GUIDE.md](docs/GUIDE.md).
 - **People in the loop**, in VS Code's new Ensemble panel: teammates' agents live, warnings and
   messages for you with *Reply* and *Dismiss*, approval of your agents' changes to interfaces other
   files use, and a daily digest. New commands: `ensemble panel`, `ensemble digest`,
@@ -22,7 +32,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   (a cp1252 console no longer garbles or crashes on non-ASCII prompts and paths); every git call
   decodes UTF-8; git sync's lock uses `msvcrt`; `ensemble run` doesn't send POSIX signals; no Unix
   sockets means "no daemon", not a crash; per-machine hook commands use forward slashes, which Git
-  Bash keeps. A Windows CI job runs the unit tests. The daemon stays POSIX-only: see the README's
+  Bash keeps. A Windows CI job runs the unit tests. The daemon stays POSIX-only: see the guide's
   *Windows* note.
 - Robustness tests (`tests/robustness/`): a server and a git remote failing in a dozen ways, clock
   skew, upgrades from every schema version, every API operation fuzzed, a 100,000-file repository with

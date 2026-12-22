@@ -212,6 +212,36 @@ accuracy on unfamiliar code to be closer to those first runs than to the 1.00s, 
 A hook pays for this on each edit: about 30 ms for a 100 KB file and 0.3 s for 1 MB, roughly the old
 readers' cost (17 ms and 0.5 s); files over 2 MB are skipped.
 
+## Claude Code plugin
+
+`evals/claude_plugin/run.py`
+
+**Method.** Each case starts real, headless Claude Code sessions (Claude Sonnet 5.5) with the plugin
+loaded by `--plugin-dir` and the person's own settings left out (`--setting-sources project,local`),
+so nothing outside the eval's folder changes. Each "machine" has its own Ensemble config, data and
+runtime folders. Checks read the session's stream-json output and the Ensemble server's event log,
+not the agent's own account of what it did.
+
+**Results** (2026-12-22, one session per case, about $0.05 each):
+
+| Case | What it checks | Passed |
+|---|---|---|
+| plain | A repository without Ensemble: the four skills are offered, no `ensemble` tools appear, the hooks print nothing and don't start Python (2.9 ms per hook), the task gets done | 5/5 |
+| joined | `ensemble up` with the plugin enabled writes no hooks to the clone; the plugin's hooks register the session, check the edit against a pretend teammate who is changing the same function (warned, high severity), record the edit; the agent's answer names the teammate's work | 7/7 |
+| dedupe | A clone with its own hooks and the plugin: one session, each edit recorded once | 4/4 |
+| not-joined | A teammate's clone of a git-sync team: told at session start to run `/ensemble:setup`; `/ensemble:setup` then joins the team under the person's name, with no commit or push | 4/4 |
+| setup-solo | `/ensemble:setup` in a fresh repository runs `ensemble up`, then `ensemble doctor`, which passes | 4/4 |
+| no-cli | `/ensemble:setup` with no `ensemble` command and neither uv nor pipx: installs nothing, offers the one-line installer and asks | 2/2 |
+
+The first run of *joined* failed one check: the pretend teammate's session counted as a second
+session. That was the check's mistake (it now counts only the person's own sessions), not the
+plugin's. In *not-joined*, both pretend machines ran on one computer, so the agent found port 8787 in
+use and chose another; a real teammate's machine doesn't share a port with the lead's.
+`claude plugin validate --strict` passes on both the marketplace and the plugin, and
+`tests/unit/test_claude_plugin.py` checks the plugin's files on every CI run (the hooks match the
+installer's list, the versions match, the skills name only commands that exist, and the launcher's
+behaviour in each case above).
+
 ## Robustness
 
 `tests/robustness/` puts each part where real setups break it, with a time or size budget where it

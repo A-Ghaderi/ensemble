@@ -591,17 +591,21 @@ def up(a: argparse.Namespace) -> int:
 
     state = installer.inspect(root)
     mcp_existed = os.path.exists(installer.mcp_path(root))
-    if not state.hook_events or not state.mcp_registered:
+    if not state.hooked or not state.mcp_registered:
         scope: installer.Scope = a.scope or ("local" if managed else "project")
         report = installer.install(root, scope)
+        hooks_written = not state.hooked and not report.plugin
         what = [
-            f"Claude Code hooks ({os.path.relpath(report.settings_path, root)})" if not state.hook_events else "",
+            f"Claude Code hooks ({os.path.relpath(report.settings_path, root)})" if hooks_written else "",
             "the MCP server entry (.mcp.json)" if not state.mcp_registered else "",
         ]
-        done(
-            f"{'Installed' if not (state.hook_events or state.mcp_registered) else 'Repaired'} "
-            + " and ".join(w for w in what if w)
-        )
+        if any(what):
+            done(
+                f"{'Installed' if not (state.hooked or state.mcp_registered) else 'Repaired'} "
+                + " and ".join(w for w in what if w)
+            )
+        if report.plugin:
+            done("Claude Code hooks come from the Ensemble plugin")
     else:
         done("Claude Code hooks and MCP server already installed")
     warn_without_mcp()

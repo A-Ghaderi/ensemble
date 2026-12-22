@@ -132,7 +132,7 @@ def join(a: argparse.Namespace) -> int:
     done(f"Repo config: {os.path.relpath(path)}; your token: {credentials_path()}")
     warn_without_mcp()
     state = installer.inspect(root)
-    if state.hook_events and state.mcp_registered:
+    if state.hooked and state.mcp_registered:
         out(f"Hooks are already set up in this repo. Check: {style.cyan(me() + ' doctor')}; then start Claude Code.")
     else:
         out(f"Next: {style.cyan(me() + ' install')} (once per clone), then start Claude Code as usual.")
@@ -171,7 +171,7 @@ def login(a: argparse.Namespace) -> int:
     done(f"Signed in to {style.bold(res['project']['name'])} as {style.bold(res['member']['name'])}")
     out(style.dim("A token from an earlier login on another machine stops working now: log in there again."))
     state = installer.inspect(root)
-    if state.hook_events and state.mcp_registered:
+    if state.hooked and state.mcp_registered:
         out(f"Hooks are already set up in this repo. Check: {style.cyan(me() + ' doctor')}; then start your agent.")
     else:
         out(f"Next: {style.cyan(me() + ' install')} (once per clone), then start your agent.")
@@ -187,7 +187,10 @@ def install(a: argparse.Namespace) -> int:
         done("This repo's committed hooks already run your install here; nothing to add (committed files untouched)")
     else:
         verb = "Updated" if report.replaced_existing else "Installed"
-        done(f"{verb} {report.hooks_installed} Claude Code hooks in {os.path.relpath(report.settings_path)}")
+        if report.plugin:
+            done("Claude Code hooks: from the Ensemble plugin (nothing written to this clone's settings)")
+        else:
+            done(f"{verb} {report.hooks_installed} Claude Code hooks in {os.path.relpath(report.settings_path)}")
     if report.moved_from:
         target = installer.SETTINGS_FILES[report.scope]
         done(f"Removed Ensemble hooks from {os.path.relpath(report.moved_from)} (now in {target})")
@@ -322,6 +325,8 @@ def doctor(_: argparse.Namespace) -> int:
     state = installer.inspect(root)
     total = len(installer.HOOK_SPECS)
     installed = [f"{scope}: {len(events)}/{total} events" for scope, events in state.hook_events.items()]
+    if state.plugin and not installed:
+        installed = ["from the Ensemble Claude Code plugin"]
     detail = f"({'; '.join(installed)})" if installed else "not installed"
     check(bool(installed), f"Claude Code hooks {detail}", repair)
     check(
@@ -329,7 +334,7 @@ def doctor(_: argparse.Namespace) -> int:
         "MCP server entry in .mcp.json" + ("" if state.mcp_registered else _mcp_problem(root)),
         repair,
     )
-    if "project" in state.hook_events or state.mcp_registered:
+    if "project" in state.hook_events or state.mcp_registered or state.plugin:
         recorded = installer.recorded_interpreter(root)
         on_path = shutil.which("ensemble")
         check(

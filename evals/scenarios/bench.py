@@ -47,7 +47,9 @@ sys.path.insert(0, str(HERE.parent / "dogfood_trial"))
 import analyze  # noqa: E402
 import run as trial  # noqa: E402
 
-ARMS = ("baseline", "ensemble")
+ARMS = ("baseline", "ensemble", "plugin")
+"""``plugin``: Ensemble with its hooks from the Claude Code plugin (plugins/ensemble), not the clone."""
+PLUGIN = HERE.parents[1] / "plugins" / "ensemble"
 INFLIGHT_RESUME = 45
 """In ``inflight`` mode, when the first teammate's agent picks its change back up (seconds)."""
 RESUME = """You started on this earlier: your change so far is in your working tree, not committed yet. Check
@@ -143,7 +145,8 @@ class ScenarioRun(trial.Run):
         self.sc = sc
         self.mode = mode
         self.arm = arm
-        self.ensemble = arm == "ensemble"
+        self.ensemble = arm in ("ensemble", "plugin")
+        self.plugin = arm == "plugin"
         self.trial = sc.dir
         self.dir = root / "runs" / sc.id / f"{arm}-{idx}"
         self.team = {name: dict(spec) for name, spec in sc.team.items()}
@@ -205,6 +208,9 @@ class ScenarioRun(trial.Run):
             f.write("\n.claude/\n.mcp.json\n__pycache__/\n.pytest_cache/\n")
         if not self.ensemble:
             return
+        if self.plugin:  # as `/plugin install ensemble@ensemble --scope local` records it: `up` then writes no hooks
+            (repo / ".claude").mkdir(exist_ok=True)
+            (repo / ".claude" / "settings.local.json").write_text('{"enabledPlugins": {"ensemble@ensemble": true}}\n')
         ens = str(home / "shim" / "ensemble")
         up = [ens, "up", "--agents", "none", "--as", name, "--port", str(trial.free_port())]
         if first:
@@ -216,6 +222,10 @@ class ScenarioRun(trial.Run):
         else:
             trial.sh(["git", "pull", "-q", "origin", "main"], cwd=repo, env=env)
             trial.sh(up, cwd=repo, env=env)
+
+    def command(self, name: str, prompt: str, budget: float) -> list[str]:
+        cmd = super().command(name, prompt, budget)
+        return [*cmd, "--plugin-dir", str(PLUGIN)] if self.plugin else cmd
 
     def _in_flight(self) -> None:
         """The first teammate's change is already in their working tree, uncommitted, as if their agent

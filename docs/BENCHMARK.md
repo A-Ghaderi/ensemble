@@ -196,6 +196,13 @@ Claude Sonnet 5.5, 5 runs per arm and scenario. Every one of the 45 runs was cor
 | **All** | **12/15** | **6/15** | **9/15** |
 | Team cost, mean of scenario means | $0.14 | $0.14 | $0.15 |
 
+**Through the Claude Code plugin** (3 runs per scenario, after the fixes): built twice in 2/3
+(dup-recurring), 3/3 (dup-same-bug) and 1/3 (dup-euro-format), 6/9 in all, with every run correct and
+team cost $0.13 to $0.18. That is in line with sweep 2's 9/15, as it should be: the plugin runs the same
+hooks, only installed differently. No clone had hooks in its own settings, and every run's server
+recorded the sessions and edits, so the plugin's hooks did the work
+([`plugin-sweep.md`](../evals/scenarios/results/dup/plugin-sweep.md)).
+
 **The measure changed after the first sweep.** The written measure (an edit tool touching a core file)
 missed Bob's fix whenever he wrote it from the shell: by it, plain git built the same bug twice in 0/5
 runs, while every one of those runs had Bob's fix land and Alice's conflict with it. The table counts

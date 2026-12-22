@@ -16,6 +16,7 @@ def register(r: Registry) -> None:
     # No argparse `choices`: an unknown event must exit 0 silently rather than break the agent.
     p.add_argument("event", help=" | ".join(HOOK_EVENTS) + " (with --agent: that agent's own event name)")
     p.add_argument("--agent", help="codex | gemini | cursor: translate that agent's hook payloads and replies")
+    p.add_argument("--plugin", action="store_true", help="run by the Ensemble Claude Code plugin")
     r.add("mcp", mcp, "run the MCP server on stdio")
 
 
@@ -24,6 +25,10 @@ def hook(a: argparse.Namespace) -> int:
         from ...integrations.agents.entry import main as agent_hook  # noqa: PLC0415
 
         return agent_hook(a.agent, a.event)
+    if a.plugin:
+        from ...integrations.claude_code.plugin import main as plugin_hook  # noqa: PLC0415
+
+        return plugin_hook(a.event)
     return hooks.main(a.event)
 
 

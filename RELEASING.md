@@ -14,7 +14,12 @@ GitHub Release whose notes are the version's CHANGELOG section.
    Optionally require a reviewer, so every publish needs a click.
 4. **Branch protection** on `main`: require the `ci` checks to pass.
 
-5. **VS Code extension (optional).** Every release attaches `ensemble-vscode-x.y.z.vsix` to the GitHub
+5. **Claude Code plugin.** Nothing to set up: the marketplace is this repository
+   (`.claude-plugin/marketplace.json`), so `/plugin install ensemble --marketplace A-Ghaderi/ensemble`
+   works as soon as `main` is public. To be listed in Anthropic's plugin directory too, submit the
+   repository through Anthropic's plugin submission form.
+
+6. **VS Code extension (optional).** Every release attaches `ensemble-vscode-x.y.z.vsix` to the GitHub
    Release. To also publish it to the stores: create a publisher at
    https://marketplace.visualstudio.com/manage (its id goes in `editors/vscode/package.json` as
    `publisher`), make a personal access token with *Marketplace: Manage*, and store it as the repository
@@ -27,8 +32,9 @@ token. Make the package public under *Packages* if others should be able to pull
 
 ## Cutting a release
 
-1. Bump `__version__` in `src/ensemble/__init__.py`, and `version` in `editors/vscode/package.json` to
-   match (the workflow checks).
+1. Bump `__version__` in `src/ensemble/__init__.py`, and `version` in `editors/vscode/package.json` and
+   `plugins/ensemble/.claude-plugin/plugin.json` to match (the workflow and the unit tests check).
+   Claude Code updates installed plugins only when this version changes.
 2. Move the `Unreleased` entries in `CHANGELOG.md` into a new `## [x.y.z] - YYYY-MM-DD` section.
 3. Check locally: `make check`, `make eval`, and `python -m build && twine check --strict dist/*`.
 4. Commit, then tag and push: `git tag vx.y.z && git push origin main vx.y.z`.

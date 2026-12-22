@@ -1,0 +1,15 @@
+{
+  "name": "ensemble",
+  "owner": { "name": "A-Ghaderi" },
+  "metadata": {
+    "description": "Ensemble: coordination for teams of coding agents."
+  },
+  "plugins": [
+    {
+      "name": "ensemble",
+      "source": "./plugins/ensemble",
+      "description": "Your team's coding agents see each other's work before they collide.",
+      "category": "productivity"
+    }
+  ]
+}

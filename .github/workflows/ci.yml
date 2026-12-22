@@ -200,3 +200,19 @@ jobs:
         with:
           name: ensemble-vscode-vsix
           path: ensemble-vscode-ci.vsix
+
+  claude-plugin:
+    name: Claude Code plugin (validate the marketplace and the plugin)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate
+        run: |
+          npm install --global @anthropic-ai/claude-code
+          claude plugin validate . --strict
+          claude plugin validate plugins/ensemble --strict
+      - name: The launcher parses
+        run: sh -n plugins/ensemble/scripts/hook.sh
