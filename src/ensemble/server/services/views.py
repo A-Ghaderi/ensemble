@@ -22,12 +22,14 @@ BRIEFING_LIMIT: Final = 6000
 
 PROTOCOL: Final = (
     "## Protocol\n"
-    "- Before multi-file work, call the ensemble MCP tool `declare_intent` (title, files/globs, symbols; "
-    "in the description, name any helper you will write so teammates writing the same are told). "
-    "Use `claim_mode: exclusive` only for risky refactors/migrations.\n"
+    "- For work that spans several files or will take more than a few minutes, call the ensemble MCP tool "
+    "`declare_intent` first (title, files/globs, symbols; in the description, name any helper you will write "
+    "so teammates writing the same are told). Use `claim_mode: exclusive` only for risky refactors/migrations. "
+    "A small change needs no intent: your edits are shared as you make them.\n"
     "- Edits are checked automatically; if an edit is blocked, do not work around it — coordinate via "
     "`request_handoff` / `send_message`, or ask the user.\n"
-    "- When an intent is finished, call `complete_intent` with a one-line summary and any handoff note.\n"
+    "- `ensemble land` marks your intent done when your work lands. Call `complete_intent` yourself only to "
+    "leave a handoff note (a changed interface, a follow-up) or to finish without landing.\n"
     "- Record architectural choices others must follow with `record_decision`.\n"
     "- To land committed work, run `ensemble land`: it waits while a teammate lands, rebases, runs the team's "
     "tests and pushes. It can take several minutes, so give the command a long timeout (10 minutes). "
