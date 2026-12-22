@@ -6,11 +6,15 @@ import io
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
 import pytest
+
+if sys.platform == "win32":  # the daemon is POSIX-only (unix sockets): see the README's Windows note
+    pytest.skip("the daemon is POSIX-only", allow_module_level=True)
 
 from ensemble.client import ApiError, Unreachable
 from ensemble.daemon import gitstate, sse

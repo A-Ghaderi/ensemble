@@ -24,7 +24,14 @@ def _helper():
 
 
 def _git(repo, *args):
-    env = {**os.environ, "GIT_AUTHOR_EMAIL": "a@x", "GIT_COMMITTER_EMAIL": "a@x"}
+    # a name too: a CI runner's account has none for git to fall back on
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "a",
+        "GIT_AUTHOR_EMAIL": "a@x",
+        "GIT_COMMITTER_NAME": "a",
+        "GIT_COMMITTER_EMAIL": "a@x",
+    }
     subprocess.run(["git", *args], cwd=repo, check=True, env=env, capture_output=True)
 
 
