@@ -34,9 +34,21 @@ jobs:
       - name: Lint
         run: make lint PY=python
       - name: Types
-        run: make types PY=python
+        shell: bash
+        run: |
+          set -o pipefail
+          make types PY=python 2>&1 | tee mypy.txt || {
+            { echo "### Type errors (${{ matrix.os }}, py${{ matrix.python }})"; echo '```'; grep -E "error:" mypy.txt | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
       - name: Tests
-        run: make test PY=python
+        shell: bash
+        run: |
+          set -o pipefail
+          make test PY=python 2>&1 | tee pytest.txt || {
+            { echo "### Test failures (${{ matrix.os }}, py${{ matrix.python }})"; echo '```'; grep -E "^(FAILED|ERROR)" pytest.txt | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
       - name: End-to-end simulation
         run: python scripts/simulate.py --speed 0
       - name: Merge prediction vs real git merges
@@ -144,10 +156,45 @@ jobs:
       - name: Windows-specific checks
         run: python -m pytest tests/unit/test_windows_ready.py -q
       - name: Unit tests
-        run: python -m pytest tests/unit -q
+        shell: bash
+        # the failures go to the run's summary too: the public run page shows it, the logs need a login
+        run: |
+          set -o pipefail
+          python -m pytest tests/unit -q -rfE 2>&1 | tee pytest.txt || {
+            { echo '### Windows unit test failures'; echo '```'; grep -E "^(FAILED|ERROR)|Error|assert" pytest.txt | head -80; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
       - name: A hook runs from Git Bash, as Claude Code runs it, with a non-UTF-8 console
         shell: bash
         env:
           PYTHONIOENCODING: cp1252
         run: |
           printf '{"session_id":"x","tool_name":"Read","cwd":"%s","prompt":"caf\xc3\xa9"}' "$PWD" | ensemble hook post-tool-use
+
+  vscode:
+    name: VS Code extension (panel logic under Node, package)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Panel logic and manifest (Node, where macOS uses JavaScriptCore)
+        run: python -m pytest -q tests/editors tests/unit/test_vscode_extension.py
+      - name: extension.js loads
+        run: node --check editors/vscode/extension.js && node --check editors/vscode/model.js
+      - name: Package
+        working-directory: editors/vscode
+        run: |
+          cp ../../LICENSE .
+          npx --yes @vscode/vsce@3 package --out ../../ensemble-vscode-ci.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ensemble-vscode-vsix
+          path: ensemble-vscode-ci.vsix

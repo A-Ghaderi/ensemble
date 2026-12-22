@@ -120,5 +120,7 @@ warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 
 [[tool.mypy.overrides]]
-module = ["uvicorn.*"]
+# optional: uvicorn has no stubs; psycopg and pgserver come with the postgres extra, which CI's lint job
+# doesn't install (and pgserver has no Python 3.13 wheels)
+module = ["uvicorn.*", "psycopg", "psycopg.*", "pgserver", "pgserver.*"]
 ignore_missing_imports = true
