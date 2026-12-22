@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 4 * * *"   # nightly: the full macOS matrix (pushes test its two ends)
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,6 +26,9 @@ jobs:
         # and paths behave differently there)
         os: [ubuntu-latest, macos-latest]
         python: ["3.10", "3.11", "3.12", "3.13"]
+        # macOS runners are scarce: queued past GitHub's limit, they get cancelled. Pushes and pull
+        # requests test macOS on the oldest and newest Python; the nightly and manual runs test all.
+        exclude: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request') && '[{"os":"macos-latest","python":"3.11"},{"os":"macos-latest","python":"3.12"}]' || '[]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

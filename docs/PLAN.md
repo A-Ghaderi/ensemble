@@ -52,7 +52,9 @@ Items are done in order; each lands with tests, docs and, where it changes agent
 
 - `make check` and the Postgres tests pass on macOS and Linux, Python 3.11–3.13, in CI.
   *Met (December 2026): green on GitHub Actions for Python 3.10–3.13 on Linux and macOS, Postgres on
-  both, and Windows unit tests (client side), which are now required too.*
+  both, and Windows unit tests (client side), which are now required too. macOS runners are scarce, so
+  pushes test macOS on 3.10 and 3.13 and a nightly run tests every version: check the nightly is green
+  before a release.*
 - Agent trials: 3+ runs per arm; Ensemble never worse on correctness, and better on conflicts or rework.
   *Met for rework (December 2026): built the same work twice in 6/15 and 9/15 runs against plain
   git's 12/15, every run correct, same cost; not for the same bug reported twice. See
