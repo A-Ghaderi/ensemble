@@ -15,6 +15,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   clone's settings, only `.mcp.json`; a clone that already has hooks keeps them, and the plugin's step
   aside, so nothing runs twice. Evaluated with real Claude Code sessions:
   [docs/EVALS.md](docs/EVALS.md#claude-code-plugin).
+- **The plugin works in the Codex CLI too**: `codex plugin marketplace add A-Ghaderi/ensemble`, then
+  `codex plugin add ensemble@ensemble` and approve its hooks in `/hooks`. Same skills; hooks from
+  `hooks/codex-hooks.json`. With it enabled, `ensemble up` writes only `.codex/config.toml` (the MCP
+  server); a clone with its own Codex hooks keeps them and the plugin's step aside. Tried with a real
+  Codex session ([docs/EVALS.md](docs/EVALS.md#codex-plugin)).
 - A new README, short and task-first; everything else moved to [docs/GUIDE.md](docs/GUIDE.md).
 - [docs/PILOT.md](docs/PILOT.md): the one page a tester needs for a week's trial (setup, what they'll
   see, what leaves their machine, what to send back, how to remove it), with a part for the organizer.

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import tempfile
 
 import pytest
 
@@ -27,6 +28,8 @@ def _no_network_judge(monkeypatch):
     monkeypatch.setattr("ensemble.cli.service.supported", lambda: None)
     # `ensemble up` sets up the agents it finds: never the ones on the developer's machine
     monkeypatch.setattr("ensemble.integrations.agents.installer.detected", lambda *a, **k: [])
+    # nor read the developer's Codex config (whether its Ensemble plugin is on)
+    monkeypatch.setenv("CODEX_HOME", os.path.join(tempfile.gettempdir(), "ensemble-tests-no-codex-home"))
 
 
 @pytest.fixture

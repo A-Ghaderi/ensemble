@@ -48,6 +48,33 @@ Items are done in order; each lands with tests, docs and, where it changes agent
 `ensemble land` → scenario benchmark → automated payload privacy check → VS Code panel →
 `ensemble report` → breadth → pilot.
 
+## Next: Codex plugin and Claude Code cloud sessions (2026-12-23)
+
+Two ways to make joining easier. Codex is mostly packaging: Ensemble already speaks Codex's hook
+format, and Codex plugins (March 2026) are close to Claude Code's (`skills/`, `hooks/hooks.json`,
+`CLAUDE_PLUGIN_ROOT` set for compatibility, a repository marketplace at
+`.agents/plugins/marketplace.json`). Cloud sessions are a design problem: each runs in a fresh VM
+with a fresh clone, no lasting daemon, and a GitHub proxy that rejects pushes of anything but
+branches, which git sync's hidden refs are not.
+
+0. **Check what the docs don't say.** Codex: do plugin hooks run in the CLI (the docs promise them
+   for the desktop app), do our hooks work against a live Codex. Cloud: can a session push or fetch
+   `refs/ensemble/*`, or a branch; does the plugin's `SessionStart` run; how long installing takes.
+1. **Codex plugin.** A Codex manifest next to the Claude Code one, sharing skills and launcher;
+   Codex hooks; the repository marketplace; `ensemble up` leaves `.codex/hooks.json` alone when the
+   plugin is on; `/ensemble:setup` says to approve the hooks (`/hooks`); a Codex plugin eval with
+   headless `codex exec`. Codex cloud tasks and the IDE extension run no plugin hooks: say so.
+   *Done for Codex (2026-12-23), except the scripted eval: step 0 found that Codex runs plugin hooks
+   in the CLI once trusted, and that it often edits with shell commands, so shell edits are now
+   recorded by the session that ran them. One real session passed
+   ([EVALS](EVALS.md#codex-plugin)). Next: `evals/codex_plugin/run.py`. The cloud half of step 0
+   needs a private scratch repository connected to Claude Code on the web.*
+2. **Cloud sessions.** Install in the environment's setup script; who you are from the
+   environment's variables; hooks without the daemon; a sync that works through the proxy (git sync
+   unchanged, a sync branch per person, or a team server, decided by step 0); `ensemble land` from
+   a `claude/…` branch; a cloud plugin eval and one benchmark scenario with a teammate in the cloud.
+3. **Testers.** PILOT.md for Codex and cloud users; the benchmark again before a release.
+
 ## Release bar
 
 - `make check` and the Postgres tests pass on macOS and Linux, Python 3.11–3.13, in CI.
@@ -60,7 +87,7 @@ Items are done in order; each lands with tests, docs and, where it changes agent
   git's 12/15, every run correct, same cost; not for the same bug reported twice. See
   [BENCHMARK.md](BENCHMARK.md#duplicated-work-written-before-running-2026-12-22).*
 - Merge-prediction eval at or above its current F1; false alarms below an agreed rate.
-  Proposed (not yet agreed): at least 90% of alarms relevant where work collides, no false alarm in
+  Agreed (2026-12-23): at least 90% of alarms relevant where work collides, no false alarm in
   controls, measured by `evals/scenarios/alarms.py`. Met on 2026-12-22: 99% and none
   ([EVALS](EVALS.md#false-alarms)).
 - Security review of signing, privacy and hook inputs, with every high finding fixed. *Done

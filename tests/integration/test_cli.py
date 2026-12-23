@@ -277,6 +277,31 @@ def _free_port() -> int:
 
 
 @pytest.mark.skipif(not HAS_GIT, reason="git not installed")
+def test_up_with_the_codex_plugin_writes_only_codexs_mcp_server(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    codex_home = tmp_path / "codex"
+    codex_home.mkdir()
+    (codex_home / "config.toml").write_text('[plugins."ensemble@ensemble"]\nenabled = true\n')
+    monkeypatch.setenv("CODEX_HOME", str(codex_home))
+    repo = tmp_path / "app"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Ada"], cwd=repo, check=True)
+    monkeypatch.chdir(repo)
+    port = _free_port()
+    try:
+        assert cli.main(["up", "--port", str(port), "--agents", "codex"]) == 0
+        assert "hooks come from the Ensemble plugin" in capsys.readouterr().out
+        assert not (repo / ".codex" / "hooks.json").exists()
+        assert "[mcp_servers.ensemble]" in (repo / ".codex" / "config.toml").read_text()
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True, check=True)
+        assert status.stdout == ""
+    finally:
+        cli.main(["down"])
+
+
+@pytest.mark.skipif(not HAS_GIT, reason="git not installed")
 def test_up_takes_a_plain_repo_to_a_working_project_and_is_idempotent(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))

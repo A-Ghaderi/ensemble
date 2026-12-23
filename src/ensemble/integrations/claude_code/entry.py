@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from typing import Any, TextIO, TypedDict, cast
 
 from ...client.config import config_home, load_config
+from . import shell_edits
 from .events import EDIT_TOOLS, HookEvent
 from .render import HookOutput, context_output, format_notifications
 from .shell import SHELL_TOOL, shell_write_targets
@@ -76,7 +77,11 @@ def quick_updates(event: HookEvent, payload: HookPayload) -> HookOutput | None:
 
 
 def is_quick(event: str, payload: HookPayload) -> bool:
-    return event == "post-tool-use" and payload.get("tool_name") not in EDIT_TOOLS
+    """After a tool that edits nothing: the daemon's inbox only. A shell command the check before it
+    saw writing files is recorded, so it takes the full path."""
+    if event != "post-tool-use" or payload.get("tool_name") in EDIT_TOOLS:
+        return False
+    return not (payload.get("tool_name") == SHELL_TOOL and shell_edits.waiting(payload.get("tool_use_id")))
 
 
 def writes_nothing(event: str, payload: HookPayload) -> bool:

@@ -207,6 +207,30 @@ def test_a_shell_command_that_writes_a_teammates_file_is_checked_first(team):
         assert bob.hook("pre-tool-use", {"tool_name": "Bash", "tool_input": {"command": command}}) is None
 
 
+def test_a_shell_edit_is_recorded_by_the_session_that_ran_it(team, tmp_path, monkeypatch):
+    """Codex edits through the shell as often as not: the change is this session's edit, with the
+    definition it touched, not something the file watcher saw later."""
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    _, bob, _ = team
+    bob.hook("session-start")
+    command = "sed -i.bak 's/return 1/return 2/' src/core.py"
+    call = {"tool_name": "Bash", "tool_input": {"command": command}, "tool_use_id": "call_42"}
+    assert bob.hook("pre-tool-use", call) is None  # nothing to warn about
+    path = bob.repo / "src" / "core.py"
+    path.write_text(path.read_text().replace("return 1", "return 2"))  # what the command did
+    bob.hook("post-tool-use", {**call, "tool_response": {"stdout": ""}})
+    (edit,) = bob.client().file_history("src/core.py")["recent_edits"]
+    assert edit["member_name"] == "bob"
+    assert edit["tool"] == "Bash"
+    assert edit["symbols"] == ["run"]
+    assert edit["session_id"]
+    assert not list((tmp_path / f"ensemble-{os.getuid()}" / "shell").iterdir())  # the copy is gone
+    # a command that turned out not to change the file records nothing
+    bob.hook("pre-tool-use", {**call, "tool_use_id": "call_43"})
+    bob.hook("post-tool-use", {**call, "tool_use_id": "call_43", "tool_response": {"stdout": ""}})
+    assert len(bob.client().file_history("src/core.py")["recent_edits"]) == 1
+
+
 def test_a_shell_command_that_writes_nothing_skips_the_hook_machinery(monkeypatch):
     from ensemble.integrations.claude_code import entry
 

@@ -49,7 +49,7 @@ class Event:
 CODEX_EVENTS: Final = (
     Event("SessionStart", None, 10),
     Event("UserPromptSubmit", None, 10),
-    Event("PreToolUse", "apply_patch|Edit|Write", 5),
+    Event("PreToolUse", "apply_patch|Edit|Write|Bash", 5),  # Codex edits through the shell as often as not
     Event("PostToolUse", None, 10),  # every tool: team updates reach the agent within one step
     Event("Stop", None, 10),
     Event("SessionEnd", None, 3),  # Codex caps SessionEnd hooks at 3 s
@@ -203,6 +203,11 @@ def codex_mcp_block() -> str:
     return f"{_CODEX_TABLE}\ncommand = {json.dumps(entry['command'])}\nargs = [{args}]\n"
 
 
+def has_codex_mcp(root: str) -> bool:
+    """Whether *root*'s ``.codex/config.toml`` has Ensemble's MCP server."""
+    return _CODEX_TABLE in _read(os.path.join(root, FILES["codex"][1])).splitlines()
+
+
 def with_codex_mcp(text: str) -> str:
     block = codex_mcp_block()
     if _TABLE_RE.search(text):
@@ -240,18 +245,37 @@ def _write(path: str, text: str) -> None:
     os.replace(tmp, path)
 
 
-def install(root: str, agent: str) -> AgentInstall:
-    """Install (or refresh) our hooks and MCP server for *agent*. Idempotent."""
+CODEX_PLUGIN: Final = re.compile(r'^\[plugins\."ensemble@[^"]+"\]\s*$')
+
+
+def codex_plugin_enabled(codex_home: str | None = None) -> bool:
+    """Whether Codex has the Ensemble plugin installed and enabled (``[plugins."ensemble@…"]`` with
+    ``enabled = true`` in ``$CODEX_HOME/config.toml``): its hooks then come from the plugin."""
+    home = codex_home or os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+    inside = False
+    for line in _read(os.path.join(home, "config.toml")).splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            inside = bool(CODEX_PLUGIN.match(stripped))
+        elif inside and re.fullmatch(r"enabled\s*=\s*true", stripped):
+            return True
+    return False
+
+
+def install(root: str, agent: str, *, hooks: bool = True) -> AgentInstall:
+    """Install (or refresh) our hooks and MCP server for *agent*. Idempotent. Without *hooks* (an agent
+    whose Ensemble plugin brings them), only the MCP server."""
     if agent not in AGENTS:
         raise ValueError(f"agent must be one of {', '.join(AGENTS)}")
     remember_interpreter(root)
     hooks_rel, mcp_rel = FILES[agent]
     hooks_path, mcp_path = os.path.join(root, hooks_rel), os.path.join(root, mcp_rel)
-    config = with_hooks(agent, read_json_object(hooks_path))
+    config = with_hooks(agent, read_json_object(hooks_path)) if hooks else read_json_object(hooks_path)
     if agent == "gemini":
         servers = _mapping(config.get("mcpServers"))
         config["mcpServers"] = {**servers, MCP_SERVER_NAME: mcp_entry()}
-    write_json_object(hooks_path, config)
+    if hooks or agent == "gemini":
+        write_json_object(hooks_path, config)
     if agent == "codex":
         _write(mcp_path, with_codex_mcp(_read(mcp_path)))
     elif agent == "cursor":

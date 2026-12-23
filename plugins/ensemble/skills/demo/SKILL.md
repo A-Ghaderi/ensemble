@@ -13,4 +13,4 @@ agent on their team gets before it edits a teammate's work in progress.
 Run `ensemble demo --stop` afterwards if the output says so, to remove the pretend teammate.
 
 `ensemble demo` needs Ensemble set up in this repository on this machine; if it isn't, run
-`/ensemble:setup` first.
+the setup skill (`/ensemble:setup` in Claude Code) first.

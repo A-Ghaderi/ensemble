@@ -38,7 +38,7 @@ Look before you ask:
 - **Neither**: Ensemble isn't set up here yet. Ask the user which fits:
   - *Just me, several agents or checkouts on this machine*: `ensemble up`.
   - *A team, no server*: `ensemble up --git-sync`, then commit and push `.ensemble/team.json` (ask
-    first). Teammates install the plugin and run `/ensemble:setup` in their clone. Git sync refuses a
+    first). Teammates install the plugin and run its setup skill in their clone. Git sync refuses a
     repository anyone can read; never add `--allow-public` unless the user explicitly asks for it.
   - *A team server*: `ensemble up --server URL --admin-token TOKEN` (the person who runs the server has
     both). It prints the files to commit and the line teammates run.
@@ -49,8 +49,12 @@ If `ensemble up` reports a problem, follow what it says and run it again: it is 
 
 Run `ensemble doctor` and fix anything it marks, as it says. Then tell the user:
 
-- Ensemble's hooks are active now. Its tools (`declare_intent`, `send_message`, …) come from the
-  repository's `.mcp.json`: start a new Claude Code session to load them, and approve the project's
-  `ensemble` MCP server when Claude Code asks.
-- Each agent should work in its own checkout (`git worktree add ../repo-2`, then `/ensemble:setup` there).
-- `/ensemble:demo` shows a pretend teammate and the warning their agent would get.
+- In Claude Code: Ensemble's hooks are active now. Its tools (`declare_intent`, `send_message`, …)
+  come from the repository's `.mcp.json`: start a new Claude Code session to load them, and approve the
+  project's `ensemble` MCP server when Claude Code asks.
+- In Codex: Codex runs a plugin's hooks only once you trust them. Open `/hooks` in Codex and approve
+  Ensemble's, then start a new session. Its tools come from the repository's `.codex/config.toml`, which
+  Codex reads once the project is trusted.
+- Each agent should work in its own checkout (`git worktree add ../repo-2`, then run this setup there).
+- The demo skill (`/ensemble:demo` in Claude Code) shows a pretend teammate and the warning their agent
+  would get.

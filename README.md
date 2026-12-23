@@ -145,7 +145,7 @@ More: [privacy & security](docs/GUIDE.md#privacy--security) · [threat model](do
 
 | | |
 |---|---|
-| **Agents** | Claude Code (the plugin, or `ensemble up`). Codex CLI, Gemini CLI and Cursor: `ensemble install --agent NAME` (experimental: not yet tried with the real tools). Anything else: `ensemble run -- <command>`. |
+| **Agents** | Claude Code (the plugin, or `ensemble up`). Codex CLI (the same plugin, from this repository's Codex marketplace, or `ensemble install --agent codex`). Gemini CLI and Cursor: `ensemble install --agent NAME` (experimental: not yet tried with the real tools). Anything else: `ensemble run -- <command>`. |
 | **Languages** | Python, TypeScript/JavaScript, Go and Java, down to the function; Rust, Kotlin, C#, Swift, C and Ruby by simpler patterns. |
 | **Systems** | macOS and Linux. Windows: the client side (hooks, CLI); run the server on Linux, macOS or Docker. |
 

@@ -242,6 +242,34 @@ use and chose another; a real teammate's machine doesn't share a port with the l
 installer's list, the versions match, the skills name only commands that exist, and the launcher's
 behaviour in each case above).
 
+## Codex plugin
+
+Tried by hand with the real Codex CLI (0.180, December 2026), in a separate Codex home so the
+person's own Codex config stayed untouched. No script yet: `evals/codex_plugin` is next.
+
+**What we learned first.** Codex ran project hooks only in a trusted project, and plugin hooks only once
+approved (or with `--dangerously-bypass-hook-trust` in a test). Its payloads have Claude Code's shape.
+In the first sessions it made every edit with a shell command (`cat > file <<EOF`, a Python
+one-liner), not `apply_patch`. So the Codex hooks didn't check those edits, and the daemon credited
+them to a separate "editor" session. Two fixes: the Codex `PreToolUse` matcher now includes `Bash`.
+The shell check also keeps a copy of the files a command will write, so the session that ran the
+command records the change, with its symbols, for every agent.
+
+**The plugin, one session** (Codex installed it from this repository as a local marketplace; a
+pretend teammate was reworking `shop/cart.py`; the clone had no hooks of its own):
+
+| Check | Result |
+|---|---|
+| The plugin's hooks run for every Codex event (session start, prompt, each tool, stop, session end) | ✓ |
+| The session is briefed: the agent said it would check the teammate's edit before changing the file | ✓ |
+| The edit (`apply_patch` this time) is recorded once, by the Codex session, with its symbols | ✓ |
+| The agent used the MCP tools: `check_conflicts`, then `send_message` to the teammate | ✓ |
+| The hooks took 0.1–14 ms each | ✓ |
+
+Unit tests check the parts on every CI run (`tests/unit/test_claude_plugin.py`): the Codex hooks file
+matches the installer's list, the launcher's Codex mode, the hint for a clone that hasn't joined, and
+that the plugin steps aside for a clone's own `.codex/hooks.json`.
+
 ## False alarms
 
 `evals/scenarios/alarms.py`

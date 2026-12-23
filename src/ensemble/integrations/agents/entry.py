@@ -8,7 +8,7 @@ import time
 import traceback
 from typing import TextIO
 
-from ..claude_code.entry import debug, is_quick, parse_payload, quick_updates
+from ..claude_code.entry import debug, is_quick, parse_payload, quick_updates, writes_nothing
 from ..claude_code.render import HookOutput
 from .dialects import DIALECTS, merge
 
@@ -27,6 +27,8 @@ def main(agent: str, native: str, stdin: TextIO | None = None, stdout: TextIO | 
             return 0
         outputs: list[HookOutput | None] = []
         for payload in dialect.payloads(native, raw):
+            if writes_nothing(event, payload):  # most shell commands: nothing to check, no Python import
+                continue
             if is_quick(event, payload):
                 outputs.append(quick_updates(event, payload))
             else:

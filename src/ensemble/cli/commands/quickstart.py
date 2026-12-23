@@ -411,9 +411,21 @@ def set_up_other_agents(root: str, agents: list[str], managed: bool) -> list[str
         if agent in present:
             ready.append(agent)
             continue
+        name = agent_installer.NAMES[agent]
+        if agent == "codex" and agent_installer.codex_plugin_enabled():
+            # the plugin brings the hooks; the MCP server is per repository
+            mcp = agent_installer.FILES[agent][1]
+            if not agent_installer.has_codex_mcp(root):
+                new_mcp = not os.path.exists(os.path.join(root, mcp))
+                agent_installer.install(root, agent, hooks=False)
+                if managed and new_mcp:
+                    exclude_from_git(root, [mcp])
+                done(f"{name}: hooks come from the Ensemble plugin; set up its MCP server ({mcp})")
+                out(style.dim(f"  {agent_installer.NOTES[agent]}"))
+            ready.append(agent)
+            continue
         files = sorted(set(agent_installer.FILES[agent]))
         tracked = [f for f in files if git.run("ls-files", "--error-unmatch", f, cwd=root) is not None]
-        name = agent_installer.NAMES[agent]
         if managed and tracked:
             out(style.dim(f"{name}: found, but {tracked[0]} is shared in git; add Ensemble to it with "
                           f"`{me()} install --agent {agent}` (then commit it)"))  # fmt: skip

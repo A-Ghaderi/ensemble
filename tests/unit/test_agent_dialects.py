@@ -187,6 +187,6 @@ def test_gemini_and_codex_specifics(tmp_path):
     assert group["hooks"][0]["timeout"] == 5000  # milliseconds
     installer.install(str(tmp_path), "codex")
     codex = json.loads((tmp_path / ".codex" / "hooks.json").read_text())
-    assert codex["hooks"]["PreToolUse"][0]["matcher"] == "apply_patch|Edit|Write"
+    assert codex["hooks"]["PreToolUse"][0]["matcher"] == "apply_patch|Edit|Write|Bash"
     assert "matcher" not in codex["hooks"]["PostToolUse"][0]  # every tool
     assert codex["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"] == 3

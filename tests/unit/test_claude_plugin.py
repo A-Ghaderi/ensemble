@@ -1,5 +1,5 @@
-"""The Claude Code plugin (plugins/ensemble): its files, its launcher, and how it shares the work with a
-clone's own hooks. A real Claude Code session runs it in scripts/eval_claude_plugin.py."""
+"""The Ensemble plugin (plugins/ensemble) for Claude Code and Codex: its files, its launcher, and how it
+shares the work with a clone's own hooks. Real sessions run it in evals/claude_plugin and evals/codex_plugin."""
 
 from __future__ import annotations
 
@@ -16,6 +16,9 @@ from pathlib import Path
 import pytest
 
 import ensemble
+from ensemble.integrations.agents import installer as agent_installer
+from ensemble.integrations.agents import plugin as agent_plugin
+from ensemble.integrations.agents.installer import CODEX_EVENTS
 from ensemble.integrations.claude_code import installer, plugin
 from ensemble.integrations.claude_code.installer import HOOK_SPECS, PLUGIN_NAME
 
@@ -308,3 +311,128 @@ def test_clone_hooks_written_before_the_plugin_are_kept(clone, tmp_path):
     report = installer.install(str(clone), "local")  # a re-run of up: nothing to remove or double
     assert not report.plugin
     assert installer.repo_hooks(str(clone))
+
+
+# ------------------------------------------------------------------ the Codex plugin (.codex-plugin)
+
+
+def test_the_codex_plugin_hooks_are_the_hooks_ensemble_up_installs_for_codex():
+    manifest = json.loads((PLUGIN / ".codex-plugin" / "plugin.json").read_text())
+    hooks = json.loads((PLUGIN / manifest["hooks"]).read_text())["hooks"]
+    expected: dict[str, list[dict[str, object]]] = {}
+    for event in CODEX_EVENTS:
+        group: dict[str, object] = {} if event.matcher is None else {"matcher": event.matcher}
+        command = f'sh "${{PLUGIN_ROOT}}/scripts/hook.sh" codex {event.native}'
+        group["hooks"] = [{"type": "command", "command": command, "timeout": event.timeout}]
+        expected.setdefault(event.native, []).append(group)
+    assert hooks == expected
+
+
+def test_the_codex_manifest_and_marketplace():
+    manifest = json.loads((PLUGIN / ".codex-plugin" / "plugin.json").read_text())
+    claude = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
+    assert (manifest["name"], manifest["version"]) == (claude["name"], ensemble.__version__)
+    assert (PLUGIN / manifest["skills"]).is_dir()
+    assert "mcpServers" not in manifest
+    market = json.loads((REPO / ".agents" / "plugins" / "marketplace.json").read_text())
+    [entry] = market["plugins"]
+    assert entry["name"] == manifest["name"]
+    assert (REPO / entry["source"]["path"]).resolve() == PLUGIN
+
+
+@posix
+def test_the_launcher_runs_the_codex_hook_with_the_payload(tmp_path):
+    log = _fake_ensemble(tmp_path / "bin")
+    repo = _repo(tmp_path / "repo")
+    (repo / ".ensemble").mkdir()
+    (repo / ".ensemble" / "config.json").write_text("{}")
+    env = {"PATH": f"{tmp_path / 'bin'}{os.pathsep}{SYSTEM_PATH}", "HOME": str(repo)}
+    done = subprocess.run(
+        [SH, str(HOOK_SH), "codex", "PreToolUse"],
+        input='{"tool_name": "Bash"}',
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=repo,
+        check=False,
+    )
+    assert done.returncode == 0
+    [call] = _calls(log)
+    assert call["argv"] == "hook --agent codex PreToolUse --plugin"
+    assert call["stdin"] == '{"tool_name": "Bash"}'
+
+
+@posix
+def test_the_codex_launcher_tells_the_person_at_session_start_only(tmp_path):
+    repo = _repo(tmp_path / "repo")
+    (repo / ".ensemble").mkdir()
+    (repo / ".ensemble" / "team.json").write_text("{}")
+    env = {"PATH": SYSTEM_PATH, "HOME": str(repo)}
+
+    def run(event: str) -> str:
+        args = [SH, str(HOOK_SH), "codex", event]
+        return subprocess.run(args, input="{}", capture_output=True, text=True, env=env, cwd=repo, check=True).stdout
+
+    assert "join" in json.loads(run("SessionStart"))["systemMessage"]
+    assert run("PreToolUse") == ""
+
+
+@pytest.fixture
+def codex_clone(tmp_path, monkeypatch):
+    repo = _repo(tmp_path / "repo")
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    for var in ("ENSEMBLE_SERVER", "ENSEMBLE_PROJECT", "ENSEMBLE_TOKEN"):
+        monkeypatch.delenv(var, raising=False)
+    (repo / ".ensemble").mkdir()
+    (repo / ".ensemble" / "config.json").write_text(json.dumps({"server": "http://x", "project_id": "p"}))
+    return repo
+
+
+def _codex_hook(native: str, monkeypatch: pytest.MonkeyPatch) -> tuple[str, list[str]]:
+    ran: list[str] = []
+    monkeypatch.setattr(agent_plugin.entry, "main", lambda a, e, stdin=None, stdout=None: ran.append(e) or 0)
+    out = io.StringIO()
+    assert agent_plugin.main("codex", native, io.StringIO("{}"), out) == 0
+    return out.getvalue(), ran
+
+
+def test_codex_not_joined_yet_is_said_to_the_person_not_the_agent(codex_clone, monkeypatch):
+    shown, ran = _codex_hook("SessionStart", monkeypatch)
+    assert ran == []
+    assert set(json.loads(shown)) == {"systemMessage"}
+    assert _codex_hook("PreToolUse", monkeypatch) == ("", [])
+
+
+def test_a_joined_clone_runs_the_codex_hook(codex_clone, monkeypatch):
+    from ensemble.cli.context import store_credentials
+
+    store_credentials("http://x", "p", "tok", "sara")
+    assert _codex_hook("PreToolUse", monkeypatch) == ("", ["PreToolUse"])
+
+
+def test_the_plugin_steps_aside_for_the_clones_own_codex_hooks(codex_clone, monkeypatch):
+    from ensemble.cli.context import store_credentials
+
+    store_credentials("http://x", "p", "tok", "sara")
+    agent_installer.install(str(codex_clone), "codex")
+    assert _codex_hook("PreToolUse", monkeypatch) == ("", [])
+
+
+def test_codex_plugin_enabled_reads_codexs_config(tmp_path):
+    config = tmp_path / "config.toml"
+    assert not agent_installer.codex_plugin_enabled(str(tmp_path))
+    config.write_text('[plugins."ensemble@ensemble"]\nenabled = false\n')
+    assert not agent_installer.codex_plugin_enabled(str(tmp_path))
+    config.write_text(
+        'model = "x"\n\n[plugins."other@x"]\nenabled = true\n\n[plugins."ensemble@ensemble"]\nenabled = true\n'
+    )
+    assert agent_installer.codex_plugin_enabled(str(tmp_path))
+
+
+def test_without_hooks_install_writes_only_codexs_mcp_server(tmp_path):
+    repo = _repo(tmp_path / "repo")
+    agent_installer.install(str(repo), "codex", hooks=False)
+    assert not (repo / ".codex" / "hooks.json").exists()
+    assert agent_installer.has_codex_mcp(str(repo))
+    assert agent_installer.installed(str(repo)) == []

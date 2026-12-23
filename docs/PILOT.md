@@ -40,6 +40,16 @@ sees the team file and joins you under your git user name.
 Start a new Claude Code session afterwards, and approve the project's `ensemble` MCP server when
 Claude Code asks: that gives your agent the tools to message teammates and declare its work.
 
+**Using Codex instead** (the Codex CLI, not its IDE extension): install the same plugin there, then
+approve its hooks in `/hooks` and ask Codex to set up Ensemble:
+
+```bash
+codex plugin marketplace add A-Ghaderi/ensemble
+codex plugin add ensemble@ensemble
+```
+
+Codex runs a plugin's hooks only once you approve them, and only in a project you trust.
+
 Then check, from a terminal in the repository:
 
 ```bash
@@ -114,7 +124,7 @@ ensemble down              # stop the local server (shared by your repositories)
 uv tool uninstall ensemble-agents   # the command (or: pipx uninstall ensemble-agents)
 ```
 
-and in Claude Code, `/plugin uninstall ensemble@ensemble`. A committed `.ensemble/team.json` is
+and in Claude Code, `/plugin uninstall ensemble@ensemble` (in Codex: `codex plugin remove ensemble@ensemble`). A committed `.ensemble/team.json` is
 the team's file: delete it with a normal commit when nobody uses Ensemble any more.
 
 ---

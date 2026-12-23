@@ -267,7 +267,7 @@ Claude Code is the default. Other agents get hooks of their own, so a team can m
 
 | Agent | Set up | What works |
 |---|---|---|
-| Codex CLI | `ensemble install --agent codex` (`.codex/hooks.json`, `.codex/config.toml`), then approve the hooks with `/hooks` in Codex | Everything in the table above. `apply_patch` edits are checked and recorded per file. |
+| Codex CLI | The Ensemble plugin (below), or `ensemble install --agent codex` (`.codex/hooks.json`, `.codex/config.toml`); either way, approve the hooks with `/hooks` in Codex | Everything in the table above. `apply_patch` edits are checked and recorded per file, and so are files written by shell commands (Codex often edits with `cat > file` or a Python one-liner). |
 | Gemini CLI | `ensemble install --agent gemini` (`.gemini/settings.json`) | Everything in the table above. |
 | Cursor | `ensemble install --agent cursor` (`.cursor/hooks.json`, `.cursor/mcp.json`) | Briefing at session start, prompts and edits recorded. No check before an edit; team updates come through the MCP tools. |
 | Aider, anything else | `ensemble run -- aider --message "…"` | A session while it runs. The daemon records the files it changes as its edits (with symbols and signatures), so teammates are warned and the work is compared like any other. No context injection. |
@@ -278,8 +278,24 @@ the repository's daemon and removes its untracked `.ensemble/` files, git config
 lines, leaving the repository as it was (a committed `.ensemble/team.json` stays: it is the team's).
 
 Cursor's hook format is documented only in beta notes and blog posts, and these hooks were tested
-against recorded payloads, not a live Cursor. Codex and Gemini CLI hooks follow their published
-references (December 2026).
+against recorded payloads, not a live Cursor. Gemini CLI hooks follow its published reference
+(December 2026). Codex was tried with the real CLI ([docs/EVALS.md](EVALS.md#codex-plugin)).
+
+### The Codex plugin
+
+The plugin in `plugins/ensemble` also works in the Codex CLI: the same skills, and hooks of its own
+(`hooks/codex-hooks.json`). This repository is a Codex marketplace too:
+
+```bash
+codex plugin marketplace add A-Ghaderi/ensemble
+codex plugin add ensemble@ensemble
+```
+
+Then open `/hooks` in Codex and approve Ensemble's: Codex runs a plugin's hooks only once you trust
+them, and only in a project you trust. With the plugin enabled, `ensemble up` writes only the MCP
+server to `.codex/config.toml`, no hooks; a clone that already has Ensemble's hooks in
+`.codex/hooks.json` keeps them, and the plugin's step aside, so nothing runs twice. Limits: the Codex
+IDE extension and Codex cloud tasks don't run plugin hooks, so there Ensemble has only its MCP tools.
 
 ## One project, several repositories
 

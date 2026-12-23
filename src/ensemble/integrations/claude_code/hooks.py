@@ -29,7 +29,7 @@ from ...daemon import gitsync
 from ...domain import HOOKED_AGENT, Agent, severity_rank
 from ...paths import really_inside, repo_relative
 from ...redact import redact, shared_focus, shared_interface
-from . import edits, local
+from . import edits, local, shell_edits
 from .entry import HookPayload, debug, main, parse_payload
 from .events import HookEvent, is_hook_event
 from .render import (
@@ -289,6 +289,11 @@ def on_shell_command(ctx: HookContext, paths: list[str]) -> HookOutput | None:
     )
     if denied:
         return deny_output("\n".join(str(r.get("context") or "") for r in denied).strip())
+    # keep the files as they are, so this session can record what the command changes in them
+    kept = {p: _read_text(os.path.join(ctx.root, *p.split("/"))) for p in paths}
+    if shell_edits.keep(ctx.payload.get("tool_use_id"), ctx.root, kept):
+        for path in paths:
+            local.announce(ctx.cfg, "expect", path)  # ours: the daemon's watcher must not report it
     warned = [str(r.get("context") or "") for r in results if r.get("decision") == "warn"]
     return context_output(ctx.event, "\n".join(w for w in warned if w)) if warned else None
 
@@ -314,6 +319,10 @@ def on_pre_tool_use(ctx: HookContext) -> HookOutput | None:
 
 def on_post_tool_use(ctx: HookContext) -> HookOutput | None:
     target = edit_target(ctx)
+    if target is None and ctx.payload.get("tool_name") == SHELL_TOOL:
+        kept = shell_edits.take(ctx.payload.get("tool_use_id"))
+        if kept is not None:
+            return on_shell_done(ctx, kept)
     if target is None or tool_failed(ctx.payload.get("tool_response")):
         if target is not None:
             local.announce(ctx.cfg, "edited", target.path)
@@ -330,10 +339,14 @@ def on_post_tool_use(ctx: HookContext) -> HookOutput | None:
         before = git.run("show", f"HEAD:{target.path}", cwd=ctx.root) if target.tool == "Write" else None
         change = edits.applied(target.path, content, target.tool, target.tool_input, before)
         imports = extract_imports(ctx.root, target.path, content)
+    return _record_edits(ctx, [_edit_record(ctx, target.path, target.tool, change, imports)])
+
+
+def _edit_record(ctx: HookContext, path: str, tool: str, change: edits.AppliedEdit, imports: Any) -> dict[str, Any]:
     record: dict[str, Any] = {
-        "path": target.path,
+        "path": path,
         "symbols": change.symbols,
-        "tool": target.tool,
+        "tool": tool,
         "lines_added": change.lines_added,
         "lines_removed": change.lines_removed,
         "imports": imports,
@@ -342,18 +355,47 @@ def on_post_tool_use(ctx: HookContext) -> HookOutput | None:
         record["signatures"] = [redact(s) for s in change.signatures]
     if change.interface:  # which public definitions changed shape; headers only when they are shared
         record["interface"] = shared_interface(change.interface, ctx.cfg.pref("share_signatures", True))
-    note = None
-    if change.interface and land_settings(ctx.root).get(approvals.SETTING):
-        note = approvals.agent_note(ctx.root, target.path, change.interface)
-    quick = ctx.via_daemon("record_edit", record)
-    if quick is not None:
-        return context_output(ctx.event, _joined(quick, note))
+        if land_settings(ctx.root).get(approvals.SETTING):
+            record["_note"] = approvals.agent_note(ctx.root, path, change.interface)
+    return record
+
+
+def _record_edits(ctx: HookContext, records: list[dict[str, Any]]) -> HookOutput | None:
+    notes = [r.pop("_note") for r in records if "_note" in r]
+    note = "\n\n".join(n for n in notes if n) or None
+    quick = [ctx.via_daemon("record_edit", r) for r in records]
+    if records and all(q is not None for q in quick):
+        return context_output(ctx.event, _joined(quick[-1], note))
 
     def run(session_id: str) -> str:
-        ctx.client.record_edit(session_id=session_id, **record)
+        for record in records:
+            ctx.client.record_edit(session_id=session_id, **record)
         return ctx.team_updates(session_id)
 
     return context_output(ctx.event, _joined(ctx.with_session(run), note))
+
+
+def on_shell_done(ctx: HookContext, kept: Mapping[str, Any]) -> HookOutput | None:
+    """A shell command ran that the check before it saw writing files: record what it changed in
+    them, as this session's edits (they were kept by :func:`on_shell_command`)."""
+    records: list[dict[str, Any]] = []
+    for path, before in dict(kept.get("files") or {}).items():
+        absolute = os.path.join(ctx.root, *str(path).split("/"))
+        after = _read_text(absolute) if os.path.isfile(absolute) else None
+        local.announce(ctx.cfg, "edited", path)
+        if after is None or after == before:
+            continue
+        if isinstance(before, str):
+            change = edits.applied(path, after, "MultiEdit", shell_edits.as_edits(before, after))
+        else:
+            change = edits.applied(path, after, "Write", {"content": after})
+        records.append(_edit_record(ctx, path, SHELL_TOOL, change, extract_imports(ctx.root, path, after)))
+    if not records:
+        session_id = ctx.sessions.load()
+        notes = local.updates(ctx.cfg, session_id) if session_id else None
+        return context_output(ctx.event, format_notifications(notes[:MAX_NOTIFICATIONS])) if notes else None
+    ctx.note.update(path=records[0]["path"], edit=True, via="shell")
+    return _record_edits(ctx, records)
 
 
 def _joined(text: str | None, note: str | None) -> str:
