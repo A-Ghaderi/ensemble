@@ -9,6 +9,7 @@ Method and conclusions: [docs/EVALS.md](../../../../docs/EVALS.md#false-alarms).
 | `judge-confirm-sweep.md` | Judge arm after the own-session and once-per-pair fixes, duplicate scenarios, 3 runs |
 | `final-sweep.md` | All changes in, Ensemble arm, runs 1–2 of each scenario |
 | `final-dup-sweep.md` | All changes in, duplicate scenarios, Ensemble and judge arms, 5 runs |
+| `quiet-repeats-sweep.md` | After repeats stopped being shown again (a21e064), Ensemble arm, runs 1–2 |
 | `labels-*.md` | `alarms.py label` summary per sweep and arm (runs 1–2; all runs for the judge confirmation) |
 | `labels-*.jsonl` | One labelled alarm per line: run, recipient, teammates, kind, severity, files, text, label |
 

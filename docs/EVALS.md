@@ -281,6 +281,7 @@ controls; data in [`evals/scenarios/results/false-alarms/`](../evals/scenarios/r
 | Shell checks, own sessions ignored | 140 | 128 | 91% | 0.16 | 0 |
 | Same, with a model judge | 169 | 140 | 83% | 0.39 | 0 |
 | **All changes below** | 134 | 132 | **99%** | 0.05 | 0 (10 alarms, all relevant) |
+| Repeats not shown again (a21e064) | 120 | 110 | 92% | 0.02 | 0 (8 alarms, all relevant) |
 
 Earlier sweeps, before the bug where a person's own editor counted as "your other agent session"
 was fixed, had 83% precision in colliding runs and 36% in controls.
@@ -303,8 +304,16 @@ every alarm in the duplicate scenarios was relevant (72 in 15 runs, against 53 w
 the judge adds notices, all of them earned). Short tasks inflate *per hour* figures (agents work
 about a minute each), so this eval reports per run.
 
+**Repeats.** The last row counts differently. Until a21e064 the server kept one warning record per
+session, file and cause every 15 minutes, while the agent was shown the warning before every edit; now
+a warning is shown again only when something changed, and each showing is a record. So 9 high
+warnings shown again with something new count as repeats there, where the earlier rows didn't see
+repeats at all. What agents were shown, from the hooks' own records: 107 warnings before an edit in
+237 checks in the "all changes" sweep, 44 in 209 after (59% fewer). All 54 runs were correct, and the
+one false alarm was the same-test case above.
+
 **Against the release bar.** The proposed bar is at least 90% of alarms relevant where work
-collides and no false alarm in controls. The last row meets both.
+collides and no false alarm in controls. The last two rows meet both.
 
 ## First-time install
 
@@ -369,6 +378,10 @@ At 20% overlap, warnings shown fell from 1.7 to 0.5 per person-hour; with no ove
 0.2 (a teammate's earlier task in the same package) before and after. No same-function warning was
 lost. Two notifications counted as "same function" before became low: each reported a teammate edit
 to other functions, and the same teammate's edit to the same function had been flagged before the edit.
+
+**With real agents** (the benchmark's Ensemble arm, runs 1–2 of every scenario, before and after):
+warnings shown before an edit fell from 107 to 44, with every run correct both times
+([False alarms](#false-alarms)).
 
 **Limits.** Scripted work, not agents: nobody reacts to a warning, so this measures what is shown,
 not what it changes. The rates depend on the made-up repository and task sizes; the ratio before and

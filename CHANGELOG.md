@@ -108,7 +108,8 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
   almost every warning an agent saw was a repeat. A session is now shown a warning again only when
   something changed (a new teammate, a higher severity, what they did), a serious one at most every
   15 minutes while it lasts, a low one once. Warnings shown fell from 4.2 to 1.4 per person-hour
-  with half the work overlapping, with no same-function warning lost. Asking (`check_conflicts`)
+  with half the work overlapping, with no same-function warning lost; in the benchmark with real
+  agents, from 107 to 44, every run still correct. Asking (`check_conflicts`)
   still gets everything; a refusal always shows.
 - A teammate's change to other functions of a file you edited is a low notice (git merges those), as
   the check before an edit already rated it; the same function stays high.
