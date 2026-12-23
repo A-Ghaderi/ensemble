@@ -73,6 +73,12 @@ branches, which git sync's hidden refs are not.
    environment's variables; hooks without the daemon; a sync that works through the proxy (git sync
    unchanged, a sync branch per person, or a team server, decided by step 0); `ensemble land` from
    a `claude/…` branch; a cloud plugin eval and one benchmark scenario with a teammate in the cloud.
+   *Step 0 done (2026-12-23, [EVALS](EVALS.md#claude-code-cloud-sessions)): refs outside
+   `refs/heads` are refused, fetch and branches work, repository hooks run, the plugin did not load, and
+   uv installs Ensemble in 2 s. Decided with the user: sync through an `ensemble/sync/<name>` branch
+   when the ref is refused. Done: that branch, a cloud name per session (`<name>-cloud-<hex>`), and the
+   public check in the cloud. Next: check it again in a cloud session; then hooks without the plugin
+   (committed hooks that install Ensemble with uv when it's missing).*
 3. **Testers.** PILOT.md for Codex and cloud users; the benchmark again before a release.
 
 ## Release bar

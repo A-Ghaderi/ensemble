@@ -511,8 +511,20 @@ def up(a: argparse.Namespace) -> int:
             f"git sync goes through the repository your team shares, and this clone has no remote {remote!r}: "
             "add it (git remote add origin URL) or name another with --remote"
         )
+    if git_sync and gitsync.in_cloud_session():
+        # a name of its own: see gitsync.cloud_member
+        a.member = gitsync.cloud_member(a.member or os.environ.get("ENSEMBLE_NAME") or default_member(root))
     allow_public = bool(a.allow_public or (team and team["public"]))
-    if git_sync and not allow_public and gitsync.publicly_readable(root, remote):
+    if git_sync and not allow_public and gitsync.in_cloud_session():
+        # The session's proxy signs every request, so a read "without credentials" always works here:
+        # trust the check the person who committed team.json made from their own machine.
+        if not team:
+            raise CliError(
+                "a cloud session can't tell whether anyone can read the remote (its proxy adds credentials "
+                "to every request): set up git sync from your own machine and commit .ensemble/team.json, "
+                "or pass --allow-public if anyone may read what it shares"
+            )
+    elif git_sync and not allow_public and gitsync.publicly_readable(root, remote):
         raise CliError(
             f"anyone can read the remote {remote!r}, so they could read what git sync shares there: your team's "
             "intents, file names, agents' focus and messages (never code). Use a team server instead, sync "

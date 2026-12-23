@@ -26,6 +26,14 @@ def register(r: Registry) -> None:
         help="add this machine's signing key to .ensemble/keys/NAME.pub, to commit (teammates then trust only it)",
     )
     p.add_argument(
+        "--prune",
+        nargs="?",
+        type=float,
+        const=7.0,
+        metavar="DAYS",
+        help="delete sync branches (ensemble/sync/*, left by cloud sessions) not updated for DAYS days (7)",
+    )
+    p.add_argument(
         "--trust", metavar="NAME", help="accept NAME's new signing key (they moved to another machine or reinstalled)"
     )
 
@@ -33,12 +41,13 @@ def register(r: Registry) -> None:
 def run_round(root: str, remote: str, *, quiet: bool = False) -> gitsync.Report:
     """One round, reported on the terminal (``ensemble up`` runs this too)."""
     cfg = load_config(root)
+    syncer = gitsync.Syncer(cfg, root, remote)
     try:
-        report = gitsync.Syncer(cfg, root, remote).round(force_publish=True)
+        report = syncer.round(force_publish=True)
     except gitsync.SyncError as error:
         raise CliError(str(error)) from None
     if report.published:
-        done(f"Shared your work as {style.bold(cfg.member)} through {remote} ({gitsync.REF_PREFIX}{cfg.member})")
+        done(f"Shared your work as {style.bold(cfg.member)} through {remote} ({syncer.transport.where(cfg.member)})")
     for name, what in report.teammates.items():
         mark = style.red("✗") if what.startswith("failed") else style.green("✓")
         out(f"{mark} {name}: {what}")
@@ -82,6 +91,18 @@ def sync(a: argparse.Namespace) -> int:
         if not known:
             raise CliError(f"no teammate called {a.trust!r} has synced here")
         done(f"The next snapshot on {a.trust}'s ref sets the key their work must be signed with")
+    if a.prune is not None:
+        if gitsync.in_cloud_session():
+            raise CliError("a cloud session can't delete branches (its git proxy refuses): prune from your own machine")
+        try:
+            gone = gitsync.Transport(root, team["remote"]).prune(a.prune * 86400, time.time())
+        except gitsync.SyncError as error:
+            raise CliError(str(error)) from None
+        for name in gone:
+            done(f"Deleted the sync branch ensemble/sync/{name}")
+        if not gone:
+            out(f"No sync branch is older than {a.prune:g} days")
+        return 0
     if a.status:
         if not cfg.project_id:
             raise CliError(f"this checkout isn't set up yet: `{me()} up`")

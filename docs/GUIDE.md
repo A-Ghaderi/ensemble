@@ -69,6 +69,16 @@ unless you pass `--allow-public`. `ensemble sync` runs a round by hand and `ense
 lists who was seen. Pick unique names (`ensemble up --as NAME`; the default comes from
 `git config user.name`).
 
+**Git sync in Claude Code cloud sessions.** A cloud session pushes through GitHub's proxy, which takes
+branches only, so there the snapshot goes to the branch `ensemble/sync/<name>` instead of the hidden ref
+(with `[skip ci]` in its message, so it starts no CI). Each session runs on a fresh VM, so it syncs under
+a name of its own, `<name>-cloud-<4 hex>` (the base from `--as`, `ENSEMBLE_NAME` or `git config
+user.name`), and teammates trust it the first time they see it. The proxy adds credentials to every
+request, so a cloud session can't tell whether the remote is public: it relies on the check made when
+the lead committed `.ensemble/team.json`, and starting a team there needs `--allow-public`. The cloud
+can't delete branches either: from your own machine, `ensemble sync --prune` deletes sync branches not
+updated for 7 days (`--prune DAYS` to choose).
+
 **A team server** is faster (instant), and needed for the GitHub App, Slack/Discord alerts and a team
 dashboard. Pick one:
 

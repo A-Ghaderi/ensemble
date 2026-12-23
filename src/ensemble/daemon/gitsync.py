@@ -5,9 +5,13 @@ every few seconds; ``ensemble sync`` runs one by hand):
 
 1. **publishes** this member's work (live sessions, open intents, claims, unmerged changes, recent edits
    and messages) as one JSON file in a commit of its own, force-pushed to
-   ``refs/ensemble/v1/members/<name>`` on the remote. It is never a branch: nothing shows up in pull
-   requests or ``git log``, and each person writes only their own ref, so pushes never conflict;
-2. **fetches** everyone's refs into ``refs/ensemble-sync/…`` and **mirrors** each teammate into the
+   ``refs/ensemble/v1/members/<name>`` on the remote. That is not a branch: nothing shows up in pull
+   requests or ``git log``, and each person writes only their own ref, so pushes never conflict. Where
+   the remote refuses refs outside ``refs/heads`` (Claude Code cloud sessions push through a proxy that
+   does), the snapshot goes to the branch ``ensemble/sync/<name>`` instead, with ``[skip ci]`` in its
+   message so it starts no CI;
+2. **fetches** everyone's refs and sync branches into ``refs/ensemble-sync/…`` (the newer of the two
+   when a member has both) and **mirrors** each teammate into the
    local server, as a member of the local project acting through the same API a teammate on a shared
    server would use. Overlaps, merge-conflict predictions and notifications then come from the local
    server exactly as they would from a team server, on both sides.
@@ -52,6 +56,28 @@ TEAM_FILE: Final = "team.json"
 """``.ensemble/team.json``, committed: ``{"sync": "git", "remote": "origin"}`` turns git sync on."""
 REF_PREFIX: Final = "refs/ensemble/v1/members/"
 FETCHED_PREFIX: Final = "refs/ensemble-sync/v1/members/"
+BRANCH_PREFIX: Final = "refs/heads/ensemble/sync/"
+"""Where a member's snapshot goes when the remote refuses :data:`REF_PREFIX` (a cloud session's proxy)."""
+FETCHED_BRANCH_PREFIX: Final = "refs/ensemble-sync/v1/branches/"
+
+
+def in_cloud_session() -> bool:
+    """A Claude Code cloud session: git goes through a proxy that pushes branches only, with credentials."""
+    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+
+
+def cloud_member(base: str) -> str:
+    """The name a cloud session syncs as: ``<base>-cloud-<4 hex>``, kept for the life of its VM.
+
+    Each cloud session runs on a fresh VM with a fresh signing key, so under the person's own name its
+    snapshots would look like someone posing as them, and two of their sessions would overwrite each
+    other's. A name of its own is trusted the first time teammates see it, like any new teammate."""
+    suffix = f"-cloud-{machine_id()[:4]}"
+    if base.endswith(suffix):
+        return base
+    return base[: 39 - len(suffix)].rstrip("-._") + suffix
+
+
 SNAPSHOT: Final = "snapshot.json"
 SIGNATURE: Final = "snapshot.sig"
 KEYS_DIR: Final = f"{REPO_CONFIG_DIR}/keys"
@@ -284,6 +310,8 @@ class Transport:
             GIT_COMMITTER_EMAIL="ensemble@localhost",
         )
         self.env = env
+        self.via_branch = in_cloud_session()
+        """Publish to :data:`BRANCH_PREFIX`: set in a cloud session, or once the remote refused a ref."""
 
     def git(self, *args: str, data: bytes | None = None) -> bytes:
         try:
@@ -318,23 +346,62 @@ class Transport:
             sig = self.git("hash-object", "-w", "--stdin", data=signature).decode().strip()
             entries += f"100644 blob {sig}\t{SIGNATURE}\n"
         tree = self.git("mktree", data=entries.encode()).decode().strip()
-        commit = self.git("commit-tree", "--no-gpg-sign", tree, "-m", f"Ensemble: {member}'s work").decode().strip()
-        self.git("push", "--quiet", "--no-verify", self.remote, f"+{commit}:{REF_PREFIX}{member}")
+        if not self.via_branch:
+            commit = self._commit(tree, f"Ensemble: {member}'s work")
+            try:
+                self.git("push", "--quiet", "--no-verify", self.remote, f"+{commit}:{REF_PREFIX}{member}")
+                return commit
+            except SyncError as refused:
+                log.info("pushing %s%s failed (%s): trying the sync branch", REF_PREFIX, member, refused)
+        # a branch: CI on push would otherwise run for every snapshot
+        commit = self._commit(tree, f"Ensemble: {member}'s work [skip ci]")
+        self.git("push", "--quiet", "--no-verify", self.remote, f"+{commit}:{BRANCH_PREFIX}{member}")
+        self.via_branch = True
         return commit
+
+    def where(self, member: str) -> str:
+        """Where this transport publishes *member*'s snapshot (for messages)."""
+        return f"{BRANCH_PREFIX if self.via_branch else REF_PREFIX}{member}".removeprefix("refs/heads/")
+
+    def prune(self, older_than: float, now: float) -> list[str]:
+        """Delete the remote's sync branches whose snapshot is more than *older_than* seconds old (each cloud
+        session leaves one, and its proxy can't delete it); returns the names."""
+        self.fetch()
+        listing = self.git("for-each-ref", "--format=%(refname) %(committerdate:unix)", FETCHED_BRANCH_PREFIX).decode()
+        gone: list[str] = []
+        for line in listing.splitlines():
+            ref, _, date = line.partition(" ")
+            name = ref.removeprefix(FETCHED_BRANCH_PREFIX)
+            if MEMBER_NAME.match(name) and date.isdigit() and now - int(date) > older_than:
+                self.git("push", "--quiet", "--no-verify", self.remote, f":{BRANCH_PREFIX}{name}")
+                self.git("update-ref", "-d", ref)
+                gone.append(name)
+        return gone
+
+    def _commit(self, tree: str, message: str) -> str:
+        return self.git("commit-tree", "--no-gpg-sign", tree, "-m", message).decode().strip()
 
     def fetch(self) -> dict[str, str]:
         """Everyone's latest snapshot commit, by member name."""
         self.git(
             *("-c", "gc.auto=0", "-c", "maintenance.auto=false"),  # every few seconds: no housekeeping each time
-            *("fetch", "--quiet", "--no-tags", "--prune", self.remote, f"+{REF_PREFIX}*:{FETCHED_PREFIX}*"),
+            *("fetch", "--quiet", "--no-tags", "--prune", self.remote),
+            f"+{REF_PREFIX}*:{FETCHED_PREFIX}*",
+            f"+{BRANCH_PREFIX}*:{FETCHED_BRANCH_PREFIX}*",
         )
-        listing = self.git("for-each-ref", "--format=%(refname) %(objectname)", FETCHED_PREFIX).decode()
         found: dict[str, str] = {}
-        for line in listing.splitlines():
-            ref, _, commit = line.partition(" ")
-            name = ref.removeprefix(FETCHED_PREFIX)
-            if MEMBER_NAME.match(name) and commit:
-                found[name] = commit
+        when: dict[str, int] = {}
+        for prefix in (FETCHED_PREFIX, FETCHED_BRANCH_PREFIX):
+            listing = self.git(
+                "for-each-ref", "--format=%(refname) %(objectname) %(committerdate:unix)", prefix
+            ).decode()
+            for line in listing.splitlines():
+                ref, commit, date = [*line.split(" "), "", ""][:3]
+                name = ref.removeprefix(prefix)
+                stamp = int(date) if date.isdigit() else 0
+                # someone with both (a laptop, then a cloud session): the newer snapshot
+                if MEMBER_NAME.match(name) and commit and (name not in found or stamp > when[name]):
+                    found[name], when[name] = commit, stamp
         return found
 
     def read(self, commit: str) -> dict[str, Any]:

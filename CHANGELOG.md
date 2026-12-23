@@ -20,6 +20,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
   `hooks/codex-hooks.json`. With it enabled, `ensemble up` writes only `.codex/config.toml` (the MCP
   server); a clone with its own Codex hooks keeps them and the plugin's step aside. Tried with a real
   Codex session ([docs/EVALS.md](docs/EVALS.md#codex-plugin)).
+- **Git sync works from Claude Code cloud sessions**: GitHub's proxy there pushes branches only, so a
+  snapshot goes to the branch `ensemble/sync/<name>` (with `[skip ci]`) when the hidden ref is
+  refused, and everyone reads both. A cloud session syncs as `<name>-cloud-<4 hex>`, since its VM and
+  signing key are new each time. `ensemble sync --prune [DAYS]` deletes old sync branches.
 - A new README, short and task-first; everything else moved to [docs/GUIDE.md](docs/GUIDE.md).
 - [docs/PILOT.md](docs/PILOT.md): the one page a tester needs for a week's trial (setup, what they'll
   see, what leaves their machine, what to send back, how to remove it), with a part for the organizer.
@@ -100,6 +104,8 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
 
 ### Fixed
+- In a Claude Code cloud session, `ensemble up` thought every remote was public: the session's
+  proxy adds credentials to the "anonymous" probe. There it now relies on the committed team file.
 - A person's own earlier agent session, ended or in the same checkout, no longer counts as "your other
   agent session": its notices reached the very session that was editing, as false alarms. A live
   session in another worktree still does. The model judge follows the same rule: a restarted agent is

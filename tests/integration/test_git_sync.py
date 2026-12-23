@@ -500,3 +500,59 @@ def test_keys_committed_to_the_repo_decide_whose_work_counts(machines, remote, t
 
 def _alices_snapshot_from(remote: Path) -> dict:
     return json.loads(_git(remote, "show", "refs/ensemble/v1/members/alice-test:snapshot.json"))
+
+
+def test_a_cloud_session_syncs_through_a_branch_under_a_name_of_its_own(machines, remote, monkeypatch, capsys):
+    """Claude Code cloud sessions push through a proxy that takes branches only, and adds credentials to
+    every request (so the remote always looks public there). Measured in a real cloud session, 2026-12-23."""
+    alice, bob = machines
+    assert alice.run("up", "--git-sync", "--port", str(alice.port), "--agents", "none") == 0
+    _git(alice.repo, "add", ".ensemble/team.json")
+    _git(alice.repo, "commit", "-qm", "git sync")
+    _git(alice.repo, "push", "-q", "origin", "main")
+    hook = remote / "hooks" / "pre-receive"
+    hook.write_text(
+        '#!/bin/sh\nwhile read old new ref; do\n  case "$ref" in refs/heads/*) ;; '
+        '*) echo "proxy: only branches" >&2; exit 1;; esac\ndone\n'
+    )
+    hook.chmod(0o755)
+    capsys.readouterr()
+
+    monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
+    monkeypatch.setattr(gitsync, "publicly_readable", lambda root, remote: True)  # what the proxy makes it look
+    _git(bob.repo, "pull", "-q")
+    assert bob.run("up", "--port", str(bob.port), "--agents", "none") == 0
+    shown = capsys.readouterr().out
+    name = load_config(str(bob.repo)).member
+    assert name.startswith("bob-test-cloud-")
+    assert f"through origin (ensemble/sync/{name})" in shown
+    assert "alice-test: mirrored" in shown
+    branch = f"refs/heads/ensemble/sync/{name}"
+    assert "[skip ci]" in _git(remote, "log", "-1", "--format=%s", branch)
+    assert not _git(remote, "for-each-ref", f"refs/ensemble/v1/members/{name}")
+
+    b = bob.client()
+    sid = b.upsert_session(external_id="cloud-1", agent="claude-code", focus="totals")["id"]
+    b.declare_intent(session_id=sid, title="Rework totals", scope=["shop/cart.py"], symbols=["total"])
+    assert bob.syncer().round().published
+    assert bob.run("up", "--port", str(bob.port), "--agents", "none") == 0  # again: the same name
+    assert load_config(str(bob.repo)).member == name
+
+    monkeypatch.delenv("CLAUDE_CODE_REMOTE")
+    assert alice.syncer().round().teammates == {name: "mirrored"}
+    check = alice.client().check("shop/cart.py", ["total"], notify=False)
+    assert check["decision"] == "warn"
+    assert any(name in c["message"] for c in check["conflicts"])
+
+    # cloud sessions can't delete their branch; a normal machine prunes old ones
+    alice.use()
+    assert gitsync.Transport(str(alice.repo)).prune(older_than=-1, now=time.time()) == [name]
+    assert not _git(remote, "for-each-ref", branch)
+
+
+def test_cloud_session_names_stay_valid_member_names():
+    long = "a-very-long-person-name-that-goes-on-and-on"
+    for base in ("bob", long, "x." * 20):
+        name = gitsync.cloud_member(base)
+        assert gitsync.MEMBER_NAME.match(name), name
+        assert gitsync.cloud_member(name) == name

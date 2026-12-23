@@ -270,6 +270,30 @@ Unit tests check the parts on every CI run (`tests/unit/test_claude_plugin.py`):
 matches the installer's list, the launcher's Codex mode, the hint for a clone that hasn't joined, and
 that the plugin steps aside for a clone's own `.codex/hooks.json`.
 
+## Claude Code cloud sessions
+
+A real cloud session (Claude Code on the web, 2026-12-23, default environment with **Limited**
+network access) ran `cloudcheck.sh` in a private scratch repository that had git sync set up from a
+laptop:
+
+| Check | Result |
+|---|---|
+| The repository's own `SessionStart` hook (`.claude/settings.json`) runs | Yes |
+| The plugin, enabled in the repository's `.claude/settings.json`, loads | No: not installed, no `ensemble:` skills |
+| Fetch `refs/ensemble/*` | Works |
+| Push `refs/ensemble/v1/members/…` | Refused (HTTP 403 from the proxy) |
+| Push a branch | Works |
+| Install Ensemble with uv (already in the image) | 2 s |
+| `ensemble up` joins the team | No: it judged the private remote public, because the proxy adds credentials to the "anonymous" probe |
+
+Fixed after that run (tested in `tests/integration/test_git_sync.py`, against a remote that refuses
+anything but branches):
+- the snapshot goes to `ensemble/sync/<name>` when the ref is refused;
+- a cloud session syncs under a name of its own;
+- the public check relies on the committed team file.
+
+Next: run the same check again in the cloud, then load the hooks there without the plugin.
+
 ## False alarms
 
 `evals/scenarios/alarms.py`
