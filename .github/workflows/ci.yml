@@ -106,26 +106,27 @@ jobs:
           FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         run: |
           set -o pipefail
+          # the virtualenvs live outside the checkout: some tests scan every file in it
           versions="3.10 3.13"; [ "$FULL" = true ] && versions="3.10 3.11 3.12 3.13"
           for v in $versions; do
             echo "::group::Python $v"
-            "python$v" -m venv ".venv-$v"
-            ".venv-$v/bin/python" -m pip install -q -e ".[dev]"
-            ".venv-$v/bin/python" -m pytest -q -p no:cacheprovider 2>&1 | tee "pytest-$v.txt" || {
-              grep -E "^(FAILED|ERROR)" "pytest-$v.txt" | head -10 | cut -c1-900 | while IFS= read -r line; do echo "::error::macOS py$v: $line"; done
+            "python$v" -m venv "$RUNNER_TEMP/venv-$v"
+            "$RUNNER_TEMP/venv-$v/bin/python" -m pip install -q -e ".[dev]"
+            "$RUNNER_TEMP/venv-$v/bin/python" -m pytest -q -p no:cacheprovider 2>&1 | tee "$RUNNER_TEMP/pytest-$v.txt" || {
+              grep -E "^(FAILED|ERROR)" "$RUNNER_TEMP/pytest-$v.txt" | head -10 | cut -c1-900 | while IFS= read -r line; do echo "::error::macOS py$v: $line"; done
               exit 1
             }
-            ".venv-$v/bin/python" -X faulthandler scripts/simulate.py --speed 0 > "sim-$v.txt" 2>&1 || {
-              rc=$?; tail -40 "sim-$v.txt"; echo "::error::macOS py$v: simulation exited $rc"; exit $rc
+            "$RUNNER_TEMP/venv-$v/bin/python" -X faulthandler scripts/simulate.py --speed 0 > "$RUNNER_TEMP/sim-$v.txt" 2>&1 || {
+              rc=$?; tail -40 "$RUNNER_TEMP/sim-$v.txt"; echo "::error::macOS py$v: simulation exited $rc"; exit $rc
             }
             echo "::endgroup::"
           done
       - name: Lint and types
-        run: make lint types PY=.venv-3.13/bin/python
+        run: make lint types PY=$RUNNER_TEMP/venv-3.13/bin/python
       - name: Service tests on Postgres (embedded)
         run: |
-          .venv-3.10/bin/python -m pip install -q -e ".[dev,postgres]"
-          make test-postgres PY=.venv-3.10/bin/python
+          $RUNNER_TEMP/venv-3.10/bin/python -m pip install -q -e ".[dev,postgres]"
+          make test-postgres PY=$RUNNER_TEMP/venv-3.10/bin/python
 
   big-repo:
     name: hooks and daemon in a 100,000-file repository
@@ -190,10 +191,13 @@ jobs:
           docker rm -f ensemble
           python3 -m pip install --quiet .
           ensemble deploy compose --domain localhost --image ensemble:ci --dir /tmp/srv
-          cd /tmp/srv && docker compose up -d
+          cd /tmp/srv
+          # pulling Caddy from Docker Hub fails now and then: retry the pull, not the test
+          for i in 1 2 3; do docker compose pull --quiet caddy 2>pull.txt && break; sleep 10; done
+          docker compose up -d 2>up.txt || { tail -5 pull.txt up.txt | while IFS= read -r l; do echo "::error::compose: $l"; done; exit 1; }
           # Caddy serves "localhost" with its own local CA, so -k; a real domain gets a public certificate
           for i in $(seq 60); do curl -fsk https://localhost/api/v1/health && exit 0; sleep 1; done
-          docker compose logs; exit 1
+          docker compose logs; docker compose logs --tail 5 | while IFS= read -r l; do echo "::error::$l"; done; exit 1
 
   windows:
     name: tests (windows-latest, py3.12; client side only, the daemon is POSIX)
