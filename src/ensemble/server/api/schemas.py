@@ -142,6 +142,8 @@ class RecordEdit(Body):
     imports: list[Ident] | None = Field(default=None, max_length=500)
     signatures: list[Prose] = Field(default_factory=list, max_length=50)
     interface: list[InterfaceChange] = Field(default_factory=list, max_length=10)
+    merging: bool = False
+    """Made while resolving a merge conflict: recorded, but no teammate is told it changed their code."""
 
 
 class FileChangeBody(Body):

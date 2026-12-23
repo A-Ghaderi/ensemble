@@ -249,9 +249,12 @@ class ActivityService:
         imports: Sequence[str] | None = None,
         signatures: Sequence[str] | None = None,
         interface: Sequence[Mapping[str, Any]] | None = None,
+        merging: bool = False,
     ) -> RecordEditResult:
         """Record a completed edit: renew the session's lease on the file, update the import graph,
-        and tell people whose work it affects."""
+        and tell people whose work it affects. An edit *merging* (resolving a merge conflict) brings
+        teammates' changes together rather than changing them, so it tells nobody that it did
+        (measured: such edits were most of the irrelevant alarms of a benchmark sweep, 2026-12-23)."""
         project_id = actor["project_id"]
         session = self.ctx.require_own_session(actor, session_id)
         path = require_path(path)
@@ -280,7 +283,7 @@ class ActivityService:
             self._renew_lease(actor, session_id, path, session["focus"], now + settings.auto_claim_ttl)
             self.store.sessions.update(session_id, {"last_seen": now, "status": "active"})
         by_agent = tool != EXTERNAL_EDIT_TOOL
-        notified = self._notify_impact(actor, session_id, path, changed, settings, by_agent=by_agent)
+        notified = 0 if merging else self._notify_impact(actor, session_id, path, changed, settings, by_agent=by_agent)
         if reshaped:
             notified += self._notify_interface(actor, session_id, path, reshaped, settings)
         if imported:
@@ -300,6 +303,7 @@ class ActivityService:
                 "lines_removed": lines_removed,
                 **({"imports": imported} if imported is not None else {}),
                 **({"interface": reshaped} if reshaped else {}),
+                **({"merging": True} if merging else {}),
             },
         )
         return {

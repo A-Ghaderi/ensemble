@@ -14,6 +14,7 @@ instead of an HTTP poll, and edit hooks tell its watcher which edits are theirs.
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -369,7 +370,27 @@ def on_post_tool_use(ctx: HookContext) -> HookOutput | None:
         before = git.run("show", f"HEAD:{target.path}", cwd=ctx.root) if target.tool == "Write" else None
         change = edits.applied(target.path, content, target.tool, target.tool_input, before)
         imports = extract_imports(ctx.root, target.path, content)
-    return _record_edits(ctx, [_edit_record(ctx, target.path, target.tool, change, imports)])
+    record = _edit_record(ctx, target.path, target.tool, change, imports)
+    if merging(ctx.root, json.dumps(target.tool_input)):
+        record["merging"] = True
+    return _record_edits(ctx, [record])
+
+
+CONFLICT_MARKERS: Final = ("<<<<<<< ", "\n=======\n", ">>>>>>> ")
+_MERGE_STATES: Final = ("MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD")
+
+
+def merging(root: str, replaced: str | None) -> bool:
+    """Whether an edit resolves a merge conflict: the text it replaced has conflict markers, or git is in
+    the middle of a merge, rebase or cherry-pick. Such an edit brings teammates' changes together, so the
+    server tells nobody it changed their code."""
+    if replaced and any(m in replaced for m in CONFLICT_MARKERS):
+        return True
+    git_dir = (git.run("rev-parse", "--git-dir", cwd=root) or "").strip()
+    if not git_dir:
+        return False
+    git_dir = git_dir if os.path.isabs(git_dir) else os.path.join(root, git_dir)
+    return any(os.path.exists(os.path.join(git_dir, state)) for state in _MERGE_STATES)
 
 
 def _edit_record(ctx: HookContext, path: str, tool: str, change: edits.AppliedEdit, imports: Any) -> dict[str, Any]:
@@ -419,7 +440,10 @@ def on_shell_done(ctx: HookContext, kept: Mapping[str, Any]) -> HookOutput | Non
             change = edits.applied(path, after, "MultiEdit", shell_edits.as_edits(before, after))
         else:
             change = edits.applied(path, after, "Write", {"content": after})
-        records.append(_edit_record(ctx, path, SHELL_TOOL, change, extract_imports(ctx.root, path, after)))
+        record = _edit_record(ctx, path, SHELL_TOOL, change, extract_imports(ctx.root, path, after))
+        if merging(ctx.root, before if isinstance(before, str) else None):
+            record["merging"] = True
+        records.append(record)
     if not records:
         session_id = ctx.sessions.load()
         notes = local.updates(ctx.cfg, session_id) if session_id else None

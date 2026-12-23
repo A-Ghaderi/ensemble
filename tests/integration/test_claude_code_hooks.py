@@ -235,6 +235,31 @@ def test_a_shell_edit_is_recorded_by_the_session_that_ran_it(team, tmp_path, mon
     assert len(bob.client().file_history("src/core.py")["recent_edits"]) == 1
 
 
+def test_resolving_a_conflict_is_recorded_but_alarms_nobody(team):
+    alice, bob, _ = team
+    alice.hook("session-start")
+    alice.edit("src/core.py", "return 1", "return 3")
+    bob.hook("session-start")
+    path = bob.repo / "src" / "core.py"
+    conflicted = "def run():\n<<<<<<< HEAD\n    return 2\n=======\n    return 3\n>>>>>>> alice\n"
+    path.write_text(conflicted)  # what `git pull` left
+    before = len(alice.client().notifications(include_delivered=True))
+    bob.edit("src/core.py", conflicted[len("def run():\n") :], "    return 3\n")
+    edits = alice.client().file_history("src/core.py")["recent_edits"]
+    assert edits[0]["member_name"] == "bob"  # recorded
+    assert len(alice.client().notifications(include_delivered=True)) == before  # alice wasn't alarmed
+    bob.edit("src/core.py", "return 3", "return 4")  # an ordinary edit of her function afterwards: told
+    assert len(alice.client().notifications(include_delivered=True)) > before
+
+
+def test_merging_is_told_by_markers_or_by_gits_state(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    assert hooks.merging(str(tmp_path), "<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> b\n")
+    assert not hooks.merging(str(tmp_path), "x = 1\n")
+    (tmp_path / ".git" / "MERGE_HEAD").write_text("0" * 40 + "\n")
+    assert hooks.merging(str(tmp_path), "x = 1\n")
+
+
 def test_a_shell_command_that_writes_nothing_skips_the_hook_machinery(monkeypatch):
     from ensemble.integrations.claude_code import entry
 

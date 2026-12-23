@@ -1136,6 +1136,20 @@ def test_a_teammate_changing_another_function_of_a_file_you_edited_is_a_low_noti
     assert same["severity"] == "high"
 
 
+def test_resolving_a_merge_conflict_tells_nobody_it_changed_their_code(team):
+    """From a benchmark sweep: a teammate resolving a conflict in a test file rewrote everyone's tests in it,
+    and each author was told "changed your tests" (high). It brings their work together instead."""
+    svc = team.svc
+    svc.activity.record_edit(team.m("sara"), team.s("sara"), "tests/test_money.py", ["test_add"])
+    done = svc.activity.record_edit(
+        team.m("mike"), team.s("mike"), "tests/test_money.py", ["test_add", "test_format"], merging=True
+    )
+    assert done["notifications_created"] == 0
+    assert not [n for n in team.inbox("sara") if "test_money.py" in n["title"]]
+    history = svc.activity.file_history(team.m("sara")["project_id"], "tests/test_money.py")
+    assert [e["member_name"] for e in history["recent_edits"]][:1] == ["mike"]  # still recorded
+
+
 def test_a_warning_this_session_was_just_shown_is_not_shown_again_until_something_changes(team, svc, clock):
     svc.activity.record_edit(team.m("sara"), team.s("sara"), "billing/money.py", ["Money.add"])
     first = svc.activity.check(team.m("mike"), "billing/money.py", ["Money.add"], team.s("mike"))

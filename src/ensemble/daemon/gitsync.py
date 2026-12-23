@@ -498,6 +498,7 @@ def _recent_activity(
                         # learn that a function they call is changing, which git merges silently
                         **({"imports": payload["imports"]} if isinstance(payload.get("imports"), list) else {}),
                         **({"interface": payload["interface"]} if payload.get("interface") else {}),
+                        **({"merging": True} if payload.get("merging") is True else {}),
                     }
                 )
             elif event.get("type") == "message":
@@ -687,6 +688,8 @@ def mirror(
             extra["imports"] = [str(i) for i in e["imports"]][:200]
         if isinstance(e.get("interface"), list):
             extra["interface"] = list(e["interface"])[:10]
+        if e.get("merging") is True:
+            extra["merging"] = True
         client.record_edit(
             session_id=session,
             path=e["path"],
