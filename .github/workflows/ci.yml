@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: "17 4 * * *"   # nightly: the full macOS matrix (pushes test its two ends)
+    - cron: "17 4 * * *"   # nightly: macOS (see the macos job)
   workflow_dispatch:
 
 permissions:
@@ -85,10 +85,11 @@ jobs:
         run: make test-postgres PY=python
 
   macos:
-    # One runner for all of macOS: this account gets one macOS runner at a time, and jobs still queued
-    # after 15 minutes were cancelled. Pushes and pull requests test the oldest and newest Python; the
-    # nightly and manual runs test every one. Then the service tests on Postgres.
-    name: tests (macos-latest, ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'py3.10-3.13' || 'py3.10 and py3.13' }}, and PostgreSQL)
+    # GitHub's macOS arm64 runners are short of capacity: on pushes the macOS job waited over 15 minutes
+    # without a runner and was cancelled, several times in a row. So macOS runs nightly and by hand
+    # (Actions > ci > Run workflow), testing every supported Python in turn, then Postgres.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: tests (macos-latest, py3.10-3.13 in turn, and PostgreSQL)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -102,13 +103,10 @@ jobs:
           cache: pip
       - name: Tests, one Python after another
         shell: bash
-        env:
-          FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         run: |
           set -o pipefail
           # the virtualenvs live outside the checkout: some tests scan every file in it
-          versions="3.10 3.13"; [ "$FULL" = true ] && versions="3.10 3.11 3.12 3.13"
-          for v in $versions; do
+          for v in 3.10 3.11 3.12 3.13; do
             echo "::group::Python $v"
             "python$v" -m venv "$RUNNER_TEMP/venv-$v"
             "$RUNNER_TEMP/venv-$v/bin/python" -m pip install -q -e ".[dev]"
