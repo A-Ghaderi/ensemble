@@ -11,7 +11,8 @@ from typing import Any
 from ... import __version__, compat
 from ...client import ApiError, Client, Unreachable, git, ledger, load_config
 from ...client.config import REPO_NAME, Config, credentials_path
-from ...daemon import gitsync
+from ...daemon import control, gitsync
+from ...daemon.runtime import SUPPORTED, Runtime
 from ...domain import POLICIES
 from ...integrations.agents import installer as agent_installer
 from ...integrations.claude_code import installer
@@ -77,7 +78,13 @@ def register(r: Registry) -> None:
         "local: .claude/settings.local.json, this clone only",
     )
     p.add_argument("--statusline", action="store_true", help="show team status in Claude Code's status line")
-    r.add("uninstall", uninstall, "remove Ensemble hooks and MCP entry from this repo")
+    p = r.add("uninstall", uninstall, "remove Ensemble hooks and MCP entry from this repo")
+    p.add_argument(
+        "--all",
+        action="store_true",
+        help="also stop this repo's daemon and remove its untracked .ensemble/ files, git config and "
+        ".git/info/exclude lines: the repo as it was before `ensemble up`",
+    )
     p = r.add("run", run, "run an agent without hooks (Aider, …) as a session: its file changes are recorded")
     p.add_argument("--focus", help="what it works on (default: its --message, if any)")
     p.add_argument("command", nargs=argparse.REMAINDER, help="-- then the agent's command line")
@@ -238,7 +245,7 @@ def run(a: argparse.Namespace) -> int:
     return wrap.run(project.cfg, command, focus=a.focus, client=project.client)
 
 
-def uninstall(_: argparse.Namespace) -> int:
+def uninstall(a: argparse.Namespace) -> int:
     root = project_root()
     report = installer.uninstall(root)
     for path, count in report.hooks_removed:
@@ -253,9 +260,67 @@ def uninstall(_: argparse.Namespace) -> int:
         os.remove(kept)
         others.append(kept)
         done("Removed the local record `ensemble report` reads")
+    if getattr(a, "all", False):
+        others += _remove_traces(root)
     if not report.changed and not others:
         out("Nothing to remove.")
+    if getattr(a, "all", False):
+        out(style.dim("  Left on this machine, shared by your other repositories: the local server (`ensemble down`"))
+        out(style.dim("  stops it), its data and your credentials. The command itself: `uv tool uninstall"))
+        out(style.dim("  ensemble-agents` (or pipx uninstall, or delete ~/.local/share/ensemble)."))
     return 0
+
+
+EXCLUDE_HEADER = "# ensemble up (this machine only)"
+
+
+def _remove_traces(root: str) -> list[str]:
+    """What `ensemble up` leaves in a repo besides hooks: the daemon, untracked .ensemble/ files, git
+    config and the .git/info/exclude block. Tracked files (a committed team.json) are the team's: kept."""
+    removed: list[str] = []
+    if SUPPORTED and control.stop(Runtime.for_root(root)):
+        removed.append("daemon")
+        done("Stopped this repository's daemon")
+    folder = os.path.join(root, ".ensemble")
+    tracked = set((git.run("ls-files", "-z", "--", ".ensemble", cwd=root) or "").split("\0")) - {""}
+    if os.path.isdir(folder):
+        for name in sorted(os.listdir(folder)):
+            rel = f".ensemble/{name}"
+            if rel in tracked:
+                continue
+            path = os.path.join(folder, name)
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+            removed.append(path)
+            done(f"Removed {rel}")
+        if not os.listdir(folder):
+            os.rmdir(folder)
+    if git.run("config", "--local", "--get", installer.PYTHON_KEY, cwd=root):
+        git.run("config", "--local", "--unset", installer.PYTHON_KEY, cwd=root)
+        removed.append(installer.PYTHON_KEY)
+        done(f"Removed git config {installer.PYTHON_KEY}")
+    common = (git.run("rev-parse", "--git-common-dir", cwd=root) or "").strip()
+    exclude = os.path.join(common if os.path.isabs(common) else os.path.join(root, common), "info", "exclude")
+    if common and os.path.exists(exclude):
+        with open(exclude, encoding="utf-8") as f:
+            lines = f.read().split("\n")
+        kept: list[str] = []
+        skipping = False
+        for line in lines:
+            if line == EXCLUDE_HEADER:
+                skipping = True
+                while kept and not kept[-1]:
+                    kept.pop()
+                continue
+            if skipping and line and not line.startswith("#"):
+                continue
+            skipping = False
+            kept.append(line)
+        if kept != lines:
+            with open(exclude, "w", encoding="utf-8") as f:
+                f.write("\n".join(kept).rstrip("\n") + "\n")
+            removed.append(exclude)
+            done("Removed Ensemble's lines from .git/info/exclude")
+    return removed
 
 
 def check_versions(check: Callable[[bool, str, str], None], health: dict[str, Any], local: bool) -> None:

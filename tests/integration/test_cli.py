@@ -487,3 +487,35 @@ def test_help_is_short_and_the_full_list_misses_nothing(capsys):
     assert "Run by agents and hooks" in capsys.readouterr().out
     assert cli.main(["help", "plan"]) == 0
     assert "--send" in capsys.readouterr().out
+
+
+def test_uninstall_all_leaves_the_repo_as_it_was_and_keeps_the_teams_files(tmp_path, monkeypatch, capsys):
+    import subprocess
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
+
+    monkeypatch.chdir(tmp_path)
+    git("init", "-q", "-b", "main")
+    (tmp_path / ".ensemble").mkdir()
+    (tmp_path / ".ensemble" / "team.json").write_text('{"sync": "git"}\n')
+    git("add", ".ensemble/team.json")
+    git("-c", "user.name=t", "-c", "user.email=t@x.invalid", "commit", "-qm", "team")
+    exclude = tmp_path / ".git" / "info" / "exclude"
+    exclude.write_text("# mine\n*.log\n")
+    assert cli.main(["install", "--scope", "local"]) == 0
+    (tmp_path / ".ensemble" / "config.json").write_text("{}")
+    git("config", "--local", installer.PYTHON_KEY, "/usr/bin/python3")
+    with exclude.open("a") as f:
+        f.write("\n# ensemble up (this machine only)\n.ensemble/config.json\n.claude/settings.local.json\n.mcp.json\n")
+    capsys.readouterr()
+
+    assert cli.main(["uninstall", "--all"]) == 0
+    said = capsys.readouterr().out
+    assert "Removed .ensemble/config.json" in said
+    assert "ensemble down" in said
+    assert sorted(p.name for p in (tmp_path / ".ensemble").iterdir()) == ["team.json"]  # the team's, committed
+    assert exclude.read_text() == "# mine\n*.log\n"
+    key = subprocess.run(["git", "config", "--local", "--get", installer.PYTHON_KEY], cwd=tmp_path, check=False)
+    assert key.returncode == 1
+    assert git("status", "--porcelain", "--ignored") == ""

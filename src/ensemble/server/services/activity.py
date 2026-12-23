@@ -38,9 +38,10 @@ INTERFACE_WINDOW: Final = 24 * 3600.0
 """How long a change to a file's interface is news to someone who starts working on a file importing it."""
 
 AgentEditHook = Callable[[MemberRecord, SessionRecord, str, list[str], Sequence[str] | None], None]
-WarningLog = Callable[[MemberRecord, str | None, str, Sequence[ConflictDict]], str]
+WarningLog = Callable[[MemberRecord, str | None, str, Sequence[ConflictDict]], tuple[str, bool]]
+"""Records a warning shown before an edit; returns its reference (``w12``) for feedback, and whether it
+is new to the session (a repeat with nothing new is not shown again)."""
 NoiseFilter = Callable[[MemberRecord, str, list[Conflict]], list[Conflict]]
-"""Records a warning shown before an edit; returns its reference (``w12``) for feedback."""
 
 
 def _symbols(raw: Sequence[str] | None) -> list[str]:
@@ -203,8 +204,12 @@ class ActivityService:
             self.ctx.emit(project_id, "conflict.warned", actor["name"], summary)
         out = result.to_dict()
         if notify and self.warnings is not None and result.decision in ("warn", "deny") and result.conflicts:
-            ref = self.warnings(actor, session_id, path, [c.to_dict() for c in result.conflicts])
+            ref, new = self.warnings(actor, session_id, path, [c.to_dict() for c in result.conflicts])
             out["ref"] = ref
+            if not new and result.decision == "warn" and session_id:
+                # this session was just told exactly this: say nothing until something changes
+                out["decision"], out["context"], out["repeat_of"] = "allow", "", ref
+                return out
             out["context"] = (out["context"] + "\n" if out["context"] else "") + rate_hint(ref)
         return out
 
@@ -340,31 +345,38 @@ class ActivityService:
         project_id = actor["project_id"]
         targets = _ImpactTargets(actor, session_id)
         claims = self.ctx.active_claims(project_id)
+        recent = self._without_own_quiet(actor, session_id, self._recent_edits(project_id, settings, path))
+        edited_by = {e["session_id"] for e in recent}
         for claim in claims:
             if owned_by(claim, session_id, actor["id"]) or not matches(claim["pattern"], path):
                 continue
             if claim["member_id"] == actor["id"] and claim["source"] == "auto":
                 continue  # their own other session's edits: the recent-edits check below covers an agent's
+            if claim["source"] == "auto" and claim["session_id"] in edited_by:
+                continue  # an edit lease of a recent edit: rated below, from what the edit changed
             held = claim["symbol"]
             overlap = not held or not symbols or any(symbols_overlap(held, s) for s in symbols)
             article = "an" if claim["mode"] == "exclusive" else "a"
-            claimed: Severity = "high" if overlap and claim["source"] != "auto" else "medium"
-            if claim["source"] == "auto" and is_test_file(path):  # an edit lease on a test file: as an edit
-                claimed = "high" if held and symbols and overlap else "low"
+            claimed: Severity = "high" if overlap else "medium"
+            if claim["source"] == "auto":  # an edit lease: rated as the edit it stands for
+                known = bool(held and symbols)
+                claimed = "high" if known and overlap else ("low" if known or is_test_file(path) else "medium")
             targets.add(
                 claim["member_id"],
                 claim["session_id"],
                 claimed,
                 f"you have {article} {claim['mode']} claim on `{claim['pattern']}`",
             )
-        for edit in self._without_own_quiet(actor, session_id, self._recent_edits(project_id, settings, path)):
+        for edit in recent:
             if edit["session_id"] == session_id:
                 continue
             if edit["member_id"] == actor["id"] and edit["tool"] == EXTERNAL_EDIT_TOOL:
                 continue  # their own editor: the person whose agent this is already knows what they typed
             same_code = any_symbol_overlap(symbols, edit["symbols"])
-            severity: Severity = "high" if same_code else "medium"
-            if not same_code and is_test_file(path):  # tests are added side by side; clashing lines: merge risk
+            # the same function: high. Other functions (known on both sides): low, git merges them, as the
+            # check before an edit says. Unknown: medium. Tests are added side by side: low unless the same.
+            severity: Severity = "high" if same_code else ("low" if same_code is False else "medium")
+            if not same_code and is_test_file(path):
                 severity = "low"
             targets.add(edit["member_id"], edit["session_id"], severity, "you edited this file recently")
         for intent in self.ctx.declared_intents(project_id):

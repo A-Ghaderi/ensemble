@@ -69,7 +69,10 @@ def test_a_mute_ends_by_itself_and_can_be_removed(team, clock):
     with pytest.raises(NotFound):
         team.svc.noise.unmute(team.m("sara"), again["id"])  # not hers
     assert team.svc.noise.unmute(team.m("aref"), again["id"]) == 1
-    assert aref_checks(team)["decision"] == "warn"
+    back = aref_checks(team)
+    assert back["conflicts"]  # unmuted: the conflict is back, and this session was shown it just now
+    assert back["decision"] == "allow"
+    assert back["repeat_of"]
 
 
 def test_a_mute_must_say_what(team):

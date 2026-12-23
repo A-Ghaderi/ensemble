@@ -85,6 +85,9 @@ Pick how your teammates' agents share their work. You can switch later.
 With git sync, each person's work (never their code) travels on a hidden ref of the remote, signed with
 a key from their machine. Server deployment, GitHub login and the rest: [the guide](docs/GUIDE.md#with-a-team).
 
+Trying it with your team for a week? [docs/PILOT.md](docs/PILOT.md) is the one page each person needs:
+setup, what they'll see, what to send back, and how to remove it (`ensemble uninstall --all`).
+
 ## What your agent gets
 
 | When | What happens |

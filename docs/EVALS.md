@@ -306,6 +306,74 @@ about a minute each), so this eval reports per run.
 **Against the release bar.** The proposed bar is at least 90% of alarms relevant where work
 collides and no false alarm in controls. The last row meets both.
 
+## First-time install
+
+**Method** (2026-12-23). What a tester does, on a machine with no Ensemble: a separate home folder and
+a separate Claude Code config folder, so nothing of the person running it was used or changed.
+- The plugin from the public GitHub marketplace, both ways the README gives:
+  `claude plugin install ensemble --marketplace A-Ghaderi/ensemble`, and `marketplace add` then
+  `install ensemble@ensemble`. Both installed and enabled the plugin; the installed copy has the
+  current hooks (the `Bash` matcher included).
+- The `ensemble` command from git, each way `/ensemble:setup` offers: `uv tool install` (9 s) and
+  `install.sh` with neither uv nor pipx on the PATH (it picked Python 3.11 over the system's 3.9 and
+  printed the PATH line to add). With pip the install took 6.5 minutes on this machine, all of it
+  pip's own downloads (`pip install --upgrade pip` alone took 142 s); uv took 9 s.
+- The [plugin eval](#claude-code-plugin), with real Claude Code sessions, run against the installed
+  plugin and the installed command instead of this checkout (`TRIAL_PLUGIN_DIR`, `TRIAL_ENSEMBLE`):
+  all 26 checks pass. The first run failed one: in *not-joined* both pretend machines ran on one
+  computer, so the teammate's `ensemble up` found the lead's server on port 8787 and the agent
+  stopped to ask. The lead now uses another port; a real teammate's machine has its own.
+- Removing it: `ensemble uninstall` removed the hooks, `.mcp.json` entry and the local record, but
+  left `.ensemble/config.json`, a git config key and lines in `.git/info/exclude`. New:
+  `ensemble uninstall --all` removes those too (and stops the repository's daemon), keeps a
+  committed `.ensemble/team.json`, and says what stays on the machine. After it, `git status
+  --ignored` showed nothing.
+
+## A simulated working day
+
+`evals/day/simulate.py`
+
+The benchmark's agents work about a minute each; testers' sessions will last hours, with many edits
+to the same files. This drives the server (on a fake clock, no model) through scripted days: three
+people, 9:00 to 17:00 with a lunch hour, tasks of 30–120 minutes in one package of a 36-module
+repository, an edit every 2–6 minutes, each checked first, a new agent session per task. *Overlap* is
+how often a new task goes to a package a teammate is in at that moment. Counted per person-hour:
+what an agent is shown (warnings before an edit; notifications after one), alarms (medium or high),
+**repeats** (shown to the same session about the same file and teammates again), **stale** (about
+teammate activity over an hour old) and warnings where a teammate changed **the same function** in
+the last hour, at their first showing in a session.
+
+**What it found.** Almost every warning an agent was shown was a repeat: before each edit to a file
+a teammate had touched, the same text again. The benchmark could not see this: it counts the
+server's warning records, one per session, file and cause per 15 minutes, while the agent was shown
+the warning at every edit. Two changes:
+- A warning a session was just shown is **not shown again until something changes**: a new teammate,
+  a higher severity, or (for medium and high) what the teammate did. A serious warning is repeated
+  once per dedupe window (15 minutes) while it lasts; a low one ("edited other parts of the file")
+  once per session. An agent that asks (`check_conflicts`, `ensemble check`) always gets everything,
+  and a refusal always shows.
+- A teammate's change to **other functions** of a file you edited is a low notice, as the check
+  before an edit already rated it: git merges those. The same function stays high; unknown, medium.
+
+5 simulated days per overlap level, same seeds before and after
+([`evals/day/results/day.md`](../evals/day/results/day.md)):
+
+| Per person-hour, 50% overlap | Before | After |
+|---|---:|---:|
+| Warnings shown before an edit | 4.2 | 1.4 |
+| Repeats among them | 3.6 | 0.5 |
+| Alarms (medium or high) | 1.8 | 0.8 |
+| Same function, first showing in a session (count over 5 days) | 21 | 21 |
+
+At 20% overlap, warnings shown fell from 1.7 to 0.5 per person-hour; with no overlap, Ensemble showed
+0.2 (a teammate's earlier task in the same package) before and after. No same-function warning was
+lost. Two notifications counted as "same function" before became low: each reported a teammate edit
+to other functions, and the same teammate's edit to the same function had been flagged before the edit.
+
+**Limits.** Scripted work, not agents: nobody reacts to a warning, so this measures what is shown,
+not what it changes. The rates depend on the made-up repository and task sizes; the ratio before and
+after is the result, not the absolute numbers.
+
 ## Robustness
 
 `tests/robustness/` puts each part where real setups break it, with a time or size budget where it

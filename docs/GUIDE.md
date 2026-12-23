@@ -152,6 +152,8 @@ predicted between you and a teammate; *avoided* when you later landed that file 
 The checkout's part comes from a local record in `.git/ensemble-ledger.jsonl` (sizes and paths, never
 text; never sent; `ensemble uninstall` deletes it); the team's part from the server. `--days 30` looks
 further back, `--price` sets the dollars per million input tokens, `--json` gives the raw numbers.
+`--share` replaces names with "you" and "teammate-1" … and file paths with "file-1.py" …, for sending
+outside the team (a pilot's organizer, say); [PILOT.md](PILOT.md) is the tester's page.
 
 ## Landing: `ensemble land`
 
@@ -249,7 +251,7 @@ Server setup: [docs/DEPLOYMENT.md](DEPLOYMENT.md#github-app-optional). Then:
 |---|---|
 | Session start | Gets a briefing: who is active and on what, declared intents, claimed files, team decisions, unread messages, and the coordination protocol. |
 | Every prompt | Receives new team updates that matter to it (someone changed a file it is working on, a message, a new decision). |
-| Before each edit | `allow` (silent), `warn` (context added: who, what, when, which symbol), or `deny` (exclusive claim, with how to resolve it). |
+| Before each edit | `allow` (silent), `warn` (context added: who, what, when, which symbol), or `deny` (exclusive claim, with how to resolve it). A warning the session was just shown is not shown again until something changes (a new teammate, a higher severity, what they did); a serious one is repeated at most every 15 minutes while it lasts, a low one ("edited other parts of the file") once per session. A refusal always shows. |
 | Before a shell command that writes files | The same check, for each file the command's text shows it writes and that already exists in the repository: `sed -i` and `perl -i` targets, `>`/`>>` redirects (heredocs too), `tee`, the destination of `cp`/`mv`, and `open(…, "w")` or `write_text` in `python -c`. A command that writes nothing returns at once. What the text doesn't show (a script that writes files) is still recorded when the file changes. |
 | After each edit | Edit recorded with symbols and line deltas, a lease on the file is renewed, the import graph is updated, and affected teammates are notified. |
 | After any tool call | New team notes, read from the local daemon's inbox (no server call). |
@@ -271,7 +273,9 @@ Claude Code is the default. Other agents get hooks of their own, so a team can m
 | Aider, anything else | `ensemble run -- aider --message "…"` | A session while it runs. The daemon records the files it changes as its edits (with symbols and signatures), so teammates are warned and the work is compared like any other. No context injection. |
 
 Agents with an MCP client (Windsurf, for one) can also use the MCP server alone (`ensemble mcp`).
-The CLI covers humans and CI. `ensemble uninstall` removes every agent's entries.
+The CLI covers humans and CI. `ensemble uninstall` removes every agent's entries; `--all` also stops
+the repository's daemon and removes its untracked `.ensemble/` files, git config and `.git/info/exclude`
+lines, leaving the repository as it was (a committed `.ensemble/team.json` stays: it is the team's).
 
 Cursor's hook format is documented only in beta notes and blog posts, and these hooks were tested
 against recorded payloads, not a live Cursor. Codex and Gemini CLI hooks follow their published

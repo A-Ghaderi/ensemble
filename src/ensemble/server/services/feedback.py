@@ -16,6 +16,7 @@ conflict between the same people). See :func:`outcome`.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Final
@@ -99,6 +100,16 @@ def outcome(shown: Shown, events: Sequence[EventRecord]) -> tuple[bool, bool]:
     return acted, collided
 
 
+LOW_ONCE_PER: Final = 24 * 3600.0
+"""A low warning ("edited other parts of the file") is shown to a session once, not every dedupe window."""
+_TIMES = re.compile(r"just now|\b\d+[mhd] ago|\(expires [^)]*\)")
+
+
+def _timeless(message: str) -> str:
+    """*message* without the times in it ("4m ago", "expires in 1h"), which change while nothing else does."""
+    return _TIMES.sub("", message)
+
+
 class FeedbackService:
     def __init__(self, ctx: ServiceContext, quiet_kinds: Callable[[str], list[str]] | None = None) -> None:
         self.ctx = ctx
@@ -110,18 +121,27 @@ class FeedbackService:
 
     def record_warning(
         self, actor: MemberRecord, session_id: str | None, path: str, conflicts: Sequence[ConflictDict]
-    ) -> str:
-        """The reference of the warning *actor* is being shown about *path* (the same one while it repeats)."""
+    ) -> tuple[str, bool]:
+        """The reference of the warning *actor* is being shown about *path*, and whether it is new: the
+        same session was not warned about the same file with the same conflicts (kind, teammate,
+        severity, what they did) within the dedupe window (low ones: in the session). A repeat keeps its
+        reference."""
         first = conflicts[0]
         about = ",".join(sorted({c["member"] for c in conflicts}))
         kind = str(first["kind"])
-        key = f"{actor['id']}|{session_id or ''}|{path}|{kind}|{about}"
+        # what they did matters once it is serious; "edited other parts of the file" is told once
+        low = all(c["severity"] in ("info", "low") for c in conflicts)
+        same = sorted(
+            {f"{c['kind']}:{c['member']}:{c['severity']}:{'' if low else _timeless(c['message'])}" for c in conflicts}
+        )
+        key = f"{actor['id']}|{session_id or ''}|{path}|{kind}|{about}|{';'.join(same)}"
         project_id = actor["project_id"]
         now = self.ctx.now()
-        window = self.ctx.settings(project_id).dedupe_window
+        # a serious warning is repeated once per dedupe window while it lasts; a low one once per session
+        window = LOW_ONCE_PER if low and session_id else self.ctx.settings(project_id).dedupe_window
         existing = self.store.warnings.latest(project_id, key, now - window)
         if existing is not None:
-            return f"w{existing}"
+            return f"w{existing}", False
         warning_id = self.store.warnings.insert(
             {
                 "project_id": project_id,
@@ -135,7 +155,7 @@ class FeedbackService:
                 "created_at": now,
             }
         )
-        return f"w{warning_id}"
+        return f"w{warning_id}", True
 
     # ------------------------------------------------------------------ ratings
 

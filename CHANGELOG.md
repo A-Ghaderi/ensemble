@@ -16,6 +16,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
   aside, so nothing runs twice. Evaluated with real Claude Code sessions:
   [docs/EVALS.md](docs/EVALS.md#claude-code-plugin).
 - A new README, short and task-first; everything else moved to [docs/GUIDE.md](docs/GUIDE.md).
+- [docs/PILOT.md](docs/PILOT.md): the one page a tester needs for a week's trial (setup, what they'll
+  see, what leaves their machine, what to send back, how to remove it), with a part for the organizer.
+- `ensemble report --share`: names become "you"/"teammate-N" and file paths "file-N.py", so a tester
+  can send the report outside the team; a test checks that no name, path, project id or server
+  address is left.
+- `ensemble uninstall --all`: also stops the repository's daemon and removes its untracked
+  `.ensemble/` files, git config and `.git/info/exclude` lines; a committed `team.json` stays.
+- `evals/day/simulate.py`: a scripted eight-hour day for three people on the server, counting what
+  agents are shown per hour ([docs/EVALS.md](docs/EVALS.md#a-simulated-working-day)). The plugin
+  eval can test an installed plugin and command (`TRIAL_PLUGIN_DIR`, `TRIAL_ENSEMBLE`); the
+  first-time install test is in [docs/EVALS.md](docs/EVALS.md#first-time-install).
 - **Shell commands are checked before they write files**, like the edit tools: `sed -i`, `perl -i`,
   `>`/`>>` redirects and heredocs, `tee`, `cp`/`mv` destinations, and `open(…, "w")`/`write_text` in
   `python -c`. A command that writes nothing costs about 25 ms and says nothing. `ensemble up` updates
@@ -93,6 +104,14 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
   false alarm left in the benchmark ([docs/EVALS.md](docs/EVALS.md#false-alarms)).
 - A "may duplicate" notice is sent once per pair of people, not again each time either intent is
   judged.
+- A warning was shown again before every edit to a file a teammate had touched; in a simulated day
+  almost every warning an agent saw was a repeat. A session is now shown a warning again only when
+  something changed (a new teammate, a higher severity, what they did), a serious one at most every
+  15 minutes while it lasts, a low one once. Warnings shown fell from 4.2 to 1.4 per person-hour
+  with half the work overlapping, with no same-function warning lost. Asking (`check_conflicts`)
+  still gets everything; a refusal always shows.
+- A teammate's change to other functions of a file you edited is a low notice (git merges those), as
+  the check before an edit already rated it; the same function stays high.
 - `pip install 'ensemble-agents[postgres]'` failed on Python 3.13: `pgserver` (the embedded Postgres)
   has no 3.13 wheels. The extra now skips it there; `postgresql://` URLs work, and `pgserver:` says
   it needs Python 3.12 or older.

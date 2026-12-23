@@ -18,6 +18,7 @@ what it measured, not more. Teammates' strings are shown through :func:`ensemble
 from __future__ import annotations
 
 import argparse
+import os
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Final
@@ -55,6 +56,10 @@ def register(r: Registry) -> None:
     p.add_argument(
         "--price", type=float, default=DEFAULT_PRICE, metavar="USD",
         help=f"dollars per million input tokens, for the cost estimate (default: {DEFAULT_PRICE:g})",
+    )  # fmt: skip
+    p.add_argument(
+        "--share", action="store_true",
+        help="safe to send outside the team: names become you/teammate-N, file paths file-N.ext",
     )  # fmt: skip
 
 
@@ -229,6 +234,38 @@ def build(
     }
 
 
+def anonymize(r: Mapping[str, Any]) -> dict[str, Any]:
+    """*r* with nothing that identifies the team or its code: the member is "you", teammates are
+    teammate-1, -2 … in order of appearance, and each file is file-N with its extension kept."""
+    names: dict[str, str] = {}
+    files: dict[str, str] = {}
+    me = r.get("member")
+
+    def who(name: Any) -> str:
+        if name == me:
+            return "you"
+        return names.setdefault(str(name), f"teammate-{len(names) + 1}")
+
+    def where(path: str) -> str:
+        ext = os.path.splitext(path)[1].lower()
+        ext = ext if ext.isascii() and ext[1:].isalnum() and len(ext) <= 6 else ""
+        return files.setdefault(path, f"file-{len(files) + 1}{ext}")
+
+    out = dict(r, member="you" if me else None)
+    conflicts = dict(r["conflicts"])
+    conflicts["files"] = [
+        {**f, "path": where(f["path"]), "with": [who(n) for n in f["with"]]} for f in conflicts["files"]
+    ]
+    out["conflicts"] = conflicts
+    team = r.get("team")
+    if team is not None:
+        team = dict(team)
+        if "members" in team:
+            team["members"] = [dict(m, name=who(m["name"])) for m in team["members"]]
+        out["team"] = team
+    return out
+
+
 # --------------------------------------------------------------------------- showing it
 
 
@@ -340,6 +377,8 @@ def report_cmd(a: argparse.Namespace) -> int:
         ledger.read(project.root, since), me=project.cfg.member, since=since, until=until, price=a.price,
         digest=digest, feedback=feedback, repo=project.cfg.repo,
     )  # fmt: skip
+    if getattr(a, "share", False):
+        r = anonymize(r)
     if a.json:
         dump_json(r)
         return 0

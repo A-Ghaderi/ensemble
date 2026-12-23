@@ -7,6 +7,8 @@ stream-json output and the Ensemble server's event log. Nothing outside --root c
 
     python evals/claude_plugin/run.py --root /tmp/plugin-eval [--case NAME ...]
 
+TRIAL_PLUGIN_DIR and TRIAL_ENSEMBLE test an installed copy (e.g. from the marketplace) instead.
+
 Cases:
   plain        a repository without Ensemble: the plugin adds nothing (no output, no tools, no Python)
   joined       `ensemble up` with the plugin enabled writes no hooks; the plugin's hooks brief the agent,
@@ -33,8 +35,9 @@ from pathlib import Path
 from typing import Any
 
 REPO = Path(__file__).resolve().parents[2]
-PLUGIN = REPO / "plugins" / "ensemble"
-ENSEMBLE = REPO / ".venv" / "bin" / "ensemble"
+# TRIAL_PLUGIN_DIR / TRIAL_ENSEMBLE: test an installed plugin and CLI instead of this checkout's
+PLUGIN = Path(os.environ.get("TRIAL_PLUGIN_DIR") or REPO / "plugins" / "ensemble")
+ENSEMBLE = Path(os.environ.get("TRIAL_ENSEMBLE") or REPO / ".venv" / "bin" / "ensemble")
 CLAUDE = os.environ.get("TRIAL_CLAUDE") or shutil.which("claude") or "claude"
 MODEL = os.environ.get("TRIAL_MODEL", "claude-sonnet-5-5")
 GIT = {
@@ -254,7 +257,8 @@ def _git_sync_team(root: Path) -> tuple[Machine, Path, Machine, Path]:
     sh(["git", "clone", "-q", "--bare", str(seed), str(origin)], root, lead.env)
     a = root / "alice"
     sh(["git", "clone", "-q", str(origin), str(a)], root, lead.env)
-    lead.ensemble("up", "--agents", "none", "--as", "alice", "--git-sync", cwd=a)
+    # another port: on one computer, the teammate's own `ensemble up` needs the default one free
+    lead.ensemble("up", "--agents", "none", "--as", "alice", "--git-sync", "--port", "8788", cwd=a)
     sh(["git", "add", ".ensemble/team.json"], a, lead.env)
     sh(["git", "commit", "-qm", "Use Ensemble"], a, lead.env)
     sh(["git", "push", "-q", "origin", "main"], a, lead.env)

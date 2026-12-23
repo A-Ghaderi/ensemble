@@ -1122,3 +1122,41 @@ def test_a_teammate_adding_to_the_same_test_file_is_a_low_notice(team):
         assert [c["severity"] for c in out["conflicts"] if c["kind"] == "edit"] == [
             "low" if path.startswith("tests/") else "medium"
         ]
+
+
+def test_a_teammate_changing_another_function_of_a_file_you_edited_is_a_low_notice(team):
+    """Git merges changes to different functions; the same function is the one worth an alarm."""
+    svc = team.svc
+    svc.activity.record_edit(team.m("sara"), team.s("sara"), "billing/money.py", ["Money.add"])
+    svc.activity.record_edit(team.m("mike"), team.s("mike"), "billing/money.py", ["Money.format"])
+    (other,) = [n for n in team.inbox("sara") if "money.py" in n["title"]]
+    assert other["severity"] == "low"
+    svc.activity.record_edit(team.m("aref"), team.s("aref"), "billing/money.py", ["Money.add"])
+    (same,) = [n for n in team.inbox("sara") if "aref" in n["title"]]
+    assert same["severity"] == "high"
+
+
+def test_a_warning_this_session_was_just_shown_is_not_shown_again_until_something_changes(team, svc, clock):
+    svc.activity.record_edit(team.m("sara"), team.s("sara"), "billing/money.py", ["Money.add"])
+    first = svc.activity.check(team.m("mike"), "billing/money.py", ["Money.add"], team.s("mike"))
+    assert first["decision"] == "warn"
+    assert "sara" in first["context"]
+
+    clock.advance(minutes=3)  # only the "3m ago" changed
+    again = svc.activity.check(team.m("mike"), "billing/money.py", ["Money.add"], team.s("mike"))
+    assert (again["decision"], again["context"], again["repeat_of"]) == ("allow", "", first["ref"])
+    assert again["conflicts"]
+    # asked on purpose (an MCP tool, the CLI): always the full answer
+    asked = svc.activity.check(team.m("mike"), "billing/money.py", ["Money.add"], team.s("mike"), notify=False)
+    assert asked["decision"] == "warn"
+
+    svc.activity.record_edit(team.m("aref"), team.s("aref"), "billing/money.py", ["Money.add"])
+    new = svc.activity.check(team.m("mike"), "billing/money.py", ["Money.add"], team.s("mike"))
+    assert new["decision"] == "warn"  # someone new: shown
+    assert "aref" in new["context"]
+
+    clock.advance(minutes=16)  # past the default 15-minute dedupe window
+    svc.activity.record_edit(team.m("sara"), team.s("sara"), "billing/money.py", ["Money.add"])
+    svc.activity.record_edit(team.m("aref"), team.s("aref"), "billing/money.py", ["Money.add"])
+    reminder = svc.activity.check(team.m("mike"), "billing/money.py", ["Money.add"], team.s("mike"))
+    assert reminder["decision"] == "warn"  # after the dedupe window, once more

@@ -38,10 +38,19 @@ def test_the_report_counts_what_bobs_agent_was_shown_and_did(team, capsys):
     bob.hook("user-prompt-submit", {"prompt": SECRET_PROMPT})
     pre, _ = bob.edit("src/billing.py", "return amount * rate", "return round(amount * rate, 2)")
     assert "alice" in pre["hookSpecificOutput"]["additionalContext"]  # warned, and made the edit anyway
-    # warned again, and this time the agent left it
+    # the same warning again, with nothing new: not shown
     tool_input = {"file_path": str(bob.repo / "src" / "billing.py"), "old_string": "rate", "new_string": "r"}
-    again = bob.hook("pre-tool-use", {"tool_name": "Edit", "tool_input": tool_input, "tool_use_id": "t2"})
+    assert bob.hook("pre-tool-use", {"tool_name": "Edit", "tool_input": tool_input, "tool_use_id": "t2"}) is None
+    # alice changes another function, and bob's agent starts on that one: warned, and it left the edit
+    alice.edit("src/billing.py", 'return f"{total:.2f}"', 'return f"{total:,.2f}"')
+    tool_input = {
+        "file_path": str(bob.repo / "src" / "billing.py"),
+        "old_string": "{total:.2f}",
+        "new_string": "{total}",
+    }
+    again = bob.hook("pre-tool-use", {"tool_name": "Edit", "tool_input": tool_input, "tool_use_id": "t3"})
     assert again is not None
+    assert "format_invoice" in again["hookSpecificOutput"]["additionalContext"]
     assert alice.cli("claim", "src/core.py", "--exclusive", "--reason", "rewriting the runner") == 0
     pre, _ = bob.edit("src/core.py", "return 1", "return 2")
     assert pre["hookSpecificOutput"]["permissionDecision"] == "deny"
@@ -70,6 +79,20 @@ def test_the_report_counts_what_bobs_agent_was_shown_and_did(team, capsys):
     assert "PELICAN" not in text
     assert "rewriting the runner" not in text
     assert "alice" not in text
+
+    # --share: the same numbers, and nothing that names the team, its code or its server
+    assert bob.cli("report", "--json", "--share") == 0
+    raw = capsys.readouterr().out
+    shared = json.loads(raw)
+    assert shared["checks"] == r["checks"]
+    assert shared["context"] == r["context"]
+    assert shared["member"] == "you"
+    assert {m["name"] for m in shared["team"]["members"]} == {"you", "teammate-1"}
+    assert sorted(p["path"] for p in shared["conflicts"]["files"]) == ["file-1.py", "file-2.py"]
+    assert any(p["with"] == ["teammate-1"] for p in shared["conflicts"]["files"])
+    cfg = json.loads((bob.repo / ".ensemble" / "config.json").read_text())
+    for private in ("alice", "bob", "billing", "core", "src/", str(bob.repo), cfg["project_id"], cfg["server"]):
+        assert private not in raw, private
 
     assert bob.cli("report") == 0
     shown = capsys.readouterr().out

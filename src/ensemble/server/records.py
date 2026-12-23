@@ -265,6 +265,8 @@ class CheckResultDict(TypedDict):
     context: str
     ref: NotRequired[str]
     """The warning's reference for feedback (``w12``), when it warned or refused an edit attempt."""
+    repeat_of: NotRequired[str]
+    """Set when this session was already shown this very warning: the check then allows quietly."""
 
 
 class IntentOverlap(TypedDict):
