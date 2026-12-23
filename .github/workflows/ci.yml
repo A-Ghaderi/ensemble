@@ -22,13 +22,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # the release bar: every supported Python on Linux and on macOS (the daemon's unix sockets
-        # and paths behave differently there)
-        os: [ubuntu-latest, macos-latest]
+        # the release bar: every supported Python on Linux and on macOS (macOS: the job below)
+        os: [ubuntu-latest]
         python: ["3.10", "3.11", "3.12", "3.13"]
-        # macOS runners are scarce: queued past GitHub's limit, they get cancelled. Pushes and pull
-        # requests test macOS on the oldest and newest Python; the nightly and manual runs test all.
-        exclude: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request') && '[{"os":"macos-latest","python":"3.11"},{"os":"macos-latest","python":"3.12"}]' || '[]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -76,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -87,6 +83,49 @@ jobs:
         run: python -m pip install -e ".[dev,postgres]"
       - name: Service tests on Postgres
         run: make test-postgres PY=python
+
+  macos:
+    # One runner for all of macOS: this account gets one macOS runner at a time, and jobs still queued
+    # after 15 minutes were cancelled. Pushes and pull requests test the oldest and newest Python; the
+    # nightly and manual runs test every one. Then the service tests on Postgres.
+    name: tests (macos-latest, ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'py3.10-3.13' || 'py3.10 and py3.13' }}, and PostgreSQL)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: |
+            3.10
+            3.11
+            3.13
+            3.12
+          cache: pip
+      - name: Tests, one Python after another
+        shell: bash
+        env:
+          FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -o pipefail
+          versions="3.10 3.13"; [ "$FULL" = true ] && versions="3.10 3.11 3.12 3.13"
+          for v in $versions; do
+            echo "::group::Python $v"
+            "python$v" -m venv ".venv-$v"
+            ".venv-$v/bin/python" -m pip install -q -e ".[dev]"
+            ".venv-$v/bin/python" -m pytest -q -p no:cacheprovider 2>&1 | tee "pytest-$v.txt" || {
+              grep -E "^(FAILED|ERROR)" "pytest-$v.txt" | head -10 | cut -c1-900 | while IFS= read -r line; do echo "::error::macOS py$v: $line"; done
+              exit 1
+            }
+            ".venv-$v/bin/python" -X faulthandler scripts/simulate.py --speed 0 > "sim-$v.txt" 2>&1 || {
+              rc=$?; tail -40 "sim-$v.txt"; echo "::error::macOS py$v: simulation exited $rc"; exit $rc
+            }
+            echo "::endgroup::"
+          done
+      - name: Lint and types
+        run: make lint types PY=.venv-3.13/bin/python
+      - name: Service tests on Postgres (embedded)
+        run: |
+          .venv-3.10/bin/python -m pip install -q -e ".[dev,postgres]"
+          make test-postgres PY=.venv-3.10/bin/python
 
   big-repo:
     name: hooks and daemon in a 100,000-file repository
