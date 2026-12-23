@@ -229,7 +229,7 @@ and neither reduced duplication. The transcripts say why:
   and symbols, never her code, so "is it the same fix?" has no answer Bob can read. His report:
   "alice was editing `price_with_tax` for a similar issue … I didn't check whether their change does
   the same thing."
-- **Shell edits pass the edit check.** A fix written with `python -c` or `sed -i` is reported after
+- **Shell edits passed the edit check** (they are checked since sweep 3). A fix written with `python -c` or `sed -i` is reported after
   the fact (the daemon sees the file change) but is never checked before, so the warning comes after
   the work.
 - **Nobody to ask.** The prompt says there is no human; the protocol's other answer, "ask the user",
@@ -255,21 +255,25 @@ Two answers to the transcripts above were then built and measured, 5 runs per ar
   `judge` arm). With a model judge, the session's focus becomes an inferred intent at once, so Bob is
   told "this may duplicate alice's work" before his first edit, not after it.
 
-| Built twice | Ensemble (shell checks) | Ensemble + judge |
-|---|---:|---:|
-| dup-recurring | 2/5 | 1/5 |
-| dup-same-bug | 5/5 | 5/5 |
-| dup-euro-format | 0/5 | 0/5 |
-| **All** | **7/15** | **6/15** |
-| Team cost, mean of scenario means | $0.15 | $0.16 |
+| Built twice | Ensemble (shell checks) | Ensemble + judge | Final code: Ensemble | Final code: + judge |
+|---|---:|---:|---:|---:|
+| dup-recurring | 2/5 | 1/5 | 5/5 | 3/5 |
+| dup-same-bug | 5/5 | 5/5 | 3/5 | 5/5 |
+| dup-euro-format | 0/5 | 0/5 | 0/5 | 0/5 |
+| **All** | **7/15** | **6/15** | **8/15** | **8/15** |
+| Team cost, mean of scenario means | $0.15 | $0.16 | $0.16 | $0.17 |
 
-Every run was correct. Neither change reduced duplication beyond sweep 1 (6/15), and the judge's
-one run fewer is noise. The duplicated bug fix is still built twice every time, and the transcripts
+The last two columns are the final code (the judge's notices once per pair, test-file notices
+low; [`final-dup-sweep.md`](../evals/scenarios/results/false-alarms/final-dup-sweep.md)). A smaller
+judge sweep in between built twice in 1/9 runs; with 5 runs per cell that was luck, not a gain.
+Every run was correct. Neither change reduced duplication beyond sweep 1 (6/15): across the four
+columns, Ensemble alone built twice in 15/30 runs and with the judge in 14/30, against plain git's
+12/15. The duplicated bug fix is still built twice every time, and the transcripts
 show the judge did its part: Bob got "may duplicate alice's work" at his prompt, then fixed the
 one-line bug anyway, through a Python heredoc writing via a variable (`p.write_text(…)`), which the
 shell parser can't name. The bug is one line; checking costs Bob more than fixing, and without
-Alice's code he can't tell whether her fix is the same. The judge also added alarms (4.4 against
-2.8 per colliding run, see [EVALS](EVALS.md#false-alarms)), so it stays opt-in.
+Alice's code he can't tell whether her fix is the same. The judge also adds alarms (4.8 against 3.5 per run on the final code, all of them relevant, see
+[EVALS](EVALS.md#false-alarms)) and a model call per prompt, with no measured gain: it stays opt-in.
 
 ## What this shows
 

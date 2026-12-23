@@ -280,6 +280,7 @@ controls; data in [`evals/scenarios/results/false-alarms/`](../evals/scenarios/r
 | Before (c864f93) | 111 | 105 | 95% | 0.07 | 0 (6 alarms, all relevant) |
 | Shell checks, own sessions ignored | 140 | 128 | 91% | 0.16 | 0 |
 | Same, with a model judge | 169 | 140 | 83% | 0.39 | 0 |
+| **All changes below** | 134 | 132 | **99%** | 0.05 | 0 (10 alarms, all relevant) |
 
 Earlier sweeps, before the bug where a person's own editor counted as "your other agent session"
 was fixed, had 83% precision in colliding runs and 36% in controls.
@@ -295,10 +296,15 @@ was fixed, had 83% precision in colliding runs and 36% in controls.
 - *Repeats.* The judge's notice went to both people again each time either one's intent was
   judged (12 repeats). One overlap between two people is now told once per pair.
 
-A judge sweep with the last two changes (the duplicate scenarios, 3 runs each) had 15 alarms: 14
-relevant, 1 repeat, none about the person's own session. A full sweep of the code with all three
-changes is running; its row will be added here. Short tasks inflate *per hour* figures (agents work
+The last row is the code with all three changes; every one of its 54 runs was correct. Its two
+false alarms were the same case in both runs of rb-same-lines-format: both people changed the same
+test, which raises an alarm on purpose, and git merged it. With a model judge, after the changes,
+every alarm in the duplicate scenarios was relevant (72 in 15 runs, against 53 without the judge:
+the judge adds notices, all of them earned). Short tasks inflate *per hour* figures (agents work
 about a minute each), so this eval reports per run.
+
+**Against the release bar.** The proposed bar is at least 90% of alarms relevant where work
+collides and no false alarm in controls. The last row meets both.
 
 ## Robustness
 

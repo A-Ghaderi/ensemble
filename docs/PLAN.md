@@ -60,6 +60,9 @@ Items are done in order; each lands with tests, docs and, where it changes agent
   git's 12/15, every run correct, same cost; not for the same bug reported twice. See
   [BENCHMARK.md](BENCHMARK.md#duplicated-work-written-before-running-2026-12-22).*
 - Merge-prediction eval at or above its current F1; false alarms below an agreed rate.
+  Proposed (not yet agreed): at least 90% of alarms relevant where work collides, no false alarm in
+  controls, measured by `evals/scenarios/alarms.py`. Met on 2026-12-22: 99% and none
+  ([EVALS](EVALS.md#false-alarms)).
 - Security review of signing, privacy and hook inputs, with every high finding fixed. *Done
   (December 2026): no high findings; mediums fixed. See [THREAT_MODEL.md](THREAT_MODEL.md).*
 - 2–3 real developers for about a week with no blocking bug.
