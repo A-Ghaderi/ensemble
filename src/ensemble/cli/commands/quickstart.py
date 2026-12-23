@@ -672,7 +672,7 @@ def up(a: argparse.Namespace) -> int:
                     f"{style.cyan('ensemble up')} in their clone (no server, no join code)")  # fmt: skip
             else:
                 out(f"  teammates:  each runs {style.cyan('ensemble up')} in their clone; work syncs through {remote}")
-            name = cfg.member or default_member(root)
+            name = load_config(root).member or default_member(root)
             out(style.dim(f"  you sync as {name}; `{cli} sync --status` shows teammates"))
             if not os.path.exists(gitsync.key_path(root, name)):
                 out(

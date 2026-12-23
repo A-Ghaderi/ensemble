@@ -312,7 +312,12 @@ def claude_config_dir() -> str:
 
 def plugin_enabled(root: str) -> bool:
     """Whether Claude Code enables the Ensemble plugin in *root*: ``enabledPlugins`` in the user's,
-    the project's and the clone's settings, the later overriding the earlier, as Claude Code reads them."""
+    the project's and the clone's settings, the later overriding the earlier, as Claude Code reads them.
+
+    Never in a Claude Code cloud session: there a plugin the repository enables didn't load (measured
+    2026-12-23), so the clone needs hooks of its own."""
+    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+        return False
     enabled = False
     for path in (
         os.path.join(claude_config_dir(), "settings.json"),

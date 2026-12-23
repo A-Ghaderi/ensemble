@@ -292,7 +292,21 @@ anything but branches):
 - a cloud session syncs under a name of its own;
 - the public check relies on the committed team file.
 
-Next: run the same check again in the cloud, then load the hooks there without the plugin.
+**Second run** (same day, Ensemble at 8423aed):
+
+| Check | Result |
+|---|---|
+| Install with uv | 3 s |
+| `ensemble up` joins the team | Yes: as `cloud-cloud-3344` (the script passed `--as cloud`), mirroring the lead |
+| Its snapshot reaches the remote | Yes: on the branch `ensemble/sync/cloud-cloud-3344` |
+| The laptop sees the cloud session | Yes: `cloud-cloud-3344: mirrored`, work from 76 s before |
+| Signed | No: the cloud image has no `ssh-keygen`. Teammates take an unsigned snapshot only from a name that has never signed, which a cloud name never has. |
+
+Two bugs, fixed after the run:
+- `ensemble up` said the hooks came from the plugin, but the plugin wasn't loaded there, so the session got no hooks. In a cloud session it now always writes hooks of the clone's own.
+- Its closing lines named the member from `git config user.name` instead of the cloud name.
+
+Not yet tested: hooks in a cloud session from its first minute. `ensemble up` has to run before they exist, so the next step is a committed `SessionStart` hook that installs and starts Ensemble there.
 
 ## False alarms
 

@@ -284,6 +284,16 @@ def test_plugin_enabled_follows_claude_codes_precedence(clone, tmp_path):
     assert installer.plugin_enabled(str(clone))
 
 
+def test_a_cloud_session_gets_hooks_of_its_own_even_with_the_plugin_enabled(clone, tmp_path, monkeypatch):
+    """Measured: in a cloud session the plugin the repository enables isn't loaded."""
+    _enable(clone / ".claude" / "settings.json", True)
+    monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
+    assert not installer.plugin_enabled(str(clone))
+    report = installer.install(str(clone), "local")
+    assert not report.plugin
+    assert installer.repo_hooks(str(clone))
+
+
 def test_with_the_plugin_up_writes_no_hooks_only_the_mcp_server(clone, tmp_path):
     _enable(tmp_path / "claude" / "settings.json", True)
     report = installer.install(str(clone), "local")

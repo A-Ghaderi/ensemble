@@ -527,6 +527,7 @@ def test_a_cloud_session_syncs_through_a_branch_under_a_name_of_its_own(machines
     assert name.startswith("bob-test-cloud-")
     assert f"through origin (ensemble/sync/{name})" in shown
     assert "alice-test: mirrored" in shown
+    assert f"you sync as {name};" in shown
     branch = f"refs/heads/ensemble/sync/{name}"
     assert "[skip ci]" in _git(remote, "log", "-1", "--format=%s", branch)
     assert not _git(remote, "for-each-ref", f"refs/ensemble/v1/members/{name}")
