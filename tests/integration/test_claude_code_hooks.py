@@ -412,6 +412,27 @@ def test_changing_a_function_a_teammate_calls_tells_them(team):
     assert "`def compute_tax(amount)` becomes `def compute_tax(amount, rate=0.2)`" in notes[0]["body"]
 
 
+def test_an_edit_is_held_back_at_most_once_per_file_and_session(team):
+    """From a sweep: a shell edit was held with "medium", the agent's retry with the edit tool got a sharper
+    "high, same code" warning and was held again. The sharper warning is shown, not held."""
+    alice, bob, _ = team
+    alice.hook("session-start")
+    alice.edit("src/billing.py", "rate = 0.2", "rate = Decimal('0.2')")
+    bob.hook("session-start")
+    sed = {"tool_name": "Bash", "tool_input": {"command": "sed -i 's/x/y/' src/billing.py"}, "tool_use_id": "c1"}
+    first = bob.hook("pre-tool-use", sed)
+    assert first["hookSpecificOutput"]["permissionDecision"] == "deny"  # held, once
+    tool_input = {
+        "file_path": str(bob.repo / "src" / "billing.py"),
+        "old_string": "rate = 0.2",
+        "new_string": "rate = 0.25",
+    }
+    sharper = bob.hook("pre-tool-use", {"tool_name": "Edit", "tool_input": tool_input, "tool_use_id": "c2"})
+    assert sharper is not None
+    assert "permissionDecision" not in sharper["hookSpecificOutput"]  # shown, not held again
+    assert "alice" in sharper["hookSpecificOutput"]["additionalContext"]
+
+
 @pytest.mark.parametrize(
     ("severities", "held"),
     [(["high"], True), (["medium"], True), (["low", "medium"], True), (["low"], False), ([], False)],

@@ -50,7 +50,8 @@ def test_the_report_counts_what_bobs_agent_was_shown_and_did(team, capsys):
     }
     again = bob.hook("pre-tool-use", {"tool_name": "Edit", "tool_input": tool_input, "tool_use_id": "t3"})
     assert again is not None
-    assert "format_invoice" in again["hookSpecificOutput"]["permissionDecisionReason"]
+    # a new warning about a file this session already had an edit held for: shown, not held again
+    assert "format_invoice" in again["hookSpecificOutput"]["additionalContext"]
     assert alice.cli("claim", "src/core.py", "--exclusive", "--reason", "rewriting the runner") == 0
     pre, _ = bob.edit("src/core.py", "return 1", "return 2")
     assert pre["hookSpecificOutput"]["permissionDecision"] == "deny"

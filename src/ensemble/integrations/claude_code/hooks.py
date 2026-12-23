@@ -291,12 +291,18 @@ def holds(result: Mapping[str, Any]) -> bool:
     return any(isinstance(c, Mapping) and c.get("severity") in ("medium", "high") for c in conflicts)
 
 
-def warned_output(ctx: HookContext, results: Sequence[Mapping[str, Any]]) -> HookOutput | None:
-    warned = [r for r in results if r.get("decision") == "warn"]
-    text = "\n".join(str(r.get("context") or "") for r in warned if r.get("context")).strip()
+def warned_output(ctx: HookContext, results: Sequence[Mapping[str, Any]], paths: Sequence[str]) -> HookOutput | None:
+    """*results* of the checks of *paths*. An edit is held back at most once per file and session: a
+    sharper warning later (the shell edit told "medium", the edit tool then "high, same code") is
+    shown, not held again (measured: second holds were most of the repeated alarms of a sweep)."""
+    warned = [(r, p) for r, p in zip(results, paths, strict=True) if r.get("decision") == "warn"]
+    text = "\n".join(str(r.get("context") or "") for r, _ in warned if r.get("context")).strip()
     if not text:
         return None
-    if any(holds(r) for r in warned):
+    hold = [p for r, p in warned if holds(r) and not ctx.sessions.held(p)]
+    if hold:
+        for path in hold:
+            ctx.sessions.mark_held(path)
         ctx.note.update(held=True)
         return deny_output(f"{text}\n{HOLD_NOTE}")
     return context_output(ctx.event, text)
@@ -320,7 +326,7 @@ def on_shell_command(ctx: HookContext, paths: list[str]) -> HookOutput | None:
         return deny_output("\n".join(str(r.get("context") or "") for r in denied).strip())
     # keep the files as they are, so this session can record what the command changes in them
     kept = {p: _read_text(os.path.join(ctx.root, *p.split("/"))) for p in paths}
-    held = warned_output(ctx, results)
+    held = warned_output(ctx, results, paths)
     if held is not None and ctx.note.get("held"):
         return held  # the command doesn't run: nothing to keep
     if shell_edits.keep(ctx.payload.get("tool_use_id"), ctx.root, kept):
@@ -344,7 +350,7 @@ def on_pre_tool_use(ctx: HookContext) -> HookOutput | None:
             result.get("context") or f"[Ensemble] Edit to `{target.path}` is blocked by a teammate's claim."
         )
     if decision == "warn":
-        return warned_output(ctx, [result])
+        return warned_output(ctx, [result], [target.path])
     return None
 
 

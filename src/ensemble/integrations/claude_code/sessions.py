@@ -34,25 +34,45 @@ class SessionCache:
     def directory() -> str:
         return os.path.join(config_home(), "sessions")
 
-    def load(self) -> str | None:
+    def _entry(self) -> dict[str, object]:
         if not self.path:
-            return None
+            return {}
         try:
             with open(self.path, encoding="utf-8") as f:
-                session_id = json.load(f).get("session_id")
-        except (OSError, ValueError, AttributeError):
-            return None
+                entry = json.load(f)
+        except (OSError, ValueError):
+            return {}
+        return entry if isinstance(entry, dict) else {}
+
+    def load(self) -> str | None:
+        session_id = self._entry().get("session_id")
         return session_id if isinstance(session_id, str) and session_id else None
 
-    def store(self, session_id: str) -> None:
+    def held(self, path: str) -> bool:
+        """Whether an edit to *path* was already held back once in this session (see hooks.holds)."""
+        held = self._entry().get("held")
+        return isinstance(held, list) and path in held
+
+    def mark_held(self, path: str) -> None:
+        entry = self._entry()
+        session_id = entry.get("session_id")
+        if not isinstance(session_id, str) or not session_id:
+            return
+        held = entry.get("held")
+        paths = [p for p in held if isinstance(p, str)] if isinstance(held, list) else []
+        self.store(session_id, held=[*paths, path][-200:])
+
+    def store(self, session_id: str, *, held: list[str] | None = None) -> None:
         if not self.path:
             return
-        entry = {
+        entry: dict[str, object] = {
             "session_id": session_id,
             "claude_session_id": self.claude_session,
             "project_id": self.project_id,
             "at": time.time(),
         }
+        if held:
+            entry["held"] = held
         try:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             tmp = f"{self.path}.{os.getpid()}.tmp"
