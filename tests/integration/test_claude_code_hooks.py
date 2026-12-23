@@ -194,6 +194,32 @@ def test_pre_tool_use_ignores_paths_outside_repo_and_git_dir(team, tmp_path):
     assert alice.hook("pre-tool-use", payload) is None
 
 
+def test_a_shell_command_that_writes_a_teammates_file_is_checked_first(team):
+    """`sed -i` and redirects edit files too: checked before they run, like the edit tools."""
+    alice, bob, _ = team
+    alice.edit("src/billing.py", "rate = 0.2", "rate = Decimal('0.2')")
+    sed = {"tool_name": "Bash", "tool_input": {"command": "sed -i 's/amount \\* rate/amount*rate/' src/billing.py"}}
+    ctx = context_of(bob.hook("pre-tool-use", sed))
+    assert "alice" in ctx
+    assert "src/billing.py" in ctx
+    # nothing it writes is a file in the repo, or nothing at all: silent
+    for command in ("pytest -q > /tmp/out.txt 2>&1", "echo x > brand-new.txt", "git log --oneline | head", "ls"):
+        assert bob.hook("pre-tool-use", {"tool_name": "Bash", "tool_input": {"command": command}}) is None
+
+
+def test_a_shell_command_that_writes_nothing_skips_the_hook_machinery(monkeypatch):
+    from ensemble.integrations.claude_code import entry
+
+    payload = {"tool_name": "Bash", "tool_input": {"command": "pytest -q 2>&1 | tail -5"}, "cwd": "/nowhere"}
+    assert entry.writes_nothing("pre-tool-use", payload)
+    assert not entry.writes_nothing("pre-tool-use", {**payload, "tool_input": {"command": "sed -i s/a/b/ x.py"}})
+    assert not entry.writes_nothing("pre-tool-use", {"tool_name": "Edit", "tool_input": {}})
+    monkeypatch.setitem(sys.modules, "ensemble.integrations.claude_code.hooks", None)  # importing it would fail
+    stdout = io.StringIO()
+    assert entry.main("pre-tool-use", io.StringIO(json.dumps(payload)), stdout) == 0
+    assert stdout.getvalue() == ""
+
+
 def test_stale_cached_session_is_re_registered(team):
     alice, _, _ = team
     alice.hook("session-start")

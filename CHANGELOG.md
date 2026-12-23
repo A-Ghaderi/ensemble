@@ -16,6 +16,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
   aside, so nothing runs twice. Evaluated with real Claude Code sessions:
   [docs/EVALS.md](docs/EVALS.md#claude-code-plugin).
 - A new README, short and task-first; everything else moved to [docs/GUIDE.md](docs/GUIDE.md).
+- **Shell commands are checked before they write files**, like the edit tools: `sed -i`, `perl -i`,
+  `>`/`>>` redirects and heredocs, `tee`, `cp`/`mv` destinations, and `open(…, "w")`/`write_text` in
+  `python -c`. A command that writes nothing costs about 25 ms and says nothing. `ensemble up` updates
+  hooks installed by an older version, and `ensemble doctor` reports committed ones.
+- **With a model judge, a prompt is compared with teammates' work as it arrives**, before any edit: the
+  same bug reported twice in other words is found while nothing is written yet.
+- `evals/scenarios/alarms.py` labels every alarm of benchmark runs (relevant, repeat, irrelevant,
+  inaccurate, about the person themselves), checked against hand labels: the false-alarm rate in
+  [docs/EVALS.md](docs/EVALS.md#false-alarms). The benchmark gained a `judge` arm (Ensemble with
+  `--judge claude-code`), and its report now counts the plugin and judge arms' alarms (it showed 0).
 - **People in the loop**, in VS Code's new Ensemble panel: teammates' agents live, warnings and
   messages for you with *Reply* and *Dismiss*, approval of your agents' changes to interfaces other
   files use, and a daily digest. New commands: `ensemble panel`, `ensemble digest`,
@@ -74,6 +84,15 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
 
 ### Fixed
+- A person's own earlier agent session, ended or in the same checkout, no longer counts as "your other
+  agent session": its notices reached the very session that was editing, as false alarms. A live
+  session in another worktree still does. The model judge follows the same rule: a restarted agent is
+  no longer told its work may duplicate its own earlier session's.
+- A teammate adding to a test file you also edited is a low notice, no longer an alarm, unless you
+  both changed the same test; an automatic claim on a test file no longer warns. These were every
+  false alarm left in the benchmark ([docs/EVALS.md](docs/EVALS.md#false-alarms)).
+- A "may duplicate" notice is sent once per pair of people, not again each time either intent is
+  judged.
 - `pip install 'ensemble-agents[postgres]'` failed on Python 3.13: `pgserver` (the embedded Postgres)
   has no 3.13 wheels. The extra now skips it there; `postgresql://` URLs work, and `pgserver:` says
   it needs Python 3.12 or older.

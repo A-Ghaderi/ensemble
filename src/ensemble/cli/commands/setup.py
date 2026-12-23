@@ -329,6 +329,9 @@ def doctor(_: argparse.Namespace) -> int:
         installed = ["from the Ensemble Claude Code plugin"]
     detail = f"({'; '.join(installed)})" if installed else "not installed"
     check(bool(installed), f"Claude Code hooks {detail}", repair)
+    for scope in state.outdated:  # an older Ensemble's hooks: e.g. no check before shell commands write files
+        fix = "ensemble install --scope project, then commit the file" if scope == "project" else repair
+        check(False, f"Claude Code hooks ({scope}) are from an older Ensemble", fix)
     check(
         state.mcp_registered,
         "MCP server entry in .mcp.json" + ("" if state.mcp_registered else _mcp_problem(root)),

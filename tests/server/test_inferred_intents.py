@@ -164,3 +164,97 @@ def test_declaring_replaces_the_inferred_intent_and_keeps_what_was_written(db, c
     (declared,) = svc.intents.by_status(t.pid, "active")
     assert declared["signatures"] == ["def format_size(n: int) -> str", "def parse_size(s: str) -> int"]
     assert not declared["implicit"]
+
+
+def _focus(svc: Ensemble, t: Team, name: str, focus: str) -> None:
+    """What the API does with a prompt: the session's focus, then its inferred intent."""
+    session = svc.sessions.heartbeat(t.m(name), t.s(name), focus=focus)
+    svc.intents.track_focus(t.m(name), session)
+
+
+def test_a_prompt_is_judged_against_teammates_work_before_any_edit(db, clock):
+    """The same bug reported twice in other words: with a model judge, the second agent hears of the
+    first one's work as its prompt arrives, not at its first edit (by then it is writing the fix)."""
+    calls: list[tuple[str, list[str]]] = []
+    queued: list = []
+    svc = Ensemble(
+        db, judge=_model_judge(calls, "Both are the tax rounding bug."), clock=clock, background=queued.append
+    )
+    t = Team(svc)
+    svc.sessions.heartbeat(t.m("mike"), t.s("mike"), focus="Receipts are a cent short")
+    svc.activity.record_edit(t.m("mike"), t.s("mike"), "shop/pricing.py", ["price_with_tax"])
+    while queued:
+        queued.pop(0)()
+    calls.clear()
+    _focus(svc, t, "sara", "EU cart totals don't match accounting")
+    while queued:
+        queued.pop(0)()
+    assert calls == [("EU cart totals don't match accounting", ["Receipts are a cent short"])]
+    (intent,) = _inferred(svc, t.pid, "sara")
+    assert intent["scope"] == []
+    (mine,) = t.inbox("sara")
+    assert "Both are the tax rounding bug." in mine["body"]
+    assert any("sara started" in n["title"] for n in t.inbox("mike"))
+    # the first edit widens the same intent; it doesn't start another
+    svc.activity.record_edit(t.m("sara"), t.s("sara"), "shop/cart.py", ["Cart.total"])
+    (intent,) = _inferred(svc, t.pid, "sara")
+    assert (intent["title"], intent["scope"]) == ("EU cart totals don't match accounting", ["shop/cart.py"])
+
+
+def test_a_prompt_alone_starts_nothing_without_a_model_judge(team):
+    _focus(team.svc, team, "sara", "Fix the receipts")
+    assert _inferred(team.svc, team.pid, "sara") == []
+
+
+def test_a_new_prompt_updates_the_inferred_intent_and_a_declared_one_wins(db, clock):
+    calls: list[tuple[str, list[str]]] = []
+    svc = Ensemble(db, judge=_model_judge(calls), clock=clock, background=lambda task: None)
+    t = Team(svc)
+    _focus(svc, t, "sara", "Fix the receipts")
+    _focus(svc, t, "sara", "Fix the receipts")
+    _focus(svc, t, "sara", "Now the invoices")
+    (intent,) = _inferred(svc, t.pid, "sara")
+    assert (intent["title"], intent["description"]) == ("Now the invoices", "Now the invoices")
+    svc.intents.declare(t.m("sara"), title="Invoices", scope=["shop/invoice.py"], session_id=t.s("sara"))
+    _focus(svc, t, "sara", "And the receipts again")
+    assert _inferred(svc, t.pid, "sara") == []
+
+
+def test_a_restarted_agent_is_not_told_it_duplicates_its_own_earlier_session(db, clock):
+    """Seen in the benchmark: an agent resuming its task in the same checkout was told, at high
+    severity, that its own earlier session's identical work might be a duplicate."""
+    calls: list[tuple[str, list[str]]] = []
+    queued: list = []
+    svc = Ensemble(db, judge=_model_judge(calls), clock=clock, background=queued.append)
+    t = Team(svc)
+    _focus(svc, t, "sara", "Invoices in euros")
+    again = svc.sessions.upsert(t.m("sara"), external_id="sara-2", agent="claude-code", cwd="/home/sara/shop")
+    session = svc.sessions.heartbeat(t.m("sara"), again["id"], focus="Invoices in euros, carry on")
+    svc.intents.track_focus(t.m("sara"), session)
+    while queued:
+        queued.pop(0)()
+    assert all(others == [] for _, others in calls)  # the judge isn't even asked about her own work
+    assert t.inbox("sara", session=False) == []
+
+
+def test_one_overlap_between_two_people_is_told_once_whichever_side_finds_it(db, clock):
+    calls: list[tuple[str, list[str]]] = []
+    queued: list = []
+    svc = Ensemble(db, judge=_model_judge(calls), clock=clock, background=queued.append)
+    t = Team(svc)
+
+    def run() -> None:
+        while queued:
+            queued.pop(0)()
+
+    _focus(svc, t, "mike", "Receipts are a cent short")
+    run()
+    _focus(svc, t, "sara", "EU cart totals don't match accounting")
+    run()
+    # mike's work drifts and is judged again: the same pair, so neither hears it twice
+    clock.advance(60)
+    svc.activity.record_edit(t.m("mike"), t.s("mike"), "shop/pricing.py", ["price_with_tax"])
+    run()
+    assert len(calls) == 2
+    overlap = [n for name in ("sara", "mike") for n in t.inbox(name) if n["kind"] == "intent_overlap"]
+    assert sorted(n["member_id"] for n in overlap) == sorted([t.m("sara")["id"], t.m("mike")["id"]])

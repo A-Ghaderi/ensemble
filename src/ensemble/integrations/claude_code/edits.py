@@ -13,7 +13,14 @@ from typing import Any
 from ...codeintel import interface_changes, line_delta, signatures, symbols_of_rewrite, symbols_of_snippets
 from .events import EDIT_TOOL_MATCHER, EDIT_TOOLS
 
-__all__ = ["EDIT_TOOLS", "EDIT_TOOL_MATCHER", "AppliedEdit", "applied", "pending_symbols", "target_path"]
+__all__ = [
+    "EDIT_TOOLS",
+    "EDIT_TOOL_MATCHER",
+    "AppliedEdit",
+    "applied",
+    "pending_symbols",
+    "target_path",
+]
 
 
 ToolInput = Mapping[str, Any]

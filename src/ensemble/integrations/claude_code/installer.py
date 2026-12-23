@@ -19,8 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Final, Literal, get_args
 
-from .edits import EDIT_TOOL_MATCHER
-from .events import CLAUDE_EVENTS, ClaudeEvent, HookEvent
+from .events import CLAUDE_EVENTS, PRE_EDIT_MATCHER, ClaudeEvent, HookEvent
 
 JsonObject = dict[str, Any]
 
@@ -63,7 +62,7 @@ class HookSpec:
 HOOK_SPECS: Final[tuple[HookSpec, ...]] = (
     HookSpec("session-start", None, 10),
     HookSpec("user-prompt-submit", None, 10),
-    HookSpec("pre-tool-use", EDIT_TOOL_MATCHER, 5),
+    HookSpec("pre-tool-use", PRE_EDIT_MATCHER, 5),  # shell commands too: `sed -i` and redirects edit files
     HookSpec("post-tool-use", ALL_TOOLS, 10),  # every tool: team updates reach the agent within one step
     HookSpec("stop", None, 10),
     HookSpec("session-end", None, 10),
@@ -297,6 +296,8 @@ class InstallState:
     mcp_registered: bool
     plugin: bool = False
     """The Ensemble Claude Code plugin is enabled for this clone (it brings the hooks)."""
+    outdated: tuple[Scope, ...] = ()
+    """Scopes whose Ensemble hooks differ from what this version installs (an older matcher, say)."""
 
     @property
     def hooked(self) -> bool:
@@ -466,12 +467,38 @@ def mcp_importable(python: str | None = None) -> bool:
     return res.returncode == 0
 
 
+def _our_groups(settings: Mapping[str, Any]) -> dict[str, list[Any]]:
+    """Per Claude Code event, the hook groups that run Ensemble (to compare with what we'd write)."""
+    hooks = settings.get("hooks")
+    if not isinstance(hooks, Mapping):
+        return {}
+    return {
+        event: [
+            g
+            for g in groups
+            if isinstance(g, Mapping)
+            and isinstance(g.get("hooks"), list)
+            and any(is_ensemble_hook(h) for h in g["hooks"])
+        ]
+        for event, groups in hooks.items()
+        if isinstance(groups, list)
+    }
+
+
+def hooks_current(settings: Mapping[str, Any], scope: Scope) -> bool:
+    """Whether the Ensemble hooks in *settings* are exactly those this version installs."""
+    ours = {event: groups for event, groups in _our_groups(settings).items() if groups}
+    return ours == _our_groups(add_hooks({}, scope))
+
+
 def inspect(root: str) -> InstallState:
     """What is currently installed under *root* (read-only)."""
-    events = {scope: installed_events(read_json_object(settings_path(root, scope))) for scope in SCOPES}
+    found = {scope: read_json_object(settings_path(root, scope)) for scope in SCOPES}
+    events = {scope: installed_events(settings) for scope, settings in found.items()}
     mcp_file = mcp_path(root)
     return InstallState(
-        hook_events={scope: found for scope, found in events.items() if found},
+        hook_events={scope: e for scope, e in events.items() if e},
         mcp_registered=MCP_SERVER_NAME in _mcp_servers(read_json_object(mcp_file), mcp_file),
         plugin=plugin_enabled(root),
+        outdated=tuple(scope for scope in SCOPES if events[scope] and not hooks_current(found[scope], scope)),
     )

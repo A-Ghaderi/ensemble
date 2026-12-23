@@ -10,7 +10,7 @@ import sys
 import pytest
 
 from ensemble.integrations.claude_code import installer
-from ensemble.integrations.claude_code.edits import EDIT_TOOL_MATCHER
+from ensemble.integrations.claude_code.events import PRE_EDIT_MATCHER
 
 FOREIGN_GROUP = {"matcher": "Bash", "hooks": [{"type": "command", "command": "./lint.sh"}]}
 OURS = {"type": "command", "command": "ensemble hook stop", "timeout": 10}
@@ -35,7 +35,7 @@ def test_add_hooks_installs_one_group_per_event():
     assert set(settings["hooks"]) == {spec.claude_event for spec in installer.HOOK_SPECS}
     assert settings["hooks"]["PreToolUse"] == [
         {
-            "matcher": EDIT_TOOL_MATCHER,
+            "matcher": PRE_EDIT_MATCHER,
             "hooks": [{"type": "command", "command": installer.launcher("hook pre-tool-use"), "timeout": 5}],
         }
     ]
@@ -258,3 +258,20 @@ def test_unreadable_settings_are_never_overwritten(repo, content, message):
     with pytest.raises(installer.SettingsFileError, match=message):
         installer.install(str(repo), "project")
     assert path.read_text() == content
+
+
+def test_hooks_of_an_older_ensemble_are_seen_and_refreshed(tmp_path):
+    """An older matcher (no `Bash`: shell commands went unchecked) shows as outdated until reinstalled."""
+    (tmp_path / ".git").mkdir()
+    installer.install(str(tmp_path), "local")
+    assert installer.inspect(str(tmp_path)).outdated == ()
+    path = tmp_path / ".claude" / "settings.local.json"
+    settings = json.loads(path.read_text())
+    for group in settings["hooks"]["PreToolUse"]:
+        group["matcher"] = "Edit|Write|MultiEdit|NotebookEdit"
+    path.write_text(json.dumps(settings))
+    state = installer.inspect(str(tmp_path))
+    assert state.outdated == ("local",)
+    assert state.hooked
+    installer.install(str(tmp_path), "local")
+    assert installer.inspect(str(tmp_path)).outdated == ()

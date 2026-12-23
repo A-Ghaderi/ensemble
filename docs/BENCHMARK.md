@@ -242,6 +242,35 @@ The next lever is letting the second agent see the overlapping change itself (a 
 lines of the function both touch), which sends code where Ensemble now sends names; it needs a
 decision on what may leave a machine before it is built.
 
+### Sweep 3: shell edits checked, and a model judge (2026-12-22)
+
+Two answers to the transcripts above were then built and measured, 5 runs per arm and scenario
+([`after-sweep.md`](../evals/scenarios/results/false-alarms/after-sweep.md)):
+- **Shell commands are checked before they run.** The pre-edit hook now also matches `Bash`, reads
+  the files a command would write (redirects, `sed -i`, `perl -i`, `tee`, `cp`/`mv`/`install`
+  destinations, `open(…, 'w')` and `write_text` in inline Python), and checks them like an edit. In
+  this sweep agents ran 1,279 shell commands; 270 wrote files the parser could name, and 229 of
+  those were checked (69 warned). That is 46% of all pre-edit checks, none of which happened before.
+- **A model judge compares a prompt with teammates' work as it arrives** (`--judge claude-code`, new
+  `judge` arm). With a model judge, the session's focus becomes an inferred intent at once, so Bob is
+  told "this may duplicate alice's work" before his first edit, not after it.
+
+| Built twice | Ensemble (shell checks) | Ensemble + judge |
+|---|---:|---:|
+| dup-recurring | 2/5 | 1/5 |
+| dup-same-bug | 5/5 | 5/5 |
+| dup-euro-format | 0/5 | 0/5 |
+| **All** | **7/15** | **6/15** |
+| Team cost, mean of scenario means | $0.15 | $0.16 |
+
+Every run was correct. Neither change reduced duplication beyond sweep 1 (6/15), and the judge's
+one run fewer is noise. The duplicated bug fix is still built twice every time, and the transcripts
+show the judge did its part: Bob got "may duplicate alice's work" at his prompt, then fixed the
+one-line bug anyway, through a Python heredoc writing via a variable (`p.write_text(…)`), which the
+shell parser can't name. The bug is one line; checking costs Bob more than fixing, and without
+Alice's code he can't tell whether her fix is the same. The judge also added alarms (4.4 against
+2.8 per colliding run, see [EVALS](EVALS.md#false-alarms)), so it stays opt-in.
+
 ## What this shows
 
 **Correctness: no difference, at best.** Plain git got all 142 of its runs right (Ensemble: 264 runs

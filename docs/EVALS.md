@@ -242,6 +242,64 @@ use and chose another; a real teammate's machine doesn't share a port with the l
 installer's list, the versions match, the skills name only commands that exist, and the launcher's
 behaviour in each case above).
 
+## False alarms
+
+`evals/scenarios/alarms.py`
+
+An alarm nobody needed costs attention, and agents (and people) that get many learn to ignore all of
+them. This eval labels every alarm in the [benchmark](BENCHMARK.md)'s Ensemble runs as earned or not.
+
+**What counts as an alarm.** A warning before an edit, or a notification of medium, high or blocking
+severity. Low notices, messages between teammates and handoffs are not counted.
+
+**Labels.** Each alarm gets the first label that fits, read from the run's server log, the agents'
+transcripts, the clones' ledgers and `origin/main`:
+
+| Label | Meaning |
+|---|---|
+| self | About the person's own work: no teammate is named |
+| inaccurate | Names a teammate who never touched the files it is about |
+| repeat | Same kind, same teammates, same files as an earlier alarm to the same person |
+| relevant | The person later hit a real conflict in those files; or the scenario collides by design and the alarm's files (for a changed-interface alarm, the changed module) are among the files the collision is made of; or a "may duplicate" notice in a colliding scenario; or a control scenario where git reported a conflict in those files |
+| irrelevant | Anything else |
+
+*Precision* is relevant alarms over all alarms. *False alarms* are irrelevant, inaccurate and self
+alarms; repeats are reported but not counted as false (the first one was earned).
+
+**Checked by hand.** The rules were checked against the alarm texts: 40 random alarms from the
+earlier sweeps, every non-relevant alarm, and 20 random relevant ones of the "before" sweep. Six rule
+mistakes were found and fixed (renamed files, deleted files, one side of an interface change,
+conflicts the agents resolved during a rebase, a word read as a path, the duplicate notice's
+wording), all before the "after" sweeps ran. After the fixes, every hand check agreed.
+
+**Results** (2026-12-22, Claude Sonnet 5.5, runs 1 and 2 of each scenario: 44 colliding runs, 10
+controls; data in [`evals/scenarios/results/false-alarms/`](../evals/scenarios/results/false-alarms/)):
+
+| Code | Alarms | Relevant | Precision | False alarms per run | Controls: false alarms |
+|---|---:|---:|---:|---:|---:|
+| Before (c864f93) | 111 | 105 | 95% | 0.07 | 0 (6 alarms, all relevant) |
+| Shell checks, own sessions ignored | 140 | 128 | 91% | 0.16 | 0 |
+| Same, with a model judge | 169 | 140 | 83% | 0.39 | 0 |
+
+Earlier sweeps, before the bug where a person's own editor counted as "your other agent session"
+was fixed, had 83% precision in colliding runs and 36% in controls.
+
+**What the false alarms were, and what was changed.**
+- *Test files.* Every irrelevant alarm in the second row was "alice's agent changed
+  `tests/test_x.py` … relevant because you edited this file recently": two people adding tests to
+  one file, which git merges. A teammate's edit to a test file is now a low notice unless both
+  touched the same test, and an automatic claim on a test file no longer warns.
+- *The person's own earlier session.* With a model judge, a restarted agent was told its work "may
+  duplicate" its own earlier session's (10 alarms in runs 1–2). The judge now compares only with
+  the person's sessions that are live in another checkout.
+- *Repeats.* The judge's notice went to both people again each time either one's intent was
+  judged (12 repeats). One overlap between two people is now told once per pair.
+
+A judge sweep with the last two changes (the duplicate scenarios, 3 runs each) had 15 alarms: 14
+relevant, 1 repeat, none about the person's own session. A full sweep of the code with all three
+changes is running; its row will be added here. Short tasks inflate *per hour* figures (agents work
+about a minute each), so this eval reports per run.
+
 ## Robustness
 
 `tests/robustness/` puts each part where real setups break it, with a time or size budget where it
@@ -317,4 +375,6 @@ make eval                                                         # both, defaul
 .venv/bin/python scripts/eval_live.py --runs 30 --rtt 60
 .venv/bin/python scripts/eval_codeintel.py --show                 # code intelligence per language
 .venv/bin/python -m pytest tests/robustness -q                    # robustness (ENSEMBLE_TEST_BIG=1: 100k files)
+.venv/bin/python evals/scenarios/alarms.py label --root <sweep> --arm ensemble --max-run 2 --out labels.jsonl
+.venv/bin/python evals/scenarios/alarms.py sample --labels labels.jsonl -n 40  # alarms to check by hand
 ```

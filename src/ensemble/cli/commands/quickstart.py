@@ -591,17 +591,21 @@ def up(a: argparse.Namespace) -> int:
 
     state = installer.inspect(root)
     mcp_existed = os.path.exists(installer.mcp_path(root))
-    if not state.hooked or not state.mcp_registered:
+    stale = "local" in state.outdated  # hooks of an older Ensemble (committed ones: `doctor` says so)
+    if not state.hooked or not state.mcp_registered or stale:
         scope: installer.Scope = a.scope or ("local" if managed else "project")
+        if stale and not a.scope:
+            scope = "local"
         report = installer.install(root, scope)
-        hooks_written = not state.hooked and not report.plugin
+        hooks_written = (not state.hooked or stale) and not report.plugin
         what = [
             f"Claude Code hooks ({os.path.relpath(report.settings_path, root)})" if hooks_written else "",
             "the MCP server entry (.mcp.json)" if not state.mcp_registered else "",
         ]
         if any(what):
+            verb = "Updated" if stale and state.mcp_registered else "Repaired"
             done(
-                f"{'Installed' if not (state.hooked or state.mcp_registered) else 'Repaired'} "
+                f"{'Installed' if not (state.hooked or state.mcp_registered) else verb} "
                 + " and ".join(w for w in what if w)
             )
         if report.plugin:

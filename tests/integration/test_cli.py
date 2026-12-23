@@ -118,7 +118,7 @@ def test_install_is_idempotent_and_preserves_foreign_hooks(tmp_path, monkeypatch
             {"type": "command", "command": installer.launcher(f"hook {spec.event}"), "timeout": spec.timeout}
         ]
     pre = [g for g in settings["hooks"]["PreToolUse"] if g is not foreign and g.get("matcher") != "Bash"]
-    assert pre[0]["matcher"] == "Edit|Write|MultiEdit|NotebookEdit"
+    assert pre[0]["matcher"] == "Edit|Write|MultiEdit|NotebookEdit|Bash"
     mcp = json.loads((tmp_path / ".mcp.json").read_text())["mcpServers"]
     assert mcp == {"other": {"command": "x"}, "ensemble": installer.mcp_entry("project")}
 

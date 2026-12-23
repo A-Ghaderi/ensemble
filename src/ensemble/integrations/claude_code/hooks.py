@@ -42,6 +42,7 @@ from .render import (
     urgent_stop_reason,
 )
 from .sessions import SessionCache
+from .shell import SHELL_TOOL, shell_write_targets
 
 if TYPE_CHECKING:
     from ...client.api import Client
@@ -256,10 +257,47 @@ def on_user_prompt_submit(ctx: HookContext) -> HookOutput | None:
     return context_output(ctx.event, ctx.with_session(run))
 
 
+def shell_targets(ctx: HookContext) -> list[str]:
+    """Repo-relative files, already there, that a shell command's text shows it would write."""
+    tool_input = ctx.payload.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input, Mapping) else None
+    if ctx.payload.get("tool_name") != SHELL_TOOL or not isinstance(command, str):
+        return []
+    found: list[str] = []
+    for raw in shell_write_targets(command):
+        rel = repo_relative(raw, ctx.root, ctx.payload.get("cwd"))
+        absolute = os.path.join(ctx.root, *rel.split("/")) if rel else ""
+        # a file that exists: a new one is nobody's work yet, and a misread word names nothing
+        if rel and rel not in found and os.path.isfile(absolute) and really_inside(absolute, ctx.root):
+            found.append(rel)
+    return found
+
+
+def on_shell_command(ctx: HookContext, paths: list[str]) -> HookOutput | None:
+    """A shell command about to write *paths*: the same check as an edit tool's, file by file (which
+    definitions it touches can't be told from the command). It is recorded once the file changes."""
+
+    def run(session_id: str) -> list[dict[str, Any]]:
+        return [ctx.client.check(path, [], session_id) for path in paths]
+
+    results = ctx.with_session(run)
+    denied = [r for r in results if r.get("decision") == "deny"]
+    ctx.note.update(
+        path=paths[0],
+        decision="deny" if denied else ("warn" if any(r.get("decision") == "warn" for r in results) else "allow"),
+        via="shell",
+    )
+    if denied:
+        return deny_output("\n".join(str(r.get("context") or "") for r in denied).strip())
+    warned = [str(r.get("context") or "") for r in results if r.get("decision") == "warn"]
+    return context_output(ctx.event, "\n".join(w for w in warned if w)) if warned else None
+
+
 def on_pre_tool_use(ctx: HookContext) -> HookOutput | None:
     target = edit_target(ctx)
     if target is None:
-        return None
+        paths = shell_targets(ctx)
+        return on_shell_command(ctx, paths) if paths else None
     local.announce(ctx.cfg, "expect", target.path)  # this edit is ours: the daemon's watcher must not report it
     symbols = edits.pending_symbols(target.path, _read_text(target.absolute), target.tool, target.tool_input)
     result = ctx.with_session(lambda session_id: ctx.client.check(target.path, symbols, session_id))

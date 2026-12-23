@@ -474,6 +474,46 @@ def test_an_agent_is_not_warned_about_its_own_persons_editor(team):
     assert [c["member"] for c in out["conflicts"]] == ["mike"]
 
 
+def _second_session(team, name: str, cwd: str) -> str:
+    return team.svc.sessions.upsert(team.m(name), external_id=f"ext-{name}-{cwd}", agent="claude-code", cwd=cwd)["id"]
+
+
+def test_a_persons_earlier_session_in_the_same_checkout_raises_no_alarm(team):
+    """A session that ended, or another one in the same checkout, is not "your other agent session":
+    its notices would reach the very session editing (seen in benchmark runs as false alarms)."""
+    svc = team.svc
+    svc.activity.record_edit(team.m("aref"), team.s("aref"), "billing/invoice.py", ["render"])
+    later = _second_session(team, "aref", "/home/aref/shop")
+    out = svc.activity.check(team.m("aref"), "billing/invoice.py", ["render"], later)
+    assert out["conflicts"] == []
+    assert (
+        svc.activity.record_edit(team.m("aref"), later, "billing/invoice.py", ["render"])["notifications_created"] == 0
+    )
+
+    svc.sessions.end(team.m("aref"), team.s("aref"))
+    elsewhere = _second_session(team, "aref", "/home/aref/shop-2")
+    out = svc.activity.check(team.m("aref"), "billing/invoice.py", ["render"], elsewhere)
+    assert [c["session_id"] for c in out["conflicts"]] == [later]  # live, and in another checkout
+
+
+def test_a_persons_live_session_in_another_worktree_still_counts(team):
+    svc = team.svc
+    other = _second_session(team, "aref", "/home/aref/shop-2")
+    svc.activity.record_edit(team.m("aref"), other, "billing/invoice.py", ["render"])
+    out = svc.activity.check(team.m("aref"), "billing/invoice.py", ["render"], team.s("aref"))
+    assert out["decision"] == "warn"
+    assert (
+        svc.activity.record_edit(team.m("aref"), team.s("aref"), "billing/invoice.py", ["render"])[
+            "notifications_created"
+        ]
+        == 1
+    )
+    svc.sessions.end(team.m("aref"), other)
+    third = _second_session(team, "aref", "/home/aref/shop-3")
+    out = svc.activity.check(team.m("aref"), "billing/invoice.py", ["render"], third)
+    assert [c["session_id"] for c in out["conflicts"]] == [team.s("aref")]  # not `other`: it ended
+
+
 def test_edit_impact_notifications(team, clock):
     svc = team.svc
     svc.intents.declare(team.m("sara"), title="Add VAT", scope=["billing/invoice.py"], session_id=team.s("sara"))
@@ -1067,3 +1107,18 @@ def test_a_notice_for_the_editors_session_reaches_the_persons_agents(team):
     # a notice for one of their agent sessions stays with that session
     assert svc.notifications.notify(team.pid, session_id=team.s("aref"), title="for this session", **common)
     assert [n["session_id"] for n in svc.notifications.pending(team.m("aref"), team.s("aref"))][-1] == team.s("aref")
+
+
+def test_a_teammate_adding_to_the_same_test_file_is_a_low_notice(team):
+    """Tests are added side by side all the time (the benchmark's remaining false alarms); lines that
+    really clash are reported as merge risk. A source file keeps the medium notice."""
+    svc = team.svc
+    for path in ("tests/test_invoice.py", "billing/invoice.py"):
+        svc.activity.record_edit(team.m("sara"), team.s("sara"), path, [])
+        svc.activity.record_edit(team.m("mike"), team.s("mike"), path, [])
+        (note,) = [n for n in team.inbox("sara") if path in n["title"]]
+        assert note["severity"] == ("low" if path.startswith("tests/") else "medium")
+        out = svc.activity.check(team.m("sara"), path, [], team.s("sara"))
+        assert [c["severity"] for c in out["conflicts"] if c["kind"] == "edit"] == [
+            "low" if path.startswith("tests/") else "medium"
+        ]

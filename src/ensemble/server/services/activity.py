@@ -7,7 +7,7 @@ from typing import Any, Final
 
 from ...domain import EXTERNAL_EDIT_TOOL, Severity, severity_rank
 from ...humanize import ago
-from ...paths import any_symbol_overlap, matches, normalize_path, symbols_overlap
+from ...paths import any_symbol_overlap, is_test_file, matches, normalize_path, symbols_overlap
 from ...untrusted import code
 from ..conflicts import Conflict, decide, evaluate, owned_by, render_context
 from ..errors import InvalidInput
@@ -163,7 +163,7 @@ class ActivityService:
         path = require_path(path)
         wanted = _symbols(symbols)
         settings = self.ctx.settings(project_id)
-        claims = self.ctx.active_claims(project_id)
+        claims = self._claims_without_own_quiet(actor, session_id, self.ctx.active_claims(project_id))
         live = self.ctx.intents_with_status(project_id)
         result = evaluate(
             path=path,
@@ -172,7 +172,7 @@ class ActivityService:
             session_id=session_id,
             policy=settings.policy,
             claims=claims,
-            edits=self._recent_edits(project_id, settings, path),
+            edits=self._without_own_quiet(actor, session_id, self._recent_edits(project_id, settings, path)),
             intents=[i for i in live if not i["implicit"]],
             work=live,
             dependent_activity=self._dependent_activity(project_id, path, claims, settings),
@@ -348,18 +348,24 @@ class ActivityService:
             held = claim["symbol"]
             overlap = not held or not symbols or any(symbols_overlap(held, s) for s in symbols)
             article = "an" if claim["mode"] == "exclusive" else "a"
+            claimed: Severity = "high" if overlap and claim["source"] != "auto" else "medium"
+            if claim["source"] == "auto" and is_test_file(path):  # an edit lease on a test file: as an edit
+                claimed = "high" if held and symbols and overlap else "low"
             targets.add(
                 claim["member_id"],
                 claim["session_id"],
-                "high" if overlap and claim["source"] != "auto" else "medium",
+                claimed,
                 f"you have {article} {claim['mode']} claim on `{claim['pattern']}`",
             )
-        for edit in self._recent_edits(project_id, settings, path):
+        for edit in self._without_own_quiet(actor, session_id, self._recent_edits(project_id, settings, path)):
             if edit["session_id"] == session_id:
                 continue
             if edit["member_id"] == actor["id"] and edit["tool"] == EXTERNAL_EDIT_TOOL:
                 continue  # their own editor: the person whose agent this is already knows what they typed
-            severity: Severity = "high" if any_symbol_overlap(symbols, edit["symbols"]) else "medium"
+            same_code = any_symbol_overlap(symbols, edit["symbols"])
+            severity: Severity = "high" if same_code else "medium"
+            if not same_code and is_test_file(path):  # tests are added side by side; clashing lines: merge risk
+                severity = "low"
             targets.add(edit["member_id"], edit["session_id"], severity, "you edited this file recently")
         for intent in self.ctx.declared_intents(project_id):
             if intent["session_id"] != session_id and any(matches(p, path) for p in intent["scope"]):
@@ -526,6 +532,49 @@ class ActivityService:
             "dependents": self.store.deps.dependents_of(project_id, path),
             "imports": self.store.deps.imports_of(project_id, path),
         }
+
+    def _own_elsewhere(self, actor: MemberRecord, session_id: str | None) -> set[str] | None:
+        return self.ctx.own_sessions_elsewhere(actor["project_id"], actor["id"], session_id)
+
+    def _without_own_quiet(
+        self, actor: MemberRecord, session_id: str | None, edits: list[EditRecord]
+    ) -> list[EditRecord]:
+        """*edits* less those of the actor's own other sessions that need no word (see _own_elsewhere).
+        The person's own editor stays: evaluate() handles it."""
+        if not any(e["member_id"] == actor["id"] and e["session_id"] not in (session_id, None) for e in edits):
+            return edits
+        elsewhere = self._own_elsewhere(actor, session_id)
+        if elsewhere is None:
+            return edits
+        return [
+            e
+            for e in edits
+            if e["member_id"] != actor["id"]
+            or e["session_id"] in (session_id, None)
+            or e["session_id"] in elsewhere
+            or e["tool"] == EXTERNAL_EDIT_TOOL
+        ]
+
+    def _claims_without_own_quiet(
+        self, actor: MemberRecord, session_id: str | None, claims: list[ClaimRecord]
+    ) -> list[ClaimRecord]:
+        """*claims* less the automatic ones of the actor's own other sessions that need no word."""
+        if not any(
+            c["member_id"] == actor["id"] and c["source"] == "auto" and c["session_id"] not in (session_id, None)
+            for c in claims
+        ):
+            return claims
+        elsewhere = self._own_elsewhere(actor, session_id)
+        if elsewhere is None:
+            return claims
+        return [
+            c
+            for c in claims
+            if c["member_id"] != actor["id"]
+            or c["source"] != "auto"
+            or c["session_id"] in (session_id, None)
+            or c["session_id"] in elsewhere
+        ]
 
     def _recent_edits(self, project_id: str, settings: ProjectSettings, path: str) -> list[EditRecord]:
         return self.store.edits.since(project_id, self.ctx.now() - settings.recent_edit_window, path)

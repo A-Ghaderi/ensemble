@@ -164,7 +164,10 @@ def test_alert(channel: str, member: MemberDep, ensemble: EnsembleDep) -> dict[s
 
 @project.post("/sessions")
 def upsert_session(body: schemas.SessionStart, member: MemberDep, ensemble: EnsembleDep) -> SessionRecord:
-    return ensemble.sessions.upsert(member, **body.model_dump())
+    session = ensemble.sessions.upsert(member, **body.model_dump())
+    if session["focus"]:
+        ensemble.intents.track_focus(member, session)
+    return session
 
 
 @project.post("/sessions/resolve")
@@ -174,7 +177,10 @@ def resolve_session(body: schemas.SessionResolve, member: MemberDep, ensemble: E
 
 @project.post("/sessions/{sid}/heartbeat")
 def heartbeat(sid: str, body: schemas.Heartbeat, member: MemberDep, ensemble: EnsembleDep) -> SessionRecord:
-    return ensemble.sessions.heartbeat(member, sid, **body.model_dump())
+    session = ensemble.sessions.heartbeat(member, sid, **body.model_dump())
+    if body.focus:
+        ensemble.intents.track_focus(member, session)
+    return session
 
 
 @project.post("/sessions/{sid}/end")

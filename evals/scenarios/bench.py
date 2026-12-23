@@ -47,7 +47,8 @@ sys.path.insert(0, str(HERE.parent / "dogfood_trial"))
 import analyze  # noqa: E402
 import run as trial  # noqa: E402
 
-ARMS = ("baseline", "ensemble", "plugin")
+ARMS = ("baseline", "ensemble", "plugin", "judge")
+"""``judge``: Ensemble with the semantic judge on (``up --judge claude-code``), as a Claude Code user gets it."""
 """``plugin``: Ensemble with its hooks from the Claude Code plugin (plugins/ensemble), not the clone."""
 PLUGIN = HERE.parents[1] / "plugins" / "ensemble"
 INFLIGHT_RESUME = 45
@@ -145,8 +146,9 @@ class ScenarioRun(trial.Run):
         self.sc = sc
         self.mode = mode
         self.arm = arm
-        self.ensemble = arm in ("ensemble", "plugin")
+        self.ensemble = arm in ("ensemble", "plugin", "judge")
         self.plugin = arm == "plugin"
+        self.judge = arm == "judge"
         self.trial = sc.dir
         self.dir = root / "runs" / sc.id / f"{arm}-{idx}"
         self.team = {name: dict(spec) for name, spec in sc.team.items()}
@@ -200,6 +202,8 @@ class ScenarioRun(trial.Run):
         home, repo = self.home(name), self.dir / name
         (home / "shim").mkdir(parents=True)
         (home / "shim" / "ensemble").symlink_to(trial.ENSEMBLE)
+        if self.judge:  # the judge asks through the same Claude Code CLI and login as the agents
+            (home / "shim" / "claude").symlink_to(trial.CLAUDE)
         env = self.env_for(name)
         trial.sh(["git", "clone", "-q", str(self.dir / "origin.git"), str(repo)], env=env)
         trial.sh(["git", "config", "user.name", name], cwd=repo)
@@ -213,6 +217,8 @@ class ScenarioRun(trial.Run):
             (repo / ".claude" / "settings.local.json").write_text('{"enabledPlugins": {"ensemble@ensemble": true}}\n')
         ens = str(home / "shim" / "ensemble")
         up = [ens, "up", "--agents", "none", "--as", name, "--port", str(trial.free_port())]
+        if self.judge:
+            up += ["--judge", "claude-code"]
         if first:
             trial.sh([*up, "--git-sync"], cwd=repo, env=env)
             trial.sh([ens, "land", "--test", self.sc.test, "--save", "--no-test"], cwd=repo, env=env)
@@ -385,7 +391,7 @@ def score(run: Path, pyenv: Path) -> dict[str, Any]:
     for name in sc.team:
         p = analyze.transcript(run / "transcripts" / f"{name}.jsonl")
         p.update(meta["teammates"].get(name, {}))
-        if meta["arm"] == "ensemble":
+        if meta["arm"] in ("ensemble", "plugin", "judge"):
             db = run / "machines" / name / "data" / "ensemble" / "server.db"
             p["ensemble"] = analyze.ensemble_side(db, name)
             p.update(alarms(db, name))

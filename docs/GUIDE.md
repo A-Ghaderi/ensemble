@@ -250,6 +250,7 @@ Server setup: [docs/DEPLOYMENT.md](DEPLOYMENT.md#github-app-optional). Then:
 | Session start | Gets a briefing: who is active and on what, declared intents, claimed files, team decisions, unread messages, and the coordination protocol. |
 | Every prompt | Receives new team updates that matter to it (someone changed a file it is working on, a message, a new decision). |
 | Before each edit | `allow` (silent), `warn` (context added: who, what, when, which symbol), or `deny` (exclusive claim, with how to resolve it). |
+| Before a shell command that writes files | The same check, for each file the command's text shows it writes and that already exists in the repository: `sed -i` and `perl -i` targets, `>`/`>>` redirects (heredocs too), `tee`, the destination of `cp`/`mv`, and `open(…, "w")` or `write_text` in `python -c`. A command that writes nothing returns at once. What the text doesn't show (a script that writes files) is still recorded when the file changes. |
 | After each edit | Edit recorded with symbols and line deltas, a lease on the file is renewed, the import graph is updated, and affected teammates are notified. |
 | After any tool call | New team notes, read from the local daemon's inbox (no server call). |
 | Before stopping | If an urgent note arrived during the turn (say, a predicted merge conflict), it is asked to read it first. Happens once per turn. |
@@ -397,8 +398,10 @@ quotes the model's reason.
 compared with work landed in the last two hours, so an agent learns to reuse a helper a teammate just
 merged.
 
-Agents don't have to declare anything. When an agent edits without a declared intent, Ensemble infers
-one from its prompt and the files and definitions it has written. These intents show as "inferred",
+Agents don't have to declare anything. With a model judge, an agent's prompt starts an inferred intent
+as it arrives, so it is compared with teammates' work before the agent has written anything (the same
+bug reported twice in different words is found then, not at the first edit). Without one, the intent is
+inferred at the first edit, from the prompt and the files and definitions it has written. These intents show as "inferred",
 and the model compares them like declared ones. As the work drifts (a new prompt, new files, new
 helpers), it is compared again, at most every 30 seconds. Edits also send the **signatures** of the
 definitions they write (`def format_size(n: int) -> str`, never the body), so the model can spot two

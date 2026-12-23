@@ -20,6 +20,7 @@ from typing import Any, TextIO, TypedDict, cast
 from ...client.config import config_home, load_config
 from .events import EDIT_TOOLS, HookEvent
 from .render import HookOutput, context_output, format_notifications
+from .shell import SHELL_TOOL, shell_write_targets
 
 MAX_NOTIFICATIONS = 20
 MAX_DEBUG_LOG = 2_000_000
@@ -78,6 +79,15 @@ def is_quick(event: str, payload: HookPayload) -> bool:
     return event == "post-tool-use" and payload.get("tool_name") not in EDIT_TOOLS
 
 
+def writes_nothing(event: str, payload: HookPayload) -> bool:
+    """A shell command whose text shows no file it writes: nothing to check before it runs."""
+    if event != "pre-tool-use" or payload.get("tool_name") != SHELL_TOOL:
+        return False
+    tool_input = payload.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    return not (isinstance(command, str) and shell_write_targets(command))
+
+
 def main(event: str, stdin: TextIO | None = None, stdout: TextIO | None = None) -> int:
     """Hook entry point. Always returns 0: a coordination hiccup must never break the agent."""
     stdin = stdin or sys.stdin
@@ -86,7 +96,9 @@ def main(event: str, stdin: TextIO | None = None, stdout: TextIO | None = None) 
     output: HookOutput | None = None
     try:
         payload = parse_payload(stdin.read())
-        if is_quick(event, payload):
+        if writes_nothing(event, payload):
+            output = None
+        elif is_quick(event, payload):
             output = quick_updates("post-tool-use", payload)
         else:
             from .hooks import run  # noqa: PLC0415 (the network path)

@@ -810,3 +810,28 @@ def test_alert_channels_over_http(client, proj):
     assert [(a["channel"], a["min_severity"]) for a in listed] == [("slack", "medium")]
     assert "secretsecret" not in str(listed)
     assert client.delete(b + "/alerts/slack", headers=H(tok["aref"])).json() == {"removed": True}
+
+
+def test_a_prompt_starts_an_inferred_intent_for_a_model_judge(tmp_path):
+    """POST /sessions and /heartbeat with a focus hand it to the intents, so a model judge compares the
+    work before the agent edits anything (the word-matching judge doesn't: see test_inferred_intents)."""
+    from ensemble.server.services import Ensemble
+    from ensemble.server.storage.database import Database
+
+    def judge(intent, others):
+        return []
+
+    judge.slow = True
+    svc = Ensemble(Database(str(tmp_path / "j.db")), judge=judge, background=lambda task: None)
+    app = create_app(service=svc, admin_token=ADM)
+    with TestClient(app) as client:
+        out = client.post("/api/v1/admin/projects", json={"name": "p", "admin_name": "aref"}, headers=H(ADM)).json()
+        pid, tok = out["project"]["id"], out["admin_token"]
+        base = f"/api/v1/p/{pid}"
+        sid = client.post(
+            f"{base}/sessions", json={"external_id": "x", "cwd": "/w", "focus": "Fix the receipts"}, headers=H(tok)
+        ).json()["id"]
+        titles = lambda: [i["title"] for i in client.get(f"{base}/intents", headers=H(tok)).json()]  # noqa: E731
+        assert titles() == ["Fix the receipts"]
+        client.post(f"{base}/sessions/{sid}/heartbeat", json={"focus": "Now the invoices"}, headers=H(tok))
+        assert titles() == ["Now the invoices"]

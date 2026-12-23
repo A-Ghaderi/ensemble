@@ -235,6 +235,54 @@ class IntentService:
 
     # ------------------------------------------------------------------ inferred intents
 
+    def track_focus(self, actor: MemberRecord, session: SessionRecord) -> None:
+        """A session's prompt, before it has edited anything: with a model judge, its inferred intent starts
+        now, so teammates' overlapping work (the same bug reported twice in other words) is found before
+        any code is written, not at the first edit. Without one, nothing: a prompt's words alone would make
+        the word-matching judge cry wolf. A declared intent, or an inferred one with this focus, is left
+        alone; a new prompt updates the inferred one (track_edit does the same at the next edit)."""
+        focus = clean_text(session["focus"] or "")
+        if not focus or session["status"] == "ended" or not is_slow(self.ctx.judge):
+            return
+        project_id, session_id = actor["project_id"], session["id"]
+        live = [i for i in self.ctx.intents_with_status(project_id) if i["session_id"] == session_id]
+        if any(not i["implicit"] for i in live):
+            return
+        now = self.ctx.now()
+        inferred = next((i for i in live if i["implicit"]), None)
+        if inferred is None:
+            intent_id = new_id("int")
+            self.store.intents.insert(
+                {
+                    "id": intent_id,
+                    "project_id": project_id,
+                    "member_id": actor["id"],
+                    "session_id": session_id,
+                    "title": task_title(session["focus"] or ""),
+                    "description": focus,
+                    "scope": [],
+                    "symbols": [],
+                    "signatures": [],
+                    "status": "active",
+                    "implicit": 1,
+                    "created_at": now,
+                    "updated_at": now,
+                }
+            )
+            intent = self.get(project_id, intent_id)
+            self.ctx.emit(
+                project_id, "intent.declared", actor["name"], {"intent": intent_summary(intent), "overlaps": 0}
+            )
+            self._rejudge(actor, intent)
+            return
+        if inferred["description"] == focus:
+            return
+        title = inferred_title(session["focus"] or "", inferred["scope"], inferred["symbols"])
+        if not inferred["scope"]:
+            title = task_title(session["focus"] or "")
+        self.store.intents.update(inferred["id"], {"description": focus, "title": title, "updated_at": now})
+        self._rejudge(actor, self.get(project_id, inferred["id"]))
+
     def track_edit(
         self,
         actor: MemberRecord,
@@ -366,6 +414,14 @@ class IntentService:
         # (two people writing the same helper) often shares files too, and one call covers them all.
         own_session = intent["session_id"]
         candidates = [o for o in others if not (own_session and o["session_id"] == own_session)]
+        if any(o["member_id"] == intent["member_id"] for o in candidates):
+            # the person's own earlier session, or another in the same checkout, is not a duplicate of
+            # this work: it is this work (a restarted agent picking its task back up)
+            elsewhere = self.ctx.own_sessions_elsewhere(intent["project_id"], intent["member_id"], own_session)
+            if elsewhere is not None:
+                candidates = [
+                    o for o in candidates if o["member_id"] != intent["member_id"] or o["session_id"] in elsewhere
+                ]
         by_id = {o["id"]: o for o in candidates}
         found: list[IntentOverlap] = []
         for verdict in self._judge(intent, candidates):
@@ -446,7 +502,8 @@ class IntentService:
             title=f"Your {quote(intent['title'], 160)} may duplicate or collide with work by {', '.join(others)}",
             body=body,
             ref={"intent_id": intent["id"], "overlaps": [o.get("intent_id") for o in semantic]},
-            dedupe=f"semantic-author:{intent['id']}",
+            # once per pair of people and window, whichever side's judgment found it
+            dedupe=_pair_key([o["member_id"] for o in semantic]),
         )
 
     def _judge(self, intent: IntentRecord, candidates: list[IntentRecord]) -> list[SemanticOverlap]:
@@ -502,8 +559,17 @@ class IntentService:
                     "by": actor["name"],
                     "overlaps": [o.get("intent_id") or o.get("claim_id") for o in items],
                 },
-                dedupe=f"{dedupe_prefix}:{intent['id']}:{member_id}:{session_id}",
+                dedupe=_pair_key([actor["id"]])
+                if semantic
+                else f"{dedupe_prefix}:{intent['id']}:{member_id}:{session_id}",
             )
+
+
+def _pair_key(others: Sequence[str]) -> str:
+    """A possible-duplicate notice's dedupe key, per recipient: the other people's work, not which of their
+    intents or sessions it was. The author's notice and the teammate's share it, so each person hears of
+    an overlap with someone once per window, however many times it is judged and from whichever side."""
+    return "work-overlap:" + ",".join(sorted(set(others)))
 
 
 def _merge(current: Sequence[str], new: Sequence[str], limit: int) -> list[str]:

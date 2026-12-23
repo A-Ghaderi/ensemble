@@ -33,3 +33,5 @@ EDIT_TOOLS: Final[frozenset[str]] = frozenset({"Edit", "MultiEdit", "Write", "No
 """Claude Code tools that change files (their pre/post hooks check and record edits)."""
 EDIT_TOOL_MATCHER: Final = "Edit|Write|MultiEdit|NotebookEdit"
 """Hook matcher selecting :data:`EDIT_TOOLS` in ``.claude/settings.json``."""
+PRE_EDIT_MATCHER: Final = EDIT_TOOL_MATCHER + "|Bash"
+"""What PreToolUse checks: the edit tools, and shell commands (``sed -i``, redirects) that write files."""

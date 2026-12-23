@@ -14,7 +14,7 @@ from typing import Any, Final
 
 from ..domain import EXTERNAL_EDIT_TOOL, ConflictKind, Decision, Policy, Severity, severity_rank
 from ..humanize import ago, until
-from ..paths import any_symbol_overlap, matches, patterns_overlap, symbols_overlap
+from ..paths import any_symbol_overlap, is_test_file, matches, patterns_overlap, symbols_overlap
 from ..untrusted import quote, with_notice
 from .merges import describe_lines
 from .records import (
@@ -177,9 +177,12 @@ def _edit_conflict(run: _EditRun, path: str, symbols: Sequence[str], member_id: 
             f"{who} edited the same code{which} in `{path}` {when}. "
             "Re-read the file before editing and keep their change."
         )
-    elif overlap is None:
+    elif overlap is None and not is_test_file(path):
         theirs = f" `{', '.join(run.symbols[:4])}`" if run.symbols else ""
         severity, message = "medium", f"{who} edited `{path}`{theirs} {when}. Re-read the file before editing."
+    elif overlap is None:  # tests are added side by side all the time; clashing lines show as merge risk
+        theirs = f" `{', '.join(run.symbols[:4])}`" if run.symbols else ""
+        severity, message = "low", f"{who} also edited the test file `{path}`{theirs} {when}."
     else:
         theirs = f" `{', '.join(run.symbols[:4])}`" if run.symbols else ""
         severity, message = "low", f"{who} edited other parts of `{path}`{theirs} {when}."

@@ -70,6 +70,21 @@ class ServiceContext:
             raise InvalidInput("session_id required")
         return session
 
+    def own_sessions_elsewhere(self, project_id: str, member_id: str, session_id: str | None) -> set[str] | None:
+        """The member's other sessions that should hear about this session's work: live ones in another
+        checkout. Not one that has ended (its unread notices pass to the member's next session, often the
+        very one working), nor one in the same checkout (the files on disk are already the other
+        session's, and its work is this one's). ``None``: no session, nothing to filter."""
+        if not session_id:
+            return None
+        mine = self.store.sessions.get(project_id, session_id)
+        here = mine["cwd"] if mine else None
+        return {
+            s["id"]
+            for s in self.store.sessions.live(project_id)
+            if s["member_id"] == member_id and s["id"] != session_id and (not here or s["cwd"] != here)
+        }
+
     def active_claims(self, project_id: str) -> list[ClaimRecord]:
         return self.store.claims.active(project_id, self.now())
 
