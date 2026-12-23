@@ -88,3 +88,11 @@ def test_only_the_committed_session_start_hook_gets_the_longer_timeout():
     assert timeouts[("session-start", "project")] == installer.CLOUD_START_TIMEOUT
     assert all(t == next(s.timeout for s in installer.HOOK_SPECS if s.event == e)
                for (e, scope), t in timeouts.items() if (e, scope) != ("session-start", "project"))  # fmt: skip
+
+
+def test_in_a_cloud_session_the_mcp_server_installs_ensemble_if_the_hook_has_not_yet(tmp_path):
+    bin_dir, log, repo = _setup(tmp_path, with_uv=True)
+    entry = installer.mcp_entry("project")
+    done = _run(entry["args"][1], bin_dir, repo, cloud=True)
+    assert done.returncode == 0, done.stderr
+    assert log.read_text().splitlines()[:2] == [f"uv tool install -q {installer.INSTALL_SPEC}", "ensemble mcp"]

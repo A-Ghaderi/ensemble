@@ -306,7 +306,29 @@ Two bugs, fixed after the run:
 - `ensemble up` said the hooks came from the plugin, but the plugin wasn't loaded there, so the session got no hooks. In a cloud session it now always writes hooks of the clone's own.
 - Its closing lines named the member from `git config user.name` instead of the cloud name.
 
-Not yet tested: hooks in a cloud session from its first minute. `ensemble up` has to run before they exist, so the next step is a committed `SessionStart` hook that installs and starts Ensemble there.
+**Third run** (Ensemble at 4e79e5a, hooks committed with `ensemble install --scope project`; the
+lead, on a laptop, had declared work on `apply_discount` and synced; the cloud agent was asked to
+change that function):
+
+| Check | Result |
+|---|---|
+| The committed session-start hook installs Ensemble and joins (as `claude-cloud-d66e`) | Yes |
+| The agent's briefing names the lead's work | Yes, in full |
+| The edit gets the warning (medium: same function, the lead's intent) | Yes, and the agent told the person about the overlap |
+| The lead's machine sees the cloud session, its intent and its edit | Yes, within seconds |
+| The `ensemble` MCP tools | No: the server started before the hook installed Ensemble ("Connection closed") |
+
+Fixed after the run:
+- In a cloud session the MCP server's launcher installs Ensemble too.
+- Caches and compiled files (`__pycache__/*.pyc` from the agent's test run, in a repository without a
+  `.gitignore`) no longer count as edits or claims.
+- `ensemble install --scope project` takes `.mcp.json` and `.claude/settings.json` out of
+  `.git/info/exclude`, where `ensemble up` had put them, so they get committed.
+- The name came from git's "Claude": set `ENSEMBLE_NAME` in the cloud environment.
+
+The agent noted that the pre-edit warning reached it together with the edit's result, so it saw the
+warning only after the edit. Claude Code delivers a `PreToolUse` hook's added context that way, so
+this happens everywhere, not only in the cloud (see the question in docs/PLAN.md).
 
 ## False alarms
 

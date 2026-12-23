@@ -25,7 +25,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   refused, and everyone reads both. A cloud session syncs as `<name>-cloud-<4 hex>`, since its VM and
   signing key are new each time. `ensemble sync --prune [DAYS]` deletes old sync branches.
   Committed hooks (`ensemble install --scope project`) set a cloud session up by themselves: the
-  session-start hook installs Ensemble with uv when it's missing and runs `ensemble up` first.
+  session-start hook installs Ensemble with uv when it's missing and runs `ensemble up` first; the MCP
+  server's launcher installs it too, since it can start before the hook. Set `ENSEMBLE_NAME` in the
+  cloud environment so teammates see your name.
 - A new README, short and task-first; everything else moved to [docs/GUIDE.md](docs/GUIDE.md).
 - [docs/PILOT.md](docs/PILOT.md): the one page a tester needs for a week's trial (setup, what they'll
   see, what leaves their machine, what to send back, how to remove it), with a part for the organizer.
@@ -106,6 +108,10 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
 
 ### Fixed
+- Caches and compiled files (`__pycache__`, `*.pyc`, `node_modules`, …) no longer count as edits or
+  claims in a repository without a `.gitignore`.
+- `ensemble install --scope project` takes the files it writes out of `.git/info/exclude`, where
+  `ensemble up` had put them, so committing them works.
 - In a Claude Code cloud session, `ensemble up` thought every remote was public: the session's
   proxy adds credentials to the "anonymous" probe. There it now relies on the committed team file.
 - A person's own earlier agent session, ended or in the same checkout, no longer counts as "your other

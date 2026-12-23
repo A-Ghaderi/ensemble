@@ -77,8 +77,11 @@ branches, which git sync's hidden refs are not.
    `refs/heads` are refused, fetch and branches work, repository hooks run, the plugin did not load, and
    uv installs Ensemble in 2 s. Decided with the user: sync through an `ensemble/sync/<name>` branch
    when the ref is refused. Done: that branch, a cloud name per session (`<name>-cloud-<hex>`), and the
-   public check in the cloud. Next: check it again in a cloud session; then hooks without the plugin
-   (committed hooks that install Ensemble with uv when it's missing).*
+   public check in the cloud; committed hooks that install Ensemble with uv in a cloud session. A real
+   cloud agent was briefed on and warned about the lead's work, and the lead saw its edit. Open
+   question: Claude Code shows a pre-edit warning with the edit's result, so the first edit to a
+   teammate's code is made before the agent reads the warning. Holding that edit back once
+   (deny with the warning, allow the retry) would put the warning first, at one extra tool call.*
 3. **Testers.** PILOT.md for Codex and cloud users; the benchmark again before a release.
 
 ## Release bar

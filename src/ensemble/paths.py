@@ -24,6 +24,23 @@ REPO_CONFIG_FILE = "config.json"
 _GLOB_CHARS = set("*?[")
 
 
+BUILD_DIRS = frozenset(
+    {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".nox", ".venv", "node_modules", ".gradle"}
+)
+"""Folders of caches and installed packages: never anyone's work, even in a repository with no ``.gitignore``."""
+BUILD_SUFFIXES = (".pyc", ".pyo", ".class", ".o", ".obj")
+BUILD_FILES = frozenset({".DS_Store", "Thumbs.db"})
+
+
+def build_output(path: str) -> bool:
+    """Whether *path* (repo-relative) is a cache, compiled file or installed package rather than source:
+    a test run in a repository without a ``.gitignore`` would otherwise count as editing them."""
+    parts = path.replace("\\", "/").split("/")
+    return (
+        any(part in BUILD_DIRS for part in parts[:-1]) or parts[-1] in BUILD_FILES or parts[-1].endswith(BUILD_SUFFIXES)
+    )
+
+
 def normalize_path(path: str, root: str | None = None) -> str:
     """Return a clean repo-relative POSIX path (no leading ``./`` or ``/``)."""
     p = path.replace("\\", "/").strip()

@@ -84,6 +84,9 @@ So a team that uses them commits Ensemble's hooks: `ensemble install --scope pro
 `.claude/settings.json` and `.mcp.json`. In a cloud session the committed session-start hook installs
 Ensemble with uv (about 3 s) and runs `ensemble up` before briefing the agent; elsewhere it does
 nothing extra, and teammates with the plugin are fine too (the plugin steps aside for committed hooks).
+Git in a cloud session is configured as "Claude", so every teammate's cloud sessions would sync as
+`claude-cloud-…`: set `ENSEMBLE_NAME` to your name in the cloud environment's **Environment
+variables** (claude.ai/code, the environment's settings) so teammates see `<you>-cloud-…`.
 
 **A team server** is faster (instant), and needed for the GitHub App, Slack/Discord alerts and a team
 dashboard. Pick one:

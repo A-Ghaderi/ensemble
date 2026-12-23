@@ -39,7 +39,7 @@ from ..context import CliError, project_root, store_credentials, write_repo_conf
 from ..output import done, me, out, style
 from . import Registry
 from .server import DEFAULT_PORT
-from .setup import join_command, warn_without_mcp
+from .setup import EXCLUDE_HEADER, join_command, warn_without_mcp
 
 START_TIMEOUT = 15.0
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -455,7 +455,35 @@ def exclude_from_git(root: str, patterns: list[str]) -> None:
     if missing:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "a", encoding="utf-8") as f:
-            f.write("\n# ensemble up (this machine only)\n" + "\n".join(missing) + "\n")
+            f.write(f"\n{EXCLUDE_HEADER}\n" + "\n".join(missing) + "\n")
+
+
+def share_with_git(root: str, patterns: list[str]) -> list[str]:
+    """Take *patterns* out of the lines `ensemble up` added to ``.git/info/exclude`` (files the team now
+    commits, such as ``.mcp.json`` after ``ensemble install --scope project``); returns those removed."""
+    common = (git.run("rev-parse", "--git-common-dir", cwd=root) or "").strip()
+    if not common:
+        return []
+    path = os.path.join(common if os.path.isabs(common) else os.path.join(root, common), "info", "exclude")
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return []
+    kept: list[str] = []
+    removed: list[str] = []
+    ours = False
+    for line in lines:
+        if line.startswith("#") or not line.strip():
+            ours = line.strip() == EXCLUDE_HEADER
+        elif ours and line in patterns:
+            removed.append(line)
+            continue
+        kept.append(line)
+    if removed:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(kept) + "\n")
+    return removed
 
 
 def is_managed(project_id: str, server: str) -> bool:

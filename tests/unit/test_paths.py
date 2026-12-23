@@ -6,6 +6,7 @@ import pytest
 
 from ensemble.paths import (
     any_symbol_overlap,
+    build_output,
     find_repo_root,
     is_glob,
     literal_prefix,
@@ -219,3 +220,20 @@ def test_find_repo_root(tmp_path):
     lone = tmp_path / "lone"
     lone.mkdir()
     assert find_repo_root(str(lone)) in (None,) or os.path.exists(os.path.join(find_repo_root(str(lone)), ".git"))
+
+
+@pytest.mark.parametrize(
+    ("path", "built"),
+    [
+        ("shop/__pycache__/cart.cpython-313.pyc", True),
+        ("node_modules/left-pad/index.js", True),
+        ("app/.pytest_cache/v/cache/nodeids", True),
+        ("Main.class", True),
+        (".DS_Store", True),
+        ("shop/cart.py", False),
+        ("docs/pycache.md", False),
+        ("src/node_modules.py", False),
+    ],
+)
+def test_build_output(path, built):
+    assert build_output(path) is built

@@ -107,11 +107,22 @@ def cloud_start() -> str:
     briefs the agent like on any other machine. Elsewhere it does nothing."""
     return (
         'if [ "$CLAUDE_CODE_REMOTE" = true ]; then '
-        "command -v ensemble >/dev/null 2>&1 || "
-        f'{{ command -v uv >/dev/null 2>&1 && uv tool install -q "{INSTALL_SPEC}" </dev/null >/dev/null 2>&1; }}; '
-        "command -v ensemble >/dev/null 2>&1 && ensemble up --agents none </dev/null >/dev/null 2>&1; "
+        + _CLOUD_INSTALL
+        + "command -v ensemble >/dev/null 2>&1 && ensemble up --agents none </dev/null >/dev/null 2>&1; "
         "fi; "
     )
+
+
+_CLOUD_INSTALL: Final = (
+    "command -v ensemble >/dev/null 2>&1 || "
+    f'{{ command -v uv >/dev/null 2>&1 && uv tool install -q "{INSTALL_SPEC}" </dev/null >/dev/null 2>&1; }}; '
+)
+
+
+def cloud_install() -> str:
+    """Shell run before the MCP server starts: in a cloud session Claude Code may start it before the
+    session-start hook installed Ensemble (measured: "Connection closed"), so it installs it too."""
+    return f'if [ "$CLAUDE_CODE_REMOTE" = true ]; then {_CLOUD_INSTALL}fi; '
 
 
 def interpreter() -> str:
@@ -158,7 +169,7 @@ def without_statusline(settings: Mapping[str, Any]) -> tuple[JsonObject, bool]:
 def mcp_entry(scope: Scope) -> JsonObject:
     """The MCP server entry. ``.mcp.json`` is usually committed, so it is portable in every scope: a local
     install must never rewrite a team's file with one machine's path."""
-    return {"command": "sh", "args": ["-c", launcher("mcp")]}
+    return {"command": "sh", "args": ["-c", cloud_install() + launcher("mcp")]}
 
 
 def is_ensemble_hook(hook: object) -> bool:

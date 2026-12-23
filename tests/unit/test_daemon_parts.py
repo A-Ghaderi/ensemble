@@ -202,6 +202,23 @@ def test_working_set_without_a_remote_compares_with_head(tmp_path: Path):
 
 
 @needs_git
+def test_caches_and_compiled_files_are_nobodys_work(tmp_path: Path):
+    """From a cloud session: a test run in a repository without a .gitignore made __pycache__/*.pyc count
+    as edits and claims."""
+    repo = tmp_path / "plain"
+    repo.mkdir()
+    sh(repo, "init", "-q", "-b", "main")
+    (repo / "x.py").write_text("def x():\n    return 1\n")
+    sh(repo, "add", ".")
+    sh(repo, "commit", "-qm", "x")
+    (repo / "__pycache__").mkdir()
+    (repo / "__pycache__" / "x.cpython-313.pyc").write_bytes(b"\x00")
+    (repo / "new.py").write_text("y = 1\n")
+    assert set(working_set(Git(str(repo))).files) == {"new.py"}
+    assert Git(str(repo)).status_paths() == ["new.py"]
+
+
+@needs_git
 def test_git_errors_are_typed(tmp_path: Path):
     with pytest.raises(gitstate.GitError):
         Git(str(tmp_path)).text("status")

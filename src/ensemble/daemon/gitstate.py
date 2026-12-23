@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any, Final
 
 from ..codeintel import symbols_at
-from ..paths import normalize_path
+from ..paths import build_output, normalize_path
 
 GIT_TIMEOUT: Final = 15.0
 MAX_FILES: Final = 2000
@@ -223,7 +223,7 @@ class Git:
         out = self.text("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
         paths: list[str] = []
         for entry in out.split("\0"):
-            if len(entry) > 3:
+            if len(entry) > 3 and not build_output(entry[3:]):
                 paths.append(entry[3:])
         return paths
 
@@ -355,7 +355,7 @@ def working_set(git: Git, configured_base: str | None = None) -> WorkingSet:
         diffs = parse_diff(git.text("diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0", against))
     untracked = git.text("ls-files", "--others", "--exclude-standard", "-z").split("\0")
     known = {d.path for d in diffs}
-    diffs += [FileDiff(path=p, status="added") for p in untracked if p and p not in known]
+    diffs += [FileDiff(path=p, status="added") for p in untracked if p and p not in known and not build_output(p)]
     diffs = [d for d in diffs if normalize_path(d.path)][:MAX_FILES]
 
     modified = [d for d in diffs if d.status == "modified"]

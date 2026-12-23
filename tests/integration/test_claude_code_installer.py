@@ -52,7 +52,7 @@ def test_local_scope_runs_this_interpreter_and_committed_files_stay_portable():
         == installer.mcp_entry("project")
         == {
             "command": "sh",
-            "args": ["-c", installer.launcher("mcp")],
+            "args": ["-c", installer.cloud_install() + installer.launcher("mcp")],
         }
     )
 

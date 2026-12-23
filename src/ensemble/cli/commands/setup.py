@@ -198,6 +198,12 @@ def install(a: argparse.Namespace) -> int:
             done("Claude Code hooks: from the Ensemble plugin (nothing written to this clone's settings)")
         else:
             done(f"{verb} {report.hooks_installed} Claude Code hooks in {os.path.relpath(report.settings_path)}")
+    if report.scope == "project":
+        from .quickstart import share_with_git  # noqa: PLC0415 (quickstart imports this module)
+
+        files = [os.path.relpath(p, root) for p in (report.settings_path, report.mcp_path)]
+        for path in share_with_git(root, files):
+            done(f"Took {path} out of .git/info/exclude (`ensemble up` kept it there): commit it with the hooks")
     if report.moved_from:
         target = installer.SETTINGS_FILES[report.scope]
         done(f"Removed Ensemble hooks from {os.path.relpath(report.moved_from)} (now in {target})")

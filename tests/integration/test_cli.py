@@ -514,6 +514,20 @@ def test_help_is_short_and_the_full_list_misses_nothing(capsys):
     assert "--send" in capsys.readouterr().out
 
 
+def test_installing_for_the_team_takes_its_files_out_of_the_machines_exclude_list(tmp_path, monkeypatch, capsys):
+    """From the cloud trial: `ensemble up` had put .mcp.json in .git/info/exclude, so committing the team's
+    hooks (`install --scope project`) silently left it out."""
+    import subprocess
+
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=tmp_path, check=True)
+    exclude = tmp_path / ".git" / "info" / "exclude"
+    exclude.write_text("# mine\n.mcp.json\n\n# ensemble up (this machine only)\n.ensemble/config.json\n.mcp.json\n")
+    assert cli.main(["install", "--scope", "project"]) == 0
+    assert "Took .mcp.json out of .git/info/exclude" in capsys.readouterr().out
+    assert exclude.read_text() == "# mine\n.mcp.json\n\n# ensemble up (this machine only)\n.ensemble/config.json\n"
+
+
 def test_uninstall_all_leaves_the_repo_as_it_was_and_keeps_the_teams_files(tmp_path, monkeypatch, capsys):
     import subprocess
 
