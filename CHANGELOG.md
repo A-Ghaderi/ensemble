@@ -24,6 +24,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   snapshot goes to the branch `ensemble/sync/<name>` (with `[skip ci]`) when the hidden ref is
   refused, and everyone reads both. A cloud session syncs as `<name>-cloud-<4 hex>`, since its VM and
   signing key are new each time. `ensemble sync --prune [DAYS]` deletes old sync branches.
+  Committed hooks (`ensemble install --scope project`) set a cloud session up by themselves: the
+  session-start hook installs Ensemble with uv when it's missing and runs `ensemble up` first.
 - A new README, short and task-first; everything else moved to [docs/GUIDE.md](docs/GUIDE.md).
 - [docs/PILOT.md](docs/PILOT.md): the one page a tester needs for a week's trial (setup, what they'll
   see, what leaves their machine, what to send back, how to remove it), with a part for the organizer.

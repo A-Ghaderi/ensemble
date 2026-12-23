@@ -88,7 +88,29 @@ def launcher(args: str) -> str:
         f'p="$(git -C "${{CLAUDE_PROJECT_DIR:-$PWD}}" config --get {PYTHON_KEY} 2>/dev/null)"; '
         f'if [ -x "$p" ]; then exec "$p" -m ensemble {args}; fi; '
         f"if command -v ensemble >/dev/null 2>&1; then exec ensemble {args}; fi; "
+        # a cloud session where the session-start set-up couldn't install it: stay out of the way
+        '[ "$CLAUDE_CODE_REMOTE" = true ] && exit 0; '
         f'echo "Ensemble is not installed for this clone. Run: ensemble install (then: ensemble doctor)" >&2; exit 1'
+    )
+
+
+INSTALL_SPEC: Final = "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble"
+"""What a cloud session installs (``uv tool install``); the published package once there is one."""
+CLOUD_START_TIMEOUT: Final = 60
+"""Seconds for the committed session-start hook: in a cloud session it installs Ensemble and joins first."""
+
+
+def cloud_start() -> str:
+    """Shell run before the committed session-start hook. In a Claude Code cloud session (a fresh VM each
+    time, measured 2026-12-23: uv in the image, installing takes about 3 s) it installs Ensemble when it's
+    missing and runs ``ensemble up`` (joining a git-sync team under a cloud name), so the hook after it
+    briefs the agent like on any other machine. Elsewhere it does nothing."""
+    return (
+        'if [ "$CLAUDE_CODE_REMOTE" = true ]; then '
+        "command -v ensemble >/dev/null 2>&1 || "
+        f'{{ command -v uv >/dev/null 2>&1 && uv tool install -q "{INSTALL_SPEC}" </dev/null >/dev/null 2>&1; }}; '
+        "command -v ensemble >/dev/null 2>&1 && ensemble up --agents none </dev/null >/dev/null 2>&1; "
+        "fi; "
     )
 
 
@@ -101,7 +123,12 @@ def interpreter() -> str:
 def hook_command(event: HookEvent, scope: Scope) -> str:
     if scope == "local":
         return f'"{interpreter()}" -m ensemble hook {event}'
-    return launcher(f"hook {event}")
+    start = cloud_start() if event == "session-start" else ""
+    return start + launcher(f"hook {event}")
+
+
+def hook_timeout(spec: HookSpec, scope: Scope) -> int:
+    return CLOUD_START_TIMEOUT if scope == "project" and spec.event == "session-start" else spec.timeout
 
 
 def statusline_command(scope: Scope) -> str:
@@ -177,7 +204,8 @@ def add_hooks(settings: Mapping[str, Any], scope: Scope) -> JsonObject:
     hooks: JsonObject = dict(result.get("hooks") or {})
     for spec in HOOK_SPECS:
         group: JsonObject = {} if spec.matcher is None else {"matcher": spec.matcher}
-        group["hooks"] = [{"type": "command", "command": hook_command(spec.event, scope), "timeout": spec.timeout}]
+        command = hook_command(spec.event, scope)
+        group["hooks"] = [{"type": "command", "command": command, "timeout": hook_timeout(spec, scope)}]
         existing = hooks.get(spec.claude_event)
         hooks[spec.claude_event] = [*(existing if isinstance(existing, list) else []), group]
     result["hooks"] = hooks

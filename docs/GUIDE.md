@@ -79,6 +79,12 @@ the lead committed `.ensemble/team.json`, and starting a team there needs `--all
 can't delete branches either: from your own machine, `ensemble sync --prune` deletes sync branches not
 updated for 7 days (`--prune DAYS` to choose).
 
+The Ensemble plugin doesn't load in cloud sessions, and each one starts on a machine without Ensemble.
+So a team that uses them commits Ensemble's hooks: `ensemble install --scope project`, then commit
+`.claude/settings.json` and `.mcp.json`. In a cloud session the committed session-start hook installs
+Ensemble with uv (about 3 s) and runs `ensemble up` before briefing the agent; elsewhere it does
+nothing extra, and teammates with the plugin are fine too (the plugin steps aside for committed hooks).
+
 **A team server** is faster (instant), and needed for the GitHub App, Slack/Discord alerts and a team
 dashboard. Pick one:
 

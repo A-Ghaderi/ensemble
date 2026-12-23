@@ -114,9 +114,9 @@ def test_install_is_idempotent_and_preserves_foreign_hooks(tmp_path, monkeypatch
     for spec in installer.HOOK_SPECS:
         groups = settings["hooks"][spec.claude_event]
         ours = [h for g in groups for h in g["hooks"] if "ensemble hook" in h["command"]]
-        assert ours == [
-            {"type": "command", "command": installer.launcher(f"hook {spec.event}"), "timeout": spec.timeout}
-        ]
+        command, timeout = installer.hook_command(spec.event, "project"), installer.hook_timeout(spec, "project")
+        assert ours == [{"type": "command", "command": command, "timeout": timeout}]
+        assert command.endswith(installer.launcher(f"hook {spec.event}"))
     pre = [g for g in settings["hooks"]["PreToolUse"] if g is not foreign and g.get("matcher") != "Bash"]
     assert pre[0]["matcher"] == "Edit|Write|MultiEdit|NotebookEdit|Bash"
     mcp = json.loads((tmp_path / ".mcp.json").read_text())["mcpServers"]
