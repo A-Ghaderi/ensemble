@@ -275,6 +275,13 @@ shell parser can't name. The bug is one line; checking costs Bob more than fixin
 Alice's code he can't tell whether her fix is the same. The judge also adds alarms (4.8 against 3.5 per run on the final code, all of them relevant, see
 [EVALS](EVALS.md#false-alarms)) and a model call per prompt, with no measured gain: it stays opt-in.
 
+**Holding an edit back once (2026-12-24).** Pre-edit warnings now refuse the first edit to a
+teammate's work once, so the agent reads the warning before it edits rather than after. Three
+sweeps of the Ensemble arm (54 runs each) were all correct, at $0.155 a run against $0.148. In the
+last one, agents changed 10 of 37 held edits in light of the warning and never stopped. Duplicates:
+3/6, 3/6, 3/6 across the three sweeps against 2/6 before, all within noise. Details in
+[EVALS](EVALS.md#false-alarms).
+
 ## What this shows
 
 **Correctness: no difference, at best.** Plain git got all 142 of its runs right (Ensemble: 264 runs

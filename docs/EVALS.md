@@ -370,6 +370,9 @@ controls; data in [`evals/scenarios/results/false-alarms/`](../evals/scenarios/r
 | Same, with a model judge | 169 | 140 | 83% | 0.39 | 0 |
 | **All changes below** | 134 | 132 | **99%** | 0.05 | 0 (10 alarms, all relevant) |
 | Repeats not shown again (a21e064) | 120 | 110 | 92% | 0.02 | 0 (8 alarms, all relevant) |
+| Edits held back once (85a4c20, 2026-12-24) | 116 | 104 | 90% | 0.11 | 0 (8, all relevant) |
+| Conflict resolutions alarm nobody (6f2e85d) | 132 | 119 | 90% | 0.00 | 0 (5, all relevant) |
+| **Held at most once per file** (4166228) | 122 | 113 | **93%** | **0.00** | 0 (7, all relevant) |
 
 Earlier sweeps, before the bug where a person's own editor counted as "your other agent session"
 was fixed, had 83% precision in colliding runs and 36% in controls.
@@ -400,8 +403,30 @@ repeats at all. What agents were shown, from the hooks' own records: 107 warning
 237 checks in the "all changes" sweep, 44 in 209 after (59% fewer). All 54 runs were correct, and the
 one false alarm was the same-test case above.
 
-**Against the release bar.** The proposed bar is at least 90% of alarms relevant where work
-collides and no false alarm in controls. The last two rows meet both.
+**Holding an edit back once** (the last three rows). Claude Code shows the text a pre-edit hook adds
+only with the edit's result, so an agent read a warning after making the edit it was about (seen in
+a cloud session). Since 85a4c20 a medium or high warning refuses the edit once, with the warning as
+the reason; the retry goes through. Each sweep of 54 runs was all correct. The first found 5
+irrelevant alarms: teammates resolving a merge conflict in a shared test file were reported as
+changing the other person's tests (shell edits are recorded with their definitions since 0aa9730). An
+edit that resolves a conflict (markers in what it replaced, or git mid-merge or rebase) is now recorded
+without telling anyone. The second found 12 repeats that were a second hold of the same file: a
+shell edit held with "medium", then the edit tool's retry held again with "high, same code". An edit
+is now held at most once per file and session; a later warning is shown as context.
+
+In the last sweep, 37 edits were held, about 0.7 per run. After a hold:
+- 26 times the agent made the same edit again;
+- 10 times it changed the edit;
+- once it did something else first;
+- it never stopped or gave up.
+
+Cost per run moved from $0.148 (before holding) to $0.155, and conflicts per run from 0.52 to 0.52.
+Built twice in the duplicate scenarios: 3/6 with the hold against 2/6 before it. With two runs each,
+neither difference means anything.
+
+**Against the release bar.** The agreed bar is at least 90% of alarms relevant where work collides and
+no false alarm in controls. The rows from "All changes below" on meet both; the current code (the
+last row) has 93% and none.
 
 ## First-time install
 

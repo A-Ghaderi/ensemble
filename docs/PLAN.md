@@ -79,9 +79,10 @@ branches, which git sync's hidden refs are not.
    when the ref is refused. Done: that branch, a cloud name per session (`<name>-cloud-<hex>`), and the
    public check in the cloud; committed hooks that install Ensemble with uv in a cloud session. A real
    cloud agent was briefed on and warned about the lead's work, and the lead saw its edit. Open
-   question: Claude Code shows a pre-edit warning with the edit's result, so the first edit to a
-   teammate's code is made before the agent reads the warning. Holding that edit back once
-   (deny with the warning, allow the retry) would put the warning first, at one extra tool call.*
+   question, decided: Claude Code shows a pre-edit warning with the edit's result, so medium and high
+   warnings now hold the edit back once per file and session (85a4c20, 6f2e85d, 4166228). Three
+   sweeps all correct; the false-alarm bar is met at 93% relevant, none in controls
+   ([EVALS](EVALS.md#false-alarms)).*
 3. **Testers.** PILOT.md for Codex and cloud users; the benchmark again before a release.
 
 ## Release bar

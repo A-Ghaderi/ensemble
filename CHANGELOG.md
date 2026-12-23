@@ -111,7 +111,9 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 - A medium or high pre-edit warning holds the edit back once, so the agent reads it before editing.
   Claude Code shows text a hook adds before an edit only with the edit's result, so the first edit to a
   teammate's work used to be made before the warning was read (seen in a cloud session). Its retry goes
-  through. `ENSEMBLE_HOLD=off` turns it off.
+  through, and a file is held at most once per session. `ENSEMBLE_HOLD=off` turns it off.
+- An edit that resolves a merge conflict (conflict markers in what it replaced, or git mid-merge or
+  rebase) is recorded but tells no teammate it changed their code.
 - Caches and compiled files (`__pycache__`, `*.pyc`, `node_modules`, …) no longer count as edits or
   claims in a repository without a `.gitignore`.
 - `ensemble install --scope project` takes the files it writes out of `.git/info/exclude`, where
