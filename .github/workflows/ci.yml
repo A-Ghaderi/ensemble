@@ -58,7 +58,14 @@ jobs:
             exit 1
           }
       - name: End-to-end simulation
-        run: python scripts/simulate.py --speed 0
+        shell: bash
+        run: |
+          # faulthandler prints every thread's stack on a crash (one exit 139 seen, not reproduced)
+          python -X faulthandler scripts/simulate.py --speed 0 > sim.txt 2>&1 || {
+            rc=$?; tail -40 sim.txt
+            tail -12 sim.txt | cut -c1-900 | while IFS= read -r line; do echo "::error::sim (exit $rc): $line"; done
+            exit $rc
+          }
       - name: Merge prediction vs real git merges
         if: matrix.python == '3.12' && matrix.os == 'ubuntu-latest'
         run: python scripts/eval_merge_prediction.py --scenarios 60 --seed 3 --require 0.95
