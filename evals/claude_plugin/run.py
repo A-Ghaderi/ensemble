@@ -220,6 +220,7 @@ def case_joined(root: Path) -> list[Check]:
     started = [e for e in server_events(me.db(), "session.started") if e["actor"] == "sara"]  # not the demo's
     warned = server_events(me.db(), "conflict.warned")
     edits = [e for e in server_events(me.db(), "edit") if e.get("path") == "shop/cart.py" and e["actor"] == "sara"]
+    held = sum(1 for e in ev if e.get("type") == "user" and "held back once" in json.dumps(e))
     me.ensemble("demo", "--stop", cwd=repo, check=False)
     me.stop([repo])
     return [
@@ -228,6 +229,7 @@ def case_joined(root: Path) -> list[Check]:
         ("the demo teammate is working on cart.py", "demo-teammate" in shown, ""),
         ("the plugin's hooks registered the session", len(started) == 1, f"{len(started)} sessions"),
         ("the edit was checked against the teammate's work", bool(warned), json.dumps(warned)[:300]),
+        ("the first edit was held back with the warning", held > 0, f"{held} held"),
         ("the edit was recorded", bool(edits), f"{len(edits)} edits"),
         ("the agent knew about the teammate", "demo" in answer.lower() or "teammate" in answer.lower(), answer[:300]),
     ]

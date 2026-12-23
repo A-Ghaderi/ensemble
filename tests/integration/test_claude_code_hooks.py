@@ -35,8 +35,10 @@ def team(server, tmp_path, monkeypatch, capsys):
 
 
 def context_of(out: dict | None) -> str:
+    """What the agent was told: added context, or the reason an edit was held back or blocked."""
     assert out is not None, "expected hook output"
-    return out["hookSpecificOutput"]["additionalContext"]
+    said = out["hookSpecificOutput"]
+    return said.get("additionalContext") or said["permissionDecisionReason"]
 
 
 # --------------------------------------------------------------------------- pure helpers
@@ -126,7 +128,9 @@ def test_full_hook_lifecycle(team, capsys):
     # bob touching the same function gets a precise heads-up (but is not blocked)
     pre, _ = bob.edit("src/billing.py", "return amount * rate", "return round(amount * rate, 2)")
     ctx = context_of(pre)
-    assert "permissionDecision" not in pre["hookSpecificOutput"]
+    # held back once, so the warning comes before the edit; the agent's retry went through
+    assert hooks.HOLD_NOTE in pre["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "round(amount * rate, 2)" in (bob.repo / "src" / "billing.py").read_text()
     assert pre["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
     assert "alice" in ctx
     assert "src/billing.py" in ctx
@@ -381,3 +385,15 @@ def test_changing_a_function_a_teammate_calls_tells_them(team):
     notes = [n for n in bob.client().notifications(include_delivered=True) if "interface" in (n.get("ref") or {})]
     assert [n["title"] for n in notes] == ["alice is changing the interface of `compute_tax` in `src/billing.py`"]
     assert "`def compute_tax(amount)` becomes `def compute_tax(amount, rate=0.2)`" in notes[0]["body"]
+
+
+@pytest.mark.parametrize(
+    ("severities", "held"),
+    [(["high"], True), (["medium"], True), (["low", "medium"], True), (["low"], False), ([], False)],
+)
+def test_only_medium_and_high_warnings_hold_an_edit_back(severities, held, monkeypatch):
+    monkeypatch.delenv("ENSEMBLE_HOLD", raising=False)
+    result = {"decision": "warn", "conflicts": [{"severity": s} for s in severities]}
+    assert hooks.holds(result) is held
+    monkeypatch.setenv("ENSEMBLE_HOLD", "off")  # the benchmark's comparison arm
+    assert hooks.holds(result) is False

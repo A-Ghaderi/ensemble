@@ -37,7 +37,7 @@ def test_the_report_counts_what_bobs_agent_was_shown_and_did(team, capsys):
     bob.hook("session-start", {"source": "startup"})
     bob.hook("user-prompt-submit", {"prompt": SECRET_PROMPT})
     pre, _ = bob.edit("src/billing.py", "return amount * rate", "return round(amount * rate, 2)")
-    assert "alice" in pre["hookSpecificOutput"]["additionalContext"]  # warned, and made the edit anyway
+    assert "alice" in pre["hookSpecificOutput"]["permissionDecisionReason"]  # warned, and made the edit anyway
     # the same warning again, with nothing new: not shown
     tool_input = {"file_path": str(bob.repo / "src" / "billing.py"), "old_string": "rate", "new_string": "r"}
     assert bob.hook("pre-tool-use", {"tool_name": "Edit", "tool_input": tool_input, "tool_use_id": "t2"}) is None
@@ -50,7 +50,7 @@ def test_the_report_counts_what_bobs_agent_was_shown_and_did(team, capsys):
     }
     again = bob.hook("pre-tool-use", {"tool_name": "Edit", "tool_input": tool_input, "tool_use_id": "t3"})
     assert again is not None
-    assert "format_invoice" in again["hookSpecificOutput"]["additionalContext"]
+    assert "format_invoice" in again["hookSpecificOutput"]["permissionDecisionReason"]
     assert alice.cli("claim", "src/core.py", "--exclusive", "--reason", "rewriting the runner") == 0
     pre, _ = bob.edit("src/core.py", "return 1", "return 2")
     assert pre["hookSpecificOutput"]["permissionDecision"] == "deny"

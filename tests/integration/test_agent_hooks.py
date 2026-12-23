@@ -68,7 +68,7 @@ def test_codex_session_prompt_and_patch(team):
 
     # bob's Claude Code edit of the same function hears about alice's Codex work
     pre, _ = bob.edit("src/billing.py", "return amount * rate", "return round(amount * rate, 2)")
-    assert "alice" in pre["hookSpecificOutput"]["additionalContext"]
+    assert "alice" in pre["hookSpecificOutput"]["permissionDecisionReason"]  # held back once, retried
 
 
 def test_gemini_is_denied_by_an_exclusive_claim_and_told_why(team):

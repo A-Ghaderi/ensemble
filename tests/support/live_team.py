@@ -28,6 +28,7 @@ import uvicorn
 from ensemble import cli
 from ensemble.client import Client, load_config
 from ensemble.integrations.claude_code import hooks
+from ensemble.integrations.claude_code.hooks import HOLD_NOTE
 from ensemble.server.app import create_app
 
 HAS_GIT = shutil.which("git") is not None
@@ -125,7 +126,12 @@ class Member:
         tool_input = {"file_path": str(path), "old_string": old, "new_string": new, "replace_all": False}
         pre = self.hook("pre-tool-use", {"tool_name": "Edit", "tool_input": tool_input, "tool_use_id": "t1"})
         if pre and pre["hookSpecificOutput"].get("permissionDecision") == "deny":
-            return pre, None
+            if HOLD_NOTE not in pre["hookSpecificOutput"].get("permissionDecisionReason", ""):
+                return pre, None
+            # held back once so the agent reads the warning first: it makes the same edit again
+            again = self.hook("pre-tool-use", {"tool_name": "Edit", "tool_input": tool_input, "tool_use_id": "t2"})
+            if again and again["hookSpecificOutput"].get("permissionDecision") == "deny":
+                return again, None
         path.write_text(path.read_text().replace(old, new, 1))
         response = {"filePath": str(path), "success": True}
         post = self.hook("post-tool-use", {"tool_name": "Edit", "tool_input": tool_input, "tool_response": response})

@@ -15,7 +15,7 @@ instead of an HTTP poll, and edit hooks tell its watcher which edits are theirs.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, TypeVar
@@ -273,6 +273,34 @@ def shell_targets(ctx: HookContext) -> list[str]:
     return found
 
 
+HOLD_NOTE: Final = (
+    "[Ensemble] This edit was held back once, so you read this before making it, not after. Nothing is "
+    "blocked: if the change is still right with this in mind, make the same edit again and it goes through."
+)
+
+
+def holds(result: Mapping[str, Any]) -> bool:
+    """Whether a warning holds the edit back once: Claude Code shows a pre-edit hook's added context only
+    with the edit's result, so otherwise the first edit to a teammate's work is made before the agent reads
+    why it shouldn't be (seen in a cloud trial, 2026-12-23). Only medium and high conflicts; a low notice
+    stays context. The retry gets through: the server doesn't show a session the same warning again."""
+    if os.environ.get("ENSEMBLE_HOLD", "on").lower() in ("0", "off", "false", "no"):
+        return False
+    conflicts = result.get("conflicts") or []
+    return any(isinstance(c, Mapping) and c.get("severity") in ("medium", "high") for c in conflicts)
+
+
+def warned_output(ctx: HookContext, results: Sequence[Mapping[str, Any]]) -> HookOutput | None:
+    warned = [r for r in results if r.get("decision") == "warn"]
+    text = "\n".join(str(r.get("context") or "") for r in warned if r.get("context")).strip()
+    if not text:
+        return None
+    if any(holds(r) for r in warned):
+        ctx.note.update(held=True)
+        return deny_output(f"{text}\n{HOLD_NOTE}")
+    return context_output(ctx.event, text)
+
+
 def on_shell_command(ctx: HookContext, paths: list[str]) -> HookOutput | None:
     """A shell command about to write *paths*: the same check as an edit tool's, file by file (which
     definitions it touches can't be told from the command). It is recorded once the file changes."""
@@ -291,11 +319,13 @@ def on_shell_command(ctx: HookContext, paths: list[str]) -> HookOutput | None:
         return deny_output("\n".join(str(r.get("context") or "") for r in denied).strip())
     # keep the files as they are, so this session can record what the command changes in them
     kept = {p: _read_text(os.path.join(ctx.root, *p.split("/"))) for p in paths}
+    held = warned_output(ctx, results)
+    if held is not None and ctx.note.get("held"):
+        return held  # the command doesn't run: nothing to keep
     if shell_edits.keep(ctx.payload.get("tool_use_id"), ctx.root, kept):
         for path in paths:
             local.announce(ctx.cfg, "expect", path)  # ours: the daemon's watcher must not report it
-    warned = [str(r.get("context") or "") for r in results if r.get("decision") == "warn"]
-    return context_output(ctx.event, "\n".join(w for w in warned if w)) if warned else None
+    return held
 
 
 def on_pre_tool_use(ctx: HookContext) -> HookOutput | None:
@@ -313,7 +343,7 @@ def on_pre_tool_use(ctx: HookContext) -> HookOutput | None:
             result.get("context") or f"[Ensemble] Edit to `{target.path}` is blocked by a teammate's claim."
         )
     if decision == "warn":
-        return context_output(ctx.event, result.get("context") or "")
+        return warned_output(ctx, [result])
     return None
 
 
