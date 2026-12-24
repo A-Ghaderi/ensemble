@@ -446,3 +446,31 @@ def test_without_hooks_install_writes_only_codexs_mcp_server(tmp_path):
     assert not (repo / ".codex" / "hooks.json").exists()
     assert agent_installer.has_codex_mcp(str(repo))
     assert agent_installer.installed(str(repo)) == []
+
+
+# ------------------------------------------------------------------ the edition for Claude's plugin directory
+
+EDITION = REPO / "plugins" / "ensemble-agents"
+
+
+def test_the_directory_edition_has_the_plugins_skills_and_nothing_that_runs():
+    """Claude's plugin directory takes hooks and scripts only from Verified organizations (validation,
+    2026-12-23): its edition is the skills alone, made from the plugin's by scripts/directory_plugin.py."""
+    check = subprocess.run(
+        [sys.executable, str(REPO / "scripts" / "directory_plugin.py"), "--check"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert check.returncode == 0, check.stdout
+    files = sorted(str(p.relative_to(EDITION)) for p in EDITION.rglob("*") if p.is_file())
+    skills = sorted(f"skills/{p.parent.name}/SKILL.md" for p in (PLUGIN / "skills").glob("*/SKILL.md"))
+    assert files == sorted([".claude-plugin/icon.png", ".claude-plugin/plugin.json", "README.md", *skills])
+    manifest = json.loads((EDITION / ".claude-plugin" / "plugin.json").read_text())
+    assert (manifest["name"], manifest["version"]) == ("ensemble-agents", ensemble.__version__)
+    assert manifest["name"] != PLUGIN_NAME  # so `ensemble up` writes the hooks for its users
+    for path in EDITION.rglob("*.md"):
+        text = path.read_text()
+        assert "/ensemble:" not in text, path  # its skills are /ensemble-agents:…
+        assert "git+https" not in text, path  # nothing that changes where code comes from
+        assert "| sh" not in text, path

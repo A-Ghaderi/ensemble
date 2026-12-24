@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `plugins/ensemble-agents`: the edition of the plugin for Claude's plugin directory, which takes hooks
+  and scripts only from Verified organizations and has a connector named `ensemble`. It is the four
+  skills alone (`/ensemble-agents:setup`, …), generated from the plugin's by
+  `scripts/directory_plugin.py`; `ensemble up` writes the hooks into each repository for its users.
+
 ### Changed
 - `/ensemble:setup` no longer installs the `ensemble` command: when it's missing, it points to the
   install instructions. That's what Claude's plugin directory requires of a listed plugin: code

@@ -1,0 +1,10 @@
+{
+  "name": "ensemble-agents",
+  "version": "0.2.0",
+  "description": "Your team's coding agents see each other's work before they collide: briefed on teammates' work, warned before editing it, and landing one at a time.",
+  "author": { "name": "A-Ghaderi" },
+  "homepage": "https://github.com/A-Ghaderi/ensemble",
+  "repository": "https://github.com/A-Ghaderi/ensemble",
+  "license": "Apache-2.0",
+  "keywords": ["coordination", "teams", "merge conflicts", "multi-agent", "git"]
+}

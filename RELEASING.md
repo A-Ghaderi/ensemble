@@ -18,8 +18,10 @@ to `true` (*Settings → Secrets and variables → Actions → Variables*), afte
 
 5. **Claude Code plugin.** Nothing to set up: the marketplace is this repository
    (`.claude-plugin/marketplace.json`), so `/plugin install ensemble --marketplace A-Ghaderi/ensemble`
-   works as soon as `main` is public. To be listed in Anthropic's plugin directory too, submit the
-   repository through Anthropic's plugin submission form.
+   works as soon as `main` is public. Claude's plugin directory (claude.ai/directory/manage) gets
+   `plugins/ensemble-agents`, the skills-only edition: it takes hooks and scripts only from Verified
+   organizations. After changing a skill, run `python scripts/directory_plugin.py` (a unit test
+   checks it).
 
 6. **VS Code extension (optional).** Every release attaches `ensemble-vscode-x.y.z.vsix` to the GitHub
    Release. To also publish it to the stores: create a publisher at
