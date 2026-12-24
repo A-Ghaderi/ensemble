@@ -32,7 +32,7 @@ posix = pytest.mark.skipif(sys.platform == "win32", reason="the launcher is run 
 
 
 def test_the_plugin_hooks_are_the_hooks_ensemble_up_installs():
-    hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
+    hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     expected: dict[str, list[dict[str, object]]] = {}
     for spec in HOOK_SPECS:
         group: dict[str, object] = {} if spec.matcher is None else {"matcher": spec.matcher}
@@ -43,10 +43,10 @@ def test_the_plugin_hooks_are_the_hooks_ensemble_up_installs():
 
 
 def test_manifests_name_the_plugin_and_its_version():
-    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
+    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert manifest["name"] == PLUGIN_NAME
     assert manifest["version"] == ensemble.__version__
-    market = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text())
+    market = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     [entry] = market["plugins"]
     assert entry["name"] == PLUGIN_NAME
     assert (REPO / entry["source"]).resolve() == PLUGIN
@@ -55,14 +55,14 @@ def test_manifests_name_the_plugin_and_its_version():
 def test_no_mcp_server_in_the_plugin():
     """Its tools would load in every project; the clone's .mcp.json brings them where Ensemble is set up."""
     assert not (PLUGIN / ".mcp.json").exists()
-    assert "mcpServers" not in json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
+    assert "mcpServers" not in json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
 
 
 def test_every_skill_has_a_name_and_a_description():
     skills = sorted(p for p in (PLUGIN / "skills").iterdir() if p.is_dir())
     assert [p.name for p in skills] == ["demo", "land", "setup", "status"]
     for folder in skills:
-        text = (folder / "SKILL.md").read_text()
+        text = (folder / "SKILL.md").read_text(encoding="utf-8")
         front = re.match(r"---\n(.*?)\n---\n", text, re.S)
         assert front, folder
         fields = dict(line.split(": ", 1) for line in front.group(1).splitlines())
@@ -75,7 +75,7 @@ def test_skills_only_name_commands_that_exist():
 
     commands = set(app.build_parser()._subparsers._group_actions[0].choices)  # type: ignore[union-attr]
     for skill in (PLUGIN / "skills").glob("*/SKILL.md"):
-        for used in re.findall(r"`ensemble ([a-z][a-z-]*)", skill.read_text()):
+        for used in re.findall(r"`ensemble ([a-z][a-z-]*)", skill.read_text(encoding="utf-8")):
             assert used in commands, (skill.parent.name, used)
 
 
@@ -107,7 +107,8 @@ def _run(event: str, project: Path, path: str, stdin: str = '{"session_id": "s"}
 def _calls(log: Path) -> list[dict[str, str]]:
     if not log.exists():
         return []
-    return [{"argv": line, "stdin": Path(f"{log}.in").read_text()} for line in log.read_text().splitlines()]
+    stdin = Path(f"{log}.in").read_text(encoding="utf-8")
+    return [{"argv": line, "stdin": stdin} for line in log.read_text(encoding="utf-8").splitlines()]
 
 
 def _repo(path: Path) -> Path:
@@ -262,7 +263,7 @@ def test_a_joined_clone_runs_the_ordinary_hook(clone, monkeypatch):
 
 def _enable(path: Path, value: bool, key: str = "ensemble@ensemble") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = json.loads(path.read_text()) if path.exists() else {}
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     data.setdefault("enabledPlugins", {})[key] = value
     path.write_text(json.dumps(data))
 
@@ -300,7 +301,7 @@ def test_with_the_plugin_up_writes_no_hooks_only_the_mcp_server(clone, tmp_path)
     assert report.plugin
     assert report.hooks_installed == 0
     assert not (clone / ".claude" / "settings.local.json").exists()
-    assert installer.MCP_SERVER_NAME in json.loads((clone / ".mcp.json").read_text())["mcpServers"]
+    assert installer.MCP_SERVER_NAME in json.loads((clone / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
     state = installer.inspect(str(clone))
     assert state.hooked
     assert state.plugin
@@ -327,8 +328,8 @@ def test_clone_hooks_written_before_the_plugin_are_kept(clone, tmp_path):
 
 
 def test_the_codex_plugin_hooks_are_the_hooks_ensemble_up_installs_for_codex():
-    manifest = json.loads((PLUGIN / ".codex-plugin" / "plugin.json").read_text())
-    hooks = json.loads((PLUGIN / manifest["hooks"]).read_text())["hooks"]
+    manifest = json.loads((PLUGIN / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    hooks = json.loads((PLUGIN / manifest["hooks"]).read_text(encoding="utf-8"))["hooks"]
     expected: dict[str, list[dict[str, object]]] = {}
     for event in CODEX_EVENTS:
         group: dict[str, object] = {} if event.matcher is None else {"matcher": event.matcher}
@@ -339,12 +340,12 @@ def test_the_codex_plugin_hooks_are_the_hooks_ensemble_up_installs_for_codex():
 
 
 def test_the_codex_manifest_and_marketplace():
-    manifest = json.loads((PLUGIN / ".codex-plugin" / "plugin.json").read_text())
-    claude = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
+    manifest = json.loads((PLUGIN / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    claude = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert (manifest["name"], manifest["version"]) == (claude["name"], ensemble.__version__)
     assert (PLUGIN / manifest["skills"]).is_dir()
     assert "mcpServers" not in manifest
-    market = json.loads((REPO / ".agents" / "plugins" / "marketplace.json").read_text())
+    market = json.loads((REPO / ".agents" / "plugins" / "marketplace.json").read_text(encoding="utf-8"))
     [entry] = market["plugins"]
     assert entry["name"] == manifest["name"]
     assert (REPO / entry["source"]["path"]).resolve() == PLUGIN
@@ -463,14 +464,14 @@ def test_the_directory_edition_has_the_plugins_skills_and_nothing_that_runs():
         check=False,
     )
     assert check.returncode == 0, check.stdout
-    files = sorted(str(p.relative_to(EDITION)) for p in EDITION.rglob("*") if p.is_file())
+    files = sorted(p.relative_to(EDITION).as_posix() for p in EDITION.rglob("*") if p.is_file())
     skills = sorted(f"skills/{p.parent.name}/SKILL.md" for p in (PLUGIN / "skills").glob("*/SKILL.md"))
     assert files == sorted([".claude-plugin/icon.png", ".claude-plugin/plugin.json", "README.md", *skills])
-    manifest = json.loads((EDITION / ".claude-plugin" / "plugin.json").read_text())
+    manifest = json.loads((EDITION / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert (manifest["name"], manifest["version"]) == ("ensemble-agents", ensemble.__version__)
     assert manifest["name"] != PLUGIN_NAME  # so `ensemble up` writes the hooks for its users
     for path in EDITION.rglob("*.md"):
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         assert "/ensemble:" not in text, path  # its skills are /ensemble-agents:…
         assert "git+https" not in text, path  # nothing that changes where code comes from
         assert "| sh" not in text, path

@@ -68,15 +68,19 @@ def main() -> int:
     args = parser.parse_args()
     wanted = build()
     present = set(TARGET.glob("*/SKILL.md")) if TARGET.exists() else set()
-    stale = sorted(str(p.relative_to(ROOT)) for p, text in wanted.items() if not p.exists() or p.read_text() != text)
+    stale = sorted(
+        str(p.relative_to(ROOT))
+        for p, text in wanted.items()
+        if not p.exists() or p.read_text(encoding="utf-8") != text  # not the locale's: cp1252 on Windows
+    )
     extra = sorted(str(p.relative_to(ROOT)) for p in present - wanted.keys())
     if args.check:
-        for path in stale + extra:
-            print(f"out of date: {path} (run python scripts/{Path(__file__).name})")
+        for name in stale + extra:
+            print(f"out of date: {name} (run python scripts/{Path(__file__).name})")
         return 1 if stale or extra else 0
-    for path, text in wanted.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+    for target, text in wanted.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
     for name in extra:
         (ROOT / name).unlink()
     return 0
