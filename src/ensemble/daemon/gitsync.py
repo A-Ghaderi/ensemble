@@ -573,18 +573,27 @@ def _hash(value: Any) -> str:
 
 
 def mirror(
-    client: Client, me: str, mirror: Mirror, snap: Mapping[str, Any], now: float, stale: bool | None = None
+    client: Client,
+    me: str,
+    mirror: Mirror,
+    snap: Mapping[str, Any],
+    now: float,
+    stale: bool | None = None,
+    age: float | None = None,
 ) -> None:
     """Make this machine's server show the teammate's work as *snap* describes it.
 
-    *stale*: the snapshot sat on the remote so long that its sessions are over. ``None`` judges by the
-    snapshot's own time, which is the teammate's clock (see :meth:`Syncer._mirror_one`)."""
+    *stale*: the snapshot sat on the remote so long that its sessions are over. *age*: how long ago it was
+    taken, in this machine's time. ``None`` judges both by the snapshot's own time, which is the teammate's
+    clock (see :meth:`Syncer._mirror_one`)."""
     if snap.get("project") != mirror.project:
         mirror.forget_work()
         mirror.project = str(snap.get("project") or "")
     taken = float(snap.get("at") or 0)
+    if age is None:
+        age = max(0.0, now - taken)
     if stale is None:
-        stale = now - taken > STALE
+        stale = age > STALE
 
     # sessions: live ones copied (an idle one stays idle); gone or stale ones ended
     remote_sessions = {} if stale else {str(s["id"]): s for s in snap.get("sessions", []) if s.get("id")}
@@ -680,7 +689,10 @@ def mirror(
         if event <= mirror.edit_cursor or not e.get("path"):
             continue
         mirror.edit_cursor = event
-        if taken - float(e.get("at") or 0) > EDIT_WINDOW:
+        # dated when it was made, not when this machine fetched it (measured: a cloud session told its agent
+        # that a session gone for 7 hours had edited the file "just now")
+        edit_age = max(0.0, taken - float(e.get("at") or 0)) + age
+        if edit_age > EDIT_WINDOW:
             continue
         session = mirror.sessions.get(str(e.get("session_id") or "")) or _edit_session(client, mirror)
         extra: dict[str, Any] = {}
@@ -697,6 +709,7 @@ def mirror(
             tool=e.get("tool"),
             lines_added=int(e.get("lines_added") or 0),
             lines_removed=int(e.get("lines_removed") or 0),
+            age=round(edit_age, 3),
             **extra,
         )
 
@@ -858,8 +871,9 @@ class Syncer:
         taken = float(snap.get("at") or 0)
         if fresh:
             m.offset = now - taken
-        stale = not fresh and now - taken - (m.offset or 0.0) > STALE
-        mirror(client, self.me, m, snap, now, stale=stale)
+        age = max(0.0, now - taken - (m.offset or 0.0))
+        stale = not fresh and age > STALE
+        mirror(client, self.me, m, snap, now, stale=stale, age=age)
         m.commit, m.error = commit, ""
         m.seen_at = taken
         if isinstance(snap.get("seq"), int) and not isinstance(snap.get("seq"), bool):

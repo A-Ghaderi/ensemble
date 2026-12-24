@@ -542,6 +542,16 @@ def up(a: argparse.Namespace) -> int:
     if git_sync and gitsync.in_cloud_session():
         # a name of its own: see gitsync.cloud_member
         a.member = gitsync.cloud_member(a.member or os.environ.get("ENSEMBLE_NAME") or default_member(root))
+        # The container's remote-tracking branches can be days behind the commit it checked out (measured:
+        # origin/main three commits back), and unmerged work is measured from the merge-base with them:
+        # files the shared branch already has looked "added", and two sessions "both created" them.
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                ["git", "-C", root, "fetch", "--quiet", "--no-tags", remote],
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
     allow_public = bool(a.allow_public or (team and team["public"]))
     if git_sync and not allow_public and gitsync.in_cloud_session():
         # The session's proxy signs every request, so a read "without credentials" always works here:

@@ -250,11 +250,14 @@ class ActivityService:
         signatures: Sequence[str] | None = None,
         interface: Sequence[Mapping[str, Any]] | None = None,
         merging: bool = False,
+        age: float = 0.0,
     ) -> RecordEditResult:
         """Record a completed edit: renew the session's lease on the file, update the import graph,
         and tell people whose work it affects. An edit *merging* (resolving a merge conflict) brings
         teammates' changes together rather than changing them, so it tells nobody that it did
-        (measured: such edits were most of the irrelevant alarms of a benchmark sweep, 2026-12-23)."""
+        (measured: such edits were most of the irrelevant alarms of a benchmark sweep, 2026-12-23).
+        *age*: the edit was made that many seconds ago (git sync records teammates' edits when it fetches
+        them): it is dated then, and its lease runs from then."""
         project_id = actor["project_id"]
         session = self.ctx.require_own_session(actor, session_id)
         path = require_path(path)
@@ -262,6 +265,7 @@ class ActivityService:
         reshaped = _interface(interface)
         settings = self.ctx.settings(project_id)
         now = self.ctx.now()
+        made = now - max(0.0, float(age or 0.0))
         imported: list[str] | None = None
         with self.store.transaction():
             edit_id = self.store.edits.insert(
@@ -274,14 +278,16 @@ class ActivityService:
                     "tool": tool,
                     "lines_added": max(0, int(lines_added or 0)),
                     "lines_removed": max(0, int(lines_removed or 0)),
-                    "created_at": now,
+                    "created_at": made,
                 }
             )
             if imports is not None:
                 imported = sorted({normalize_path(i) for i in imports} - {"", path})[:MAX_IMPORTS]
                 self.store.deps.upsert(project_id, path, imported, now)
-            self._renew_lease(actor, session_id, path, session["focus"], now + settings.auto_claim_ttl)
-            self.store.sessions.update(session_id, {"last_seen": now, "status": "active"})
+            if made + settings.auto_claim_ttl > now:
+                self._renew_lease(actor, session_id, path, session["focus"], made + settings.auto_claim_ttl)
+            if not age:  # a session seen now; a mirrored one's liveness comes from its snapshot
+                self.store.sessions.update(session_id, {"last_seen": now, "status": "active"})
         by_agent = tool != EXTERNAL_EDIT_TOOL
         notified = 0 if merging else self._notify_impact(actor, session_id, path, changed, settings, by_agent=by_agent)
         if reshaped:
@@ -307,7 +313,7 @@ class ActivityService:
             },
         )
         return {
-            "edit": {"id": edit_id, "path": path, "symbols": changed, "created_at": now},
+            "edit": {"id": edit_id, "path": path, "symbols": changed, "created_at": made},
             "notifications_created": notified,
         }
 

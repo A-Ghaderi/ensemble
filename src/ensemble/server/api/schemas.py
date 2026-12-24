@@ -144,6 +144,8 @@ class RecordEdit(Body):
     interface: list[InterfaceChange] = Field(default_factory=list, max_length=10)
     merging: bool = False
     """Made while resolving a merge conflict: recorded, but no teammate is told it changed their code."""
+    age: float = Field(default=0.0, ge=0, le=24 * 3600)
+    """Seconds since the edit was made, for one recorded later (a teammate's, mirrored by git sync)."""
 
 
 class FileChangeBody(Body):

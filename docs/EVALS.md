@@ -330,6 +330,26 @@ The agent noted that the pre-edit warning reached it together with the edit's re
 warning only after the edit. Claude Code delivers a `PreToolUse` hook's added context that way, so
 this happens everywhere, not only in the cloud (see the question in docs/PLAN.md).
 
+**Fourth run** (Ensemble at 3602ee3; the lead's work on `apply_discount` still active; the cloud agent
+was asked to call `check_conflicts`, message whoever works on `shop/cart.py`, then add a docstring to
+`total()`):
+
+| Check | Result |
+|---|---|
+| The `ensemble` MCP tools connect | Yes: `check_conflicts` and `send_message` both worked |
+| `check_conflicts` names the lead's intent | Yes (low: another function in the same file) |
+| The messages reach their recipients | Yes: one to the lead, one to the third run's session |
+| The first edit is held back with the warning, the retry goes through | Yes: the agent repeated the edit after checking that its change was in `total()` only |
+
+Two false signals, fixed after the run:
+- The third run's edit, made 7.5 hours earlier, was reported as "just now": git sync dated a
+  teammate's edits when it fetched them. It now dates them when they were made, and skips any older
+  than half an hour.
+- The briefing warned that this session and the third run's "both created `.mcp.json`". Both
+  branches were built on commits of `main` that already had it, but the container's `origin/main`
+  was three commits behind, so the file looked new on both. `ensemble up` now fetches first in a
+  cloud session.
+
 ## False alarms
 
 `evals/scenarios/alarms.py`

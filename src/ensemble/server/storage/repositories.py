@@ -333,7 +333,11 @@ class Claims(_Repo):
         return str(value) if value is not None else None
 
     def extend(self, claim_id: str, expires_at: float) -> None:
-        self.db.update("claims", "id", claim_id, {"expires_at": expires_at})
+        """Lengthen a claim to *expires_at* (never shortens it: an older edit may be recorded late)."""
+        self.db.execute(  # CASE, not MAX: two-argument MAX is SQLite's, GREATEST is Postgres's
+            "UPDATE claims SET expires_at = CASE WHEN expires_at > ? THEN expires_at ELSE ? END WHERE id = ?",
+            (expires_at, expires_at, claim_id),
+        )
 
     def release(self, claim_ids: Sequence[str], at: float) -> int:
         if not claim_ids:

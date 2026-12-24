@@ -207,6 +207,34 @@ def test_a_snapshot_from_a_machine_that_stopped_ends_its_sessions(machines):
     assert not [s for s in bob.client().status()["sessions"] if s["member_name"] == "alice-test"]
 
 
+def test_a_teammates_edit_is_dated_when_it_was_made_not_when_it_arrived(machines):
+    """Measured in a cloud session, 2026-12-24: a session gone for 7 hours had edited the file "just now"."""
+    alice, bob = machines
+    alice.run("up", "--git-sync", "--port", str(alice.port), "--agents", "none")
+    bob.run("up", "--git-sync", "--port", str(bob.port), "--agents", "none")
+    alice.syncer().round()
+    bob.syncer().round()
+    state = gitsync.load_state(load_config(str(bob.repo)).project_id)
+    mirror = gitsync.Mirror.load(state["mirrors"]["alice-test"])
+    syncer = bob.syncer()
+    teammate = Client(syncer.cfg.server, syncer.cfg.project_id, mirror.token)
+    now = time.time()
+
+    def edit(event: int, at: float) -> dict:
+        return {"event": event, "at": at, "path": "shop/cart.py", "symbols": ["total"], "tool": "Edit"}
+
+    # a snapshot from hours ago: its edits are too old to matter
+    old = {"project": mirror.project, "at": now - 7 * 3600, "edits": [edit(1, now - 7 * 3600 - 60)]}
+    gitsync.mirror(teammate, "bob-test", mirror, old, now)
+    assert not bob.client().check("shop/cart.py", ["tax"], notify=False)["conflicts"]
+
+    # a snapshot from 10 minutes ago, of an edit 5 minutes before it: 15 minutes old here
+    recent = {"project": mirror.project, "at": now - 600, "edits": [edit(2, now - 900)]}
+    gitsync.mirror(teammate, "bob-test", mirror, recent, now)
+    [conflict] = bob.client().check("shop/cart.py", ["tax"], notify=False)["conflicts"]
+    assert "edited other parts of `shop/cart.py` `total` 15m ago" in conflict["message"]
+
+
 def test_git_sync_needs_a_remote_and_no_team_server(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "d"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "c"))
@@ -521,7 +549,10 @@ def test_a_cloud_session_syncs_through_a_branch_under_a_name_of_its_own(machines
     monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
     monkeypatch.setattr(gitsync, "publicly_readable", lambda root, remote: True)  # what the proxy makes it look
     _git(bob.repo, "pull", "-q")
+    # the container's origin/main lags the commit it checked out (measured: three commits back)
+    _git(bob.repo, "update-ref", "refs/remotes/origin/main", "HEAD~1")
     assert bob.run("up", "--port", str(bob.port), "--agents", "none") == 0
+    assert _git(bob.repo, "rev-parse", "origin/main") == _git(bob.repo, "rev-parse", "HEAD")
     shown = capsys.readouterr().out
     name = load_config(str(bob.repo)).member
     assert name.startswith("bob-test-cloud-")

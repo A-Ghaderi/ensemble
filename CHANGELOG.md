@@ -108,6 +108,12 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
 
 ### Fixed
+- A teammate's edit that git sync brings in is dated when it was made, not when it arrived: a cloud
+  session was told that a session gone for 7 hours had edited the file "just now". Edits older than
+  half an hour are no longer brought in at all.
+- In a Claude Code cloud session, `ensemble up` fetches the remote first: the container's
+  `origin/main` can lag the commit it checked out, so files the shared branch already had looked
+  newly added, and two sessions were told they "both created" `.mcp.json`.
 - A medium or high pre-edit warning holds the edit back once, so the agent reads it before editing.
   Claude Code shows text a hook adds before an edit only with the edit's result, so the first edit to a
   teammate's work used to be made before the warning was read (seen in a cloud session). Its retry goes
