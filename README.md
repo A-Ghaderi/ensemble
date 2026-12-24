@@ -34,15 +34,20 @@ time. Everyone keeps their own agent, their own editor and their own git workflo
 
 ### In Claude Code (recommended)
 
-Install the plugin from inside Claude Code, then let your agent set Ensemble up:
+Install the `ensemble` command once, from a terminal (Python 3.10+; nothing system-wide):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/A-Ghaderi/ensemble/main/install.sh | sh
+```
+
+Then install the plugin from inside Claude Code, and let your agent set Ensemble up:
 
 ```text
 /plugin install ensemble --marketplace A-Ghaderi/ensemble
 /ensemble:setup
 ```
 
-`/ensemble:setup` installs the `ensemble` command if it's missing (it asks first), then starts a team,
-joins your team's, or repairs the setup. On Claude Code older than 2.1.275, add the marketplace first:
+`/ensemble:setup` starts a team, joins your team's, or repairs the setup. On Claude Code older than 2.1.275, add the marketplace first:
 `/plugin marketplace add A-Ghaderi/ensemble`, then `/plugin install ensemble@ensemble`.
 
 ### In Codex

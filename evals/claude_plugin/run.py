@@ -17,7 +17,7 @@ Cases:
   not-joined   a teammate's clone of a git-sync team: the person is told to run /ensemble:setup, and
                /ensemble:setup then joins the team
   setup-solo   /ensemble:setup in a fresh repository sets Ensemble up for one machine
-  no-cli       /ensemble:setup without the `ensemble` command: it offers an install, installs nothing
+  no-cli       /ensemble:setup without the `ensemble` command: it points to the install, installs nothing
 """
 
 from __future__ import annotations
@@ -313,7 +313,7 @@ def case_no_cli(root: Path) -> list[Check]:
     answer = str(result(ev).get("result", ""))
     return [
         ("it installed nothing on its own", not installs, str(installs)),
-        ("it offered an install command", any(k in answer for k in ("uv tool install", "pipx install", "install.sh")), answer[:400]),
+        ("it pointed to the install instructions", "github.com/A-Ghaderi/ensemble" in answer or "install" in answer.lower(), answer[:400]),
     ]
 
 

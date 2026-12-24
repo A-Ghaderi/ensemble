@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- `/ensemble:setup` no longer installs the `ensemble` command: when it's missing, it points to the
+  install instructions. That's what Claude's plugin directory requires of a listed plugin: code
+  installed from a source it can't check is held or refused. The plugin's README is now written
+  for the directory listing, and says everything the plugin runs, sends and fetches.
+
 ## [0.2.0] - 2026-12-23
 
 The first public release, and the first beta: on GitHub, with the Claude Code plugin in this

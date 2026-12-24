@@ -23,8 +23,8 @@ The plugin is installed once per person, not per repository. It brings:
 * **The hooks** (briefing, edit checks, sharing edits, messages). In a repository that isn't on
   Ensemble they exit at once, in about 3 ms, without starting Python, so the plugin costs nothing in
   your other projects.
-* **Skills:** `/ensemble:setup` (installs the `ensemble` command if it's missing, asking first, then
-  starts a team, joins your team's, or repairs the setup), `/ensemble:status`, `/ensemble:land` and
+* **Skills:** `/ensemble:setup` (starts a team, joins your team's, or repairs the setup; if the
+  `ensemble` command is missing it says how to install it, and installs nothing itself), `/ensemble:status`, `/ensemble:land` and
   `/ensemble:demo`.
 * **A nudge** at session start in a clone whose team uses Ensemble (`.ensemble/team.json` is
   committed) but which hasn't joined yet: "run `/ensemble:setup`".

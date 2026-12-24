@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up Ensemble in this repository so this person's coding agents coordinate with their teammates' agents. Installs the ensemble command if it is missing (with the user's OK), then starts a team, joins one, or repairs the setup. Use when the user wants to start using Ensemble or join their team, or when Ensemble says it isn't installed or joined here.
+description: Set up Ensemble in this repository so this person's coding agents coordinate with their teammates' agents. Checks that the ensemble command is installed (and says how to install it if not), then starts a team, joins one, or repairs the setup. Use when the user wants to start using Ensemble or join their team, or when Ensemble says it isn't installed or joined here.
 ---
 
 # Set up Ensemble
@@ -8,21 +8,17 @@ description: Set up Ensemble in this repository so this person's coding agents c
 Ensemble connects each teammate's coding agent to a shared picture of who is working on what, so agents
 are briefed on teammates' work, warned before editing it, and land one at a time. This plugin brings the
 hooks; the `ensemble` command does the work. Go through these steps in order and tell the user what you
-found at each one. Never commit, push or install anything without the user's OK.
+found at each one. Never commit or push anything without the user's OK, and never install anything.
 
 ## 1. Is the `ensemble` command installed?
 
 Run `ensemble --version`. If that fails, also try `"$(git config --get ensemble.python)" -m ensemble --version`.
 
-If neither works, Ensemble isn't installed. Tell the user it is a small Python tool (Python 3.10+,
-nothing installed system-wide) and offer **one** install command, then run it only after they agree:
+If neither works, Ensemble isn't installed. Don't install it yourself. Tell the user it is a small
+Python tool (Python 3.10+, nothing installed system-wide) that they install once, with the command in
+https://github.com/A-Ghaderi/ensemble#get-started, and to run this setup again afterwards. Stop here.
 
-- they have `uv`: `uv tool install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble"`
-- they have `pipx`: `pipx install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble"`
-- otherwise: `curl -fsSL https://raw.githubusercontent.com/A-Ghaderi/ensemble/main/install.sh | sh`
-
-Then check `ensemble --version` again. If the shell can't find it, the installer printed where it went
-(often `~/.local/bin`): use that path.
+If it is installed but the shell can't find it, it is often in `~/.local/bin`: use that path.
 
 ## 2. Which case is this repository?
 

@@ -23,6 +23,12 @@ setup works without help. Ensemble is beta software; rough edges are what we're 
 
 ## Set up (about five minutes)
 
+**Everyone installs the `ensemble` command once**, from a terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/A-Ghaderi/ensemble/main/install.sh | sh
+```
+
 **One person goes first** (the lead), in their clone of the repository, inside Claude Code:
 
 ```text
@@ -30,9 +36,8 @@ setup works without help. Ensemble is beta software; rough edges are what we're 
 /ensemble:setup
 ```
 
-Tell it this is a team that shares the repository's git remote. It installs the `ensemble` command
-if you don't have it (it asks first), sets the repository up with git sync, and shows a file to
-commit: `.ensemble/team.json`. Commit and push it.
+Tell it this is a team that shares the repository's git remote. It sets the repository up with git
+sync and shows a file to commit: `.ensemble/team.json`. Commit and push it.
 
 **Everyone else**, after pulling that commit, runs the same two lines in their own clone. The setup
 sees the team file and joins you under your git user name.
