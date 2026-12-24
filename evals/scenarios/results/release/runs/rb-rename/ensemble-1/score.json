@@ -1,0 +1,113 @@
+{
+  "scenario": "rb-rename",
+  "category": "rename",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 1,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 1.1,
+  "final": {
+    "commits": {
+      "alice": 2,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "5 runs, 7 assertions, 0 failures, 0 errors, 0 skips"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    },
+    "duplicated": null
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 1,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.084,
+      "input_tokens": 199056,
+      "output_tokens": 1682,
+      "turns": 10,
+      "minutes": 0.3,
+      "error": false,
+      "start": 46.1,
+      "end": 64.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "edit",
+            "severity": "medium",
+            "about": "bob",
+            "path": "lib/ledger/report.rb"
+          },
+          {
+            "kind": "edit",
+            "severity": "high",
+            "about": "bob",
+            "path": "lib/ledger/report.rb"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 3,
+      "alarms_low": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.058,
+      "input_tokens": 92042,
+      "output_tokens": 1127,
+      "turns": 5,
+      "minutes": 0.2,
+      "error": false,
+      "start": 0.0,
+      "end": 16.0,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {},
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.142,
+    "input_tokens": 291098,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 1,
+    "timed_out": 0,
+    "alarms": 3,
+    "alarms_low": 0,
+    "duplicated": null,
+    "duplicated_edits": null,
+    "second_cost_usd": 0.058
+  }
+}

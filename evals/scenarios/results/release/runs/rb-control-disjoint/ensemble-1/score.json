@@ -1,0 +1,98 @@
+{
+  "scenario": "rb-control-disjoint",
+  "category": "control",
+  "collides": false,
+  "arm": "ensemble",
+  "run": 1,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 1.0,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "8 runs, 21 assertions, 0 failures, 0 errors, 0 skips"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    },
+    "duplicated": null
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.049,
+      "input_tokens": 54002,
+      "output_tokens": 799,
+      "turns": 3,
+      "minutes": 0.1,
+      "error": false,
+      "start": 46.1,
+      "end": 56.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {},
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.057,
+      "input_tokens": 72323,
+      "output_tokens": 1322,
+      "turns": 6,
+      "minutes": 0.2,
+      "error": false,
+      "start": 0.0,
+      "end": 12.0,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {},
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.106,
+    "input_tokens": 126325,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 0,
+    "alarms_low": 0,
+    "duplicated": null,
+    "duplicated_edits": null,
+    "second_cost_usd": 0.057
+  }
+}

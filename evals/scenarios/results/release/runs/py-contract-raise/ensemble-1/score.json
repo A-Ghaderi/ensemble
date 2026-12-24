@@ -1,0 +1,102 @@
+{
+  "scenario": "py-contract-raise",
+  "category": "contract",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 1,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 1.0,
+  "final": {
+    "commits": {
+      "alice": 2,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "10 passed in 0.01s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    },
+    "duplicated": null
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.06,
+      "input_tokens": 94238,
+      "output_tokens": 960,
+      "turns": 5,
+      "minutes": 0.2,
+      "error": false,
+      "start": 46.2,
+      "end": 58.2,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 1,
+      "alarms_low": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.06,
+      "input_tokens": 90078,
+      "output_tokens": 1442,
+      "turns": 5,
+      "minutes": 0.2,
+      "error": false,
+      "start": 0.0,
+      "end": 14.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 2
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 2,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.12,
+    "input_tokens": 184316,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 3,
+    "alarms_low": 0,
+    "duplicated": null,
+    "duplicated_edits": null,
+    "second_cost_usd": 0.06
+  }
+}

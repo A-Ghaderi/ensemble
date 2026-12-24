@@ -74,13 +74,15 @@ def transcript(path: Path) -> dict[str, Any]:
                     tool = name.removeprefix("mcp__ensemble__")
                     out["ensemble_tools"][tool] = out["ensemble_tools"].get(tool, 0) + 1
                 command = str((block.get("input") or {}).get("command", "")) if isinstance(block, dict) else ""
-                if SYNC.search(command):
-                    stop_seen = False
-                elif "rebase --continue" in command:
+                if "rebase --continue" in command:
                     # output piped through `tail` can hide the stop itself: a continue means one happened
-                    # (counted once per attempt to sync: agents retry a continue that was refused)
+                    # (counted once per attempt to sync: agents retry a continue that was refused). Checked
+                    # before SYNC: `git rebase --continue && ensemble land` goes on with the same attempt
+                    # (it was counted as a new one, doubling the Ensemble arm's conflicts, 2026-12-24)
                     out["conflicts"] += not stop_seen
                     stop_seen = True
+                elif SYNC.search(command):
+                    stop_seen = False
         elif kind == "user":
             text = json.dumps(ev.get("message", {}).get("content", ""))
             stops = text.count("CONFLICT (") + len(LAND_CONFLICT.findall(text))

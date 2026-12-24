@@ -1,0 +1,78 @@
+{
+  "scenario": "rb-same-lines-format",
+  "category": "same-lines",
+  "collides": true,
+  "arm": "baseline",
+  "run": 3,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 1.1,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "7 runs, 15 assertions, 0 failures, 0 errors, 0 skips"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    },
+    "duplicated": null
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 1,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.083,
+      "input_tokens": 210409,
+      "output_tokens": 1817,
+      "turns": 13,
+      "minutes": 0.3,
+      "error": false,
+      "start": 46.1,
+      "end": 64.2,
+      "exit": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.062,
+      "input_tokens": 105916,
+      "output_tokens": 1545,
+      "turns": 8,
+      "minutes": 0.2,
+      "error": false,
+      "start": 0.0,
+      "end": 14.0,
+      "exit": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.145,
+    "input_tokens": 316325,
+    "conflicts": 1,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 0,
+    "alarms_low": 0,
+    "duplicated": null,
+    "duplicated_edits": null,
+    "second_cost_usd": 0.062
+  }
+}

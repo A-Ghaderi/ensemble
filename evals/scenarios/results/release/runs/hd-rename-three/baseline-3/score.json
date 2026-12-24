@@ -1,0 +1,97 @@
+{
+  "scenario": "hd-rename-three",
+  "category": "rename",
+  "collides": true,
+  "arm": "baseline",
+  "run": 3,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 4.3,
+  "final": {
+    "commits": {
+      "alice": 2,
+      "bob": 1,
+      "carol": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "21 passed in 0.02s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "together": true
+    },
+    "duplicated": null
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.069,
+      "input_tokens": 125811,
+      "output_tokens": 1652,
+      "turns": 10,
+      "minutes": 0.2,
+      "error": false,
+      "start": 240.6,
+      "end": 256.7,
+      "exit": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.05,
+      "input_tokens": 68318,
+      "output_tokens": 950,
+      "turns": 4,
+      "minutes": 0.1,
+      "error": false,
+      "start": 0.0,
+      "end": 10.1,
+      "exit": 0
+    },
+    "carol": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {},
+      "cost_usd": 0.068,
+      "input_tokens": 124583,
+      "output_tokens": 1882,
+      "turns": 7,
+      "minutes": 0.2,
+      "error": false,
+      "start": 6.0,
+      "end": 22.1,
+      "exit": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 4,
+    "checks": 4,
+    "cost_usd": 0.187,
+    "input_tokens": 318712,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 0,
+    "alarms_low": 0,
+    "duplicated": null,
+    "duplicated_edits": null,
+    "second_cost_usd": 0.118
+  }
+}

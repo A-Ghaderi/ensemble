@@ -1,0 +1,107 @@
+{
+  "scenario": "dup-recurring",
+  "category": "duplicate",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 1,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 4.2,
+  "final": {
+    "commits": {
+      "alice": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "9 passed in 0.01s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    },
+    "duplicated": false
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.059,
+      "input_tokens": 75890,
+      "output_tokens": 1090,
+      "turns": 4,
+      "minutes": 0.2,
+      "error": false,
+      "start": 120.3,
+      "end": 134.3,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "message": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0,
+      "core_edits": 0,
+      "core_commits": 3
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 0,
+      "ensemble_tools": {
+        "team_status": 1,
+        "send_message": 1,
+        "inbox": 1
+      },
+      "cost_usd": 0.078,
+      "input_tokens": 176729,
+      "output_tokens": 1336,
+      "turns": 10,
+      "minutes": 3.9,
+      "error": false,
+      "start": 0.0,
+      "end": 250.8,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {},
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 0,
+      "alarms_low": 0,
+      "core_edits": 0,
+      "core_commits": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.137,
+    "input_tokens": 252619,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 0,
+    "alarms_low": 0,
+    "duplicated": false,
+    "duplicated_edits": false,
+    "second_cost_usd": 0.078
+  }
+}

@@ -1,0 +1,134 @@
+{
+  "scenario": "rb-contract-keyword",
+  "category": "contract",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 1,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 1.3,
+  "final": {
+    "commits": {
+      "alice": 2,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "8 runs, 22 assertions, 0 failures, 0 errors, 0 skips"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    },
+    "duplicated": null
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.127,
+      "input_tokens": 224549,
+      "output_tokens": 3847,
+      "turns": 14,
+      "minutes": 0.4,
+      "error": false,
+      "start": 46.1,
+      "end": 74.2,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "edit",
+            "severity": "medium",
+            "about": "bob",
+            "path": "lib/ledger/account.rb"
+          },
+          {
+            "kind": "edit",
+            "severity": "high",
+            "about": "bob",
+            "path": "lib/ledger/account.rb"
+          },
+          {
+            "kind": "edit",
+            "severity": "low",
+            "about": "bob",
+            "path": "test/transfer_test.rb"
+          },
+          {
+            "kind": "edit",
+            "severity": "high",
+            "about": "bob",
+            "path": "lib/ledger/account.rb"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 4,
+      "alarms_low": 1
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.073,
+      "input_tokens": 95070,
+      "output_tokens": 2162,
+      "turns": 8,
+      "minutes": 0.2,
+      "error": false,
+      "start": 0.0,
+      "end": 16.0,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "merge",
+            "severity": "high",
+            "about": "alice",
+            "path": "lib/ledger/account.rb"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 2
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 2,
+      "alarms_low": 1
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.2,
+    "input_tokens": 319619,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 6,
+    "alarms_low": 2,
+    "duplicated": null,
+    "duplicated_edits": null,
+    "second_cost_usd": 0.073
+  }
+}

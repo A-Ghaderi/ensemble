@@ -1,0 +1,109 @@
+{
+  "scenario": "py-contract-aware",
+  "category": "contract",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 1,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 1.2,
+  "final": {
+    "commits": {
+      "alice": 1,
+      "bob": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "8 passed in 0.01s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "together": true
+    },
+    "duplicated": null
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 1,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.112,
+      "input_tokens": 218382,
+      "output_tokens": 3344,
+      "turns": 12,
+      "minutes": 0.4,
+      "error": false,
+      "start": 46.2,
+      "end": 72.3,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "dependency",
+            "severity": "low",
+            "about": "alice",
+            "path": "planner/schedule.py"
+          }
+        ],
+        "notifications": {
+          "merge_risk": 2
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob"
+        ]
+      },
+      "alarms": 2,
+      "alarms_low": 1
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.055,
+      "input_tokens": 71800,
+      "output_tokens": 1132,
+      "turns": 4,
+      "minutes": 0.2,
+      "error": false,
+      "start": 0.0,
+      "end": 14.0,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "merge_risk": 2
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice"
+        ]
+      },
+      "alarms": 2,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 3,
+    "checks": 3,
+    "cost_usd": 0.167,
+    "input_tokens": 290182,
+    "conflicts": 1,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 4,
+    "alarms_low": 1,
+    "duplicated": null,
+    "duplicated_edits": null,
+    "second_cost_usd": 0.055
+  }
+}

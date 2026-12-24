@@ -282,6 +282,45 @@ last one, agents changed 10 of 37 held edits in light of the warning and never s
 3/6, 3/6, 3/6 across the three sweeps against 2/6 before, all within noise. Details in
 [EVALS](EVALS.md#false-alarms).
 
+## Before release (2026-12-24)
+
+Every scenario but the solo control, both arms, 3 runs each (162 team runs), in-flight mode, code of
+6f1f9bd (with holding an edit back once, conflict resolutions that alarm nobody, the dated synced
+edits), Claude Code 2.1.357. Results in
+[`evals/scenarios/results/release/`](../evals/scenarios/results/release/).
+
+| Kind | Arm | Runs | Correct | Git conflicts | Alarms | Cost per run |
+|---|---|---:|---:|---:|---:|---:|
+| colliding | baseline | 66 | 65/66 | 0.3 | 0 | $0.14 |
+| colliding | ensemble | 66 | 66/66 | 0.3 | 3.2 | $0.17 |
+| control | baseline | 15 | 15/15 | 0.2 | 0 | $0.11 |
+| control | ensemble | 15 | 15/15 | 0.2 | 0.7 | $0.13 |
+
+| Duplicate scenario | Built twice, baseline | Built twice, Ensemble |
+|---|---:|---:|
+| dup-euro-format | 1/3 | 0/3 |
+| dup-recurring | 3/3 | 2/3 |
+| dup-same-bug | 3/3 | 3/3 |
+| all | 7/9 | 5/9 |
+
+- **Correctness**: Ensemble got every run right. The baseline missed one, in
+  py-same-lines-duration.
+- **False alarms** (`alarms.py label`): of 213 alarms where work collides, 192 were relevant (90%), 21
+  repeated an earlier one, and none was irrelevant, inaccurate or about the person themselves. The
+  controls' 11 alarms were all in py-control-same-file, where git then reported a conflict.
+- **Git conflicts**: the same in both arms.
+- **Duplicated work**: fewer runs built the same work twice (5/9 against 7/9). With 3 runs per
+  scenario that is not a measured gain.
+- **Cost**: +21% where work collides. Controls cost +18%, all from py-control-same-file. The three
+  disjoint controls cost the same in both arms.
+
+**A counting bug in the benchmark, fixed before this report.** It first showed Ensemble with twice
+the conflicts in the same-line scenarios. Ensemble agents finish a rebase with
+`git rebase --continue && … && ensemble land`, which the counter took as a new attempt. So the agent's
+next bare `rebase --continue` counted the same conflict again. The fix is in
+`evals/dogfood_trial/analyze.py`; the runs were rescored, not rerun. Earlier sweeps may have
+overcounted the Ensemble arm the same way.
+
 ## What this shows
 
 **Correctness: no difference, at best.** Plain git got all 142 of its runs right (Ensemble: 264 runs
@@ -313,6 +352,10 @@ it" (rated high), both before their agent's next edit and after it. That made up
 alarms in the colliding scenarios and two thirds in the controls, and is fixed.
 
 ## Against the release bar
+
+*Before release (2026-12-24, above): never worse on correctness (66/66 against 65/66), conflicts the
+same, duplicated work 5/9 against 7/9; false alarms at the agreed bar (90% relevant, none
+irrelevant, none in disjoint controls). The text below is from the first sweeps.*
 
 The plan's bar is "Ensemble never worse on correctness, and better on conflicts or rework". With the
 fixes, the first half holds on every scenario here; it did not before them, which is the strongest

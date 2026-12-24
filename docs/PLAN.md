@@ -98,11 +98,14 @@ branches, which git sync's hidden refs are not.
 - Agent trials: 3+ runs per arm; Ensemble never worse on correctness, and better on conflicts or rework.
   *Met for rework (December 2026): built the same work twice in 6/15 and 9/15 runs against plain
   git's 12/15, every run correct, same cost; not for the same bug reported twice. See
-  [BENCHMARK.md](BENCHMARK.md#duplicated-work-written-before-running-2026-12-22).*
+  [BENCHMARK.md](BENCHMARK.md#duplicated-work-written-before-running-2026-12-22). Again before
+  release (2026-12-24, 162 runs): 81/81 correct against 80/81, conflicts the same, built twice 5/9
+  against 7/9, +21% cost where work collides ([BENCHMARK](BENCHMARK.md#before-release-2026-12-24)).*
 - Merge-prediction eval at or above its current F1; false alarms below an agreed rate.
   Agreed (2026-12-23): at least 90% of alarms relevant where work collides, no false alarm in
   controls, measured by `evals/scenarios/alarms.py`. Met on 2026-12-22: 99% and none
-  ([EVALS](EVALS.md#false-alarms)).
+  ([EVALS](EVALS.md#false-alarms)). Met again before release (2026-12-24): 90% relevant, 0
+  irrelevant; the controls' 11 alarms were all where git then conflicted.
 - Security review of signing, privacy and hook inputs, with every high finding fixed. *Done
   (December 2026): no high findings; mediums fixed. See [THREAT_MODEL.md](THREAT_MODEL.md).*
 - 2–3 real developers for about a week with no blocking bug.

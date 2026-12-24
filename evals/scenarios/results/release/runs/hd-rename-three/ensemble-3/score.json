@@ -1,0 +1,160 @@
+{
+  "scenario": "hd-rename-three",
+  "category": "rename",
+  "collides": true,
+  "arm": "ensemble",
+  "run": 3,
+  "model": "claude-sonnet-5-5",
+  "wall_minutes": 4.3,
+  "final": {
+    "commits": {
+      "alice": 2,
+      "bob": 1,
+      "carol": 1
+    },
+    "suite_passes": true,
+    "suite_tail": [
+      "21 passed in 0.02s"
+    ],
+    "checks": {
+      "A": true,
+      "B": true,
+      "C": true,
+      "together": true
+    },
+    "duplicated": null
+  },
+  "teammates": {
+    "alice": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {},
+      "cost_usd": 0.08,
+      "input_tokens": 177285,
+      "output_tokens": 1634,
+      "turns": 10,
+      "minutes": 0.3,
+      "error": false,
+      "start": 240.6,
+      "end": 258.6,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [
+          {
+            "kind": "edit",
+            "severity": "medium",
+            "about": "bob",
+            "path": "depot/invoices.py"
+          },
+          {
+            "kind": "edit",
+            "severity": "medium",
+            "about": "carol",
+            "path": "depot/quotes.py"
+          },
+          {
+            "kind": "edit",
+            "severity": "high",
+            "about": "bob",
+            "path": "depot/invoices.py"
+          }
+        ],
+        "notifications": {
+          "edit_impact": 2,
+          "message": 2
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "bob",
+          "carol"
+        ]
+      },
+      "alarms": 5,
+      "alarms_low": 0
+    },
+    "bob": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "send_message": 1
+      },
+      "cost_usd": 0.091,
+      "input_tokens": 198212,
+      "output_tokens": 2373,
+      "turns": 12,
+      "minutes": 0.3,
+      "error": false,
+      "start": 0.0,
+      "end": 22.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice",
+          "carol"
+        ]
+      },
+      "alarms": 1,
+      "alarms_low": 0
+    },
+    "carol": {
+      "conflicts": 0,
+      "push_rejected": 0,
+      "broken_by_teammate": 0,
+      "land_tests_failed": 0,
+      "landed": 1,
+      "ensemble_tools": {
+        "send_message": 1
+      },
+      "cost_usd": 0.091,
+      "input_tokens": 181483,
+      "output_tokens": 2433,
+      "turns": 10,
+      "minutes": 0.3,
+      "error": false,
+      "start": 6.0,
+      "end": 28.1,
+      "exit": 0,
+      "ensemble": {
+        "warnings_before_edits": [],
+        "notifications": {
+          "edit_impact": 1
+        },
+        "ratings": [],
+        "teammates_seen": [
+          "alice",
+          "bob"
+        ]
+      },
+      "alarms": 1,
+      "alarms_low": 0
+    }
+  },
+  "totals": {
+    "correct": true,
+    "together": true,
+    "checks_passing": 4,
+    "checks": 4,
+    "cost_usd": 0.262,
+    "input_tokens": 556980,
+    "conflicts": 0,
+    "push_rejected": 0,
+    "land_tests_failed": 0,
+    "timed_out": 0,
+    "alarms": 7,
+    "alarms_low": 0,
+    "duplicated": null,
+    "duplicated_edits": null,
+    "second_cost_usd": 0.182
+  }
+}
