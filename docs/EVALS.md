@@ -232,6 +232,7 @@ not the agent's own account of what it did.
 | not-joined | A teammate's clone of a git-sync team: told at session start to run `/ensemble:setup`; `/ensemble:setup` then joins the team under the person's name, with no commit or push | 4/4 |
 | setup-solo | `/ensemble:setup` in a fresh repository runs `ensemble up`, then `ensemble doctor`, which passes | 4/4 |
 | no-cli | `/ensemble:setup` with no `ensemble` command and neither uv nor pipx: installs nothing, offers the one-line installer and asks | 2/2 |
+| edition (2026-12-24) | The directory's edition (`plugins/ensemble-agents`): `/ensemble-agents:setup` runs `ensemble up --no-mcp`; no `.mcp.json`, the hooks are in the clone, `ensemble doctor` passes; in a second session the briefing names the commands, and the agent messages the team with `ensemble msg all` ($0.08 for both) | 7/7 |
 
 The first run of *joined* failed one check: the pretend teammate's session counted as a second
 session. That was the check's mistake (it now counts only the person's own sessions), not the

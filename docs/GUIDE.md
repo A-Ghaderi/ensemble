@@ -33,6 +33,15 @@ The `ensemble` tools (declare intent, message a teammate, …) come from the rep
 which `ensemble up` writes, so they appear only where Ensemble is set up. The plugin doesn't add an
 MCP server to every project.
 
+**Without the MCP server.** `ensemble up --no-mcp` gives this clone's agents (Claude Code, Codex,
+Gemini CLI, Cursor) no Ensemble MCP server, and takes ours out where it was. A config file the team
+committed is left alone. The hooks still brief, warn and hold; at session start the agent is told the
+command for each tool (`ensemble intent`, `ensemble msg`, `ensemble intent-done`, `ensemble decide`).
+The choice is remembered in the clone's git config, so a later `ensemble up` keeps it, and
+`ensemble up --mcp` turns the server back on. The directory edition of the plugin
+(`plugins/ensemble-agents`) sets up this way: Claude's plugin directory takes no plugin that leads to
+a local MCP server, except from Verified organizations.
+
 **Nothing runs twice.** With the plugin enabled, `ensemble up` writes no hooks to
 `.claude/settings.local.json`, only `.mcp.json`. A clone that already has Ensemble hooks in its own
 settings (from before the plugin, or committed by a team server's `--scope project`) keeps them, and

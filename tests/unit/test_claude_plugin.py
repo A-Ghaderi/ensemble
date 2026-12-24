@@ -475,3 +475,11 @@ def test_the_directory_edition_has_the_plugins_skills_and_nothing_that_runs():
         assert "/ensemble:" not in text, path  # its skills are /ensemble-agents:…
         assert "git+https" not in text, path  # nothing that changes where code comes from
         assert "| sh" not in text, path
+        # nor any MCP server it doesn't declare (2026-12-24): its setup runs `ensemble up --no-mcp`
+        assert "mcp" not in text.replace("--no-mcp", "").lower(), path
+        assert ".codex/config.toml" not in text, path
+    setup = (EDITION / "skills" / "setup" / "SKILL.md").read_text(encoding="utf-8")
+    runs = re.findall(r"`ensemble up [^`]*`", setup)  # with options: what it runs ("`ensemble up` wrote" is not)
+    assert len(runs) >= 5, runs
+    assert all("--no-mcp" in run for run in runs), runs
+    assert not re.search(r"(?i)run `ensemble up`|: `ensemble up`", setup)

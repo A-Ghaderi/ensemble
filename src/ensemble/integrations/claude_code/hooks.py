@@ -223,6 +223,17 @@ def edit_target(ctx: HookContext) -> EditTarget | None:
     return EditTarget(tool, rel, absolute, tool_input)
 
 
+CLI_TOOLS: Final = (
+    "This checkout has no Ensemble MCP tools (set up with `ensemble up --no-mcp`): where the protocol below or "
+    'a warning names a tool, run its command in the shell. declare_intent: `ensemble intent "TITLE" --scope '
+    'GLOB... --desc "..."`; send_message and request_handoff: `ensemble msg NAME "..."` (NAME or all); '
+    'complete_intent: `ensemble intent-done ID --note "..."` (`ensemble intents` lists them); '
+    'record_decision: `ensemble decide "TITLE" --body "..."`; inbox: `ensemble inbox`; team_status: '
+    "`ensemble status`."
+)
+"""Added to the briefing of a clone without the MCP server: the tools the server's texts name, as commands."""
+
+
 # --------------------------------------------------------------------------- handlers
 
 
@@ -238,6 +249,10 @@ def on_session_start(ctx: HookContext) -> HookOutput | None:
             f"with their repository's name: `{ctx.cfg.repo}/…` is this checkout (give tools paths without "
             "that prefix), anything else is another repository's work, which you can only coordinate on."
         )
+    from .installer import mcp_wanted  # noqa: PLC0415 (only here: every other hook stays without it)
+
+    if not mcp_wanted(ctx.root):  # first: a long briefing is clipped at the end
+        briefing = CLI_TOOLS + "\n\n" + briefing
     return context_output(ctx.event, briefing)
 
 

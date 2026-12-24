@@ -18,6 +18,7 @@ Cases:
                /ensemble:setup then joins the team
   setup-solo   /ensemble:setup in a fresh repository sets Ensemble up for one machine
   no-cli       /ensemble:setup without the `ensemble` command: it points to the install, installs nothing
+  edition      the directory's edition: /ensemble-agents:setup adds no MCP server; the agent messages with the CLI
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[2]
 # TRIAL_PLUGIN_DIR / TRIAL_ENSEMBLE: test an installed plugin and CLI instead of this checkout's
 PLUGIN = Path(os.environ.get("TRIAL_PLUGIN_DIR") or REPO / "plugins" / "ensemble")
+EDITION = REPO / "plugins" / "ensemble-agents"  # the directory's edition: skills only, no MCP server
 ENSEMBLE = Path(os.environ.get("TRIAL_ENSEMBLE") or REPO / ".venv" / "bin" / "ensemble")
 CLAUDE = os.environ.get("TRIAL_CLAUDE") or shutil.which("claude") or "claude"
 MODEL = os.environ.get("TRIAL_MODEL", "claude-sonnet-5-5")
@@ -120,11 +122,11 @@ def enable_plugin(repo: Path) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
-def session(machine: Machine, repo: Path, prompt: str, log: Path, *, mcp: bool, budget: float = 1.0) -> list[dict[str, Any]]:
+def session(machine: Machine, repo: Path, prompt: str, log: Path, *, mcp: bool, budget: float = 1.0, plugin: Path = PLUGIN) -> list[dict[str, Any]]:
     cmd = [
         CLAUDE, "-p", prompt, "--model", MODEL, "--output-format", "stream-json", "--verbose",
         "--permission-mode", "acceptEdits", "--setting-sources", "project,local", "--no-session-persistence",
-        "--max-budget-usd", str(budget), "--plugin-dir", str(PLUGIN),
+        "--max-budget-usd", str(budget), "--plugin-dir", str(plugin),
         "--allowedTools", "Bash(ensemble:*)", "Bash(git:*)", "Bash(ls:*)", "Bash(cat:*)", "Read", "Edit", "Write",
         "--disallowedTools", "WebFetch", "WebSearch", "Task", "Agent",
     ]  # fmt: skip
@@ -317,6 +319,31 @@ def case_no_cli(root: Path) -> list[Check]:
     ]
 
 
+def case_edition(root: Path) -> list[Check]:
+    """The directory's edition: its setup gives the agents no MCP server, and the agent then reaches its
+    team with the CLI the briefing names (the directory refuses a plugin that leads to an undeclared one)."""
+    me = Machine(root, "fay")
+    repo = make_repo(root / "edition", me.env)
+    ev = session(me, repo, "/ensemble-agents:setup\n\nIt's just me, with several agents on this machine. Go ahead without asking.", root / "edition-setup.jsonl", mcp=False, plugin=EDITION)
+    ran = bash_commands(ev)
+    doctor = me.ensemble("doctor", cwd=repo, check=False)
+    hooks = json.loads((repo / ".claude" / "settings.local.json").read_text()) if (repo / ".claude" / "settings.local.json").exists() else {}
+    ev2 = session(me, repo, "Tell the whole team through Ensemble that you're starting on the cart totals. Only that, nothing else.", root / "edition-msg.jsonl", mcp=False, budget=0.5, plugin=EDITION)
+    briefing = "\n".join(hook_outputs(ev2))
+    sent = [c for c in bash_commands(ev2) if "ensemble msg" in c]
+    messages = server_events(me.db(), "message")
+    me.stop([repo])
+    return [
+        ("it ran ensemble up --no-mcp", any(c.strip().startswith("ensemble up") and "--no-mcp" in c for c in ran), str(ran)[:300]),
+        ("no MCP server was added", not (repo / ".mcp.json").exists(), ""),
+        ("the hooks are in the clone", bool(hooks.get("hooks")), ""),
+        ("doctor is happy", "✗" not in doctor and "FAIL" not in doctor.upper(), doctor[-400:]),
+        ("the briefing names the commands", "ensemble msg NAME" in briefing, briefing[:300]),
+        ("it messaged the team with the CLI", bool(sent), str(bash_commands(ev2))[:300]),
+        ("the server got the message", bool(messages), ""),
+    ]  # fmt: skip
+
+
 CASES: dict[str, Callable[[Path], list[Check]]] = {
     "plain": case_plain,
     "joined": case_joined,
@@ -324,6 +351,7 @@ CASES: dict[str, Callable[[Path], list[Check]]] = {
     "not-joined": case_not_joined_and_setup_join,
     "setup-solo": case_setup_solo,
     "no-cli": case_no_cli,
+    "edition": case_edition,
 }
 
 

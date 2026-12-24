@@ -14,8 +14,8 @@ it one at a time. Everyone keeps their own agent, editor and git workflow.
    [Get started](https://github.com/A-Ghaderi/ensemble#get-started) (Python 3.10 or newer; nothing is
    installed system-wide).
 2. In your repository, run `/ensemble-agents:setup`. It starts a team, joins your team's, or repairs the
-   setup, and writes Ensemble's hooks and tools into the repository. It commits or pushes nothing
-   without asking.
+   setup, and writes Ensemble's hooks into the repository. It commits or pushes nothing without
+   asking.
 3. Start a new Claude Code session, so it loads them.
 
 ## Skills
@@ -27,10 +27,11 @@ it one at a time. Everyone keeps their own agent, editor and git workflow.
 | `/ensemble-agents:land` | Land your commits one teammate at a time: rebase, run the tests, push. |
 | `/ensemble-agents:demo` | A pretend teammate shows what your agent will be told. |
 
-This plugin is the skills alone: it has no hooks, scripts or servers of its own. The briefing and the
-warnings before edits come from the hooks that `ensemble up` writes into the repository's
-`.claude/settings.local.json`, and the agent's tools for messaging teammates from its `.mcp.json`. They
-are active only in repositories you set up, and `ensemble uninstall --all` removes them.
+This plugin is the skills alone: it has no hooks, scripts or servers of its own, and it adds none. The
+briefing and the warnings before edits come from the hooks that `ensemble up` writes into the
+repository's `.claude/settings.local.json`. The agent messages teammates and declares its work by running
+the `ensemble` command (`ensemble msg`, `ensemble intent`). The hooks are active only in repositories
+you set up, and `ensemble uninstall --all` removes them.
 
 ## What it runs, sends and fetches
 
@@ -56,5 +57,4 @@ are active only in repositories you set up, and `ensemble uninstall --all` remov
 beta software: issues are welcome on [GitHub](https://github.com/A-Ghaderi/ensemble/issues).
 
 This folder is made for Claude's plugin directory: its skills are generated from
-`plugins/ensemble/skills` by `scripts/directory_plugin.py`. The full plugin, with hooks, is in
-`plugins/ensemble` (`/plugin marketplace add A-Ghaderi/ensemble`).
+`plugins/ensemble/skills` by `scripts/directory_plugin.py`.

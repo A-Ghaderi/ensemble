@@ -275,3 +275,36 @@ def test_hooks_of_an_older_ensemble_are_seen_and_refreshed(tmp_path):
     assert state.hooked
     installer.install(str(tmp_path), "local")
     assert installer.inspect(str(tmp_path)).outdated == ()
+
+
+def test_without_mcp_our_server_leaves_the_clone_but_never_a_file_the_team_shares(tmp_path):
+    """`ensemble up --no-mcp`: hooks only. Ours goes from an untracked .mcp.json (the user's servers stay);
+    a committed one is the team's, and editing it would take the server from everyone on their next commit."""
+    from ensemble.integrations.agents import installer as agents
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    root = str(tmp_path)
+    mine = {"mcpServers": {"other": {"command": "other-server"}}}
+    (tmp_path / ".mcp.json").write_text(json.dumps(mine))
+    installer.install(root, "local")
+    assert installer.inspect(root).mcp_registered
+    installer.set_mcp_wanted(root, False)
+    report = installer.install(root, "local")
+    assert report.mcp_changed
+    assert json.loads((tmp_path / ".mcp.json").read_text()) == mine
+    state = installer.inspect(root)
+    assert state.hooked
+    assert state.mcp_ready
+    assert not state.mcp_wanted
+
+    installer.set_mcp_wanted(root, True)
+    installer.install(root, "local")
+    agents.install(root, "cursor")
+    subprocess.run(["git", "add", ".mcp.json", ".cursor/mcp.json"], cwd=tmp_path, check=True)
+    committed = (tmp_path / ".mcp.json").read_text()
+    installer.set_mcp_wanted(root, False)
+    assert not installer.install(root, "local").mcp_changed
+    agents.install(root, "cursor")
+    assert (tmp_path / ".mcp.json").read_text() == committed
+    assert agents.has_mcp(root, "cursor")
+    assert installer.uninstall(root).mcp_path  # removing Ensemble altogether still takes it out

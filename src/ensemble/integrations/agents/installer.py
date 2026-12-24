@@ -28,8 +28,10 @@ from ..claude_code.installer import (
     MCP_SERVER_NAME,
     SettingsFileError,
     launcher,
+    mcp_wanted,
     read_json_object,
     remember_interpreter,
+    tracked,
     write_json_object,
 )
 
@@ -208,6 +210,17 @@ def has_codex_mcp(root: str) -> bool:
     return _CODEX_TABLE in _read(os.path.join(root, FILES["codex"][1])).splitlines()
 
 
+def has_mcp(root: str, agent: str) -> bool:
+    """Whether *agent*'s config in *root* has Ensemble's MCP server."""
+    if agent == "codex":
+        return has_codex_mcp(root)
+    try:
+        servers = read_json_object(os.path.join(root, FILES[agent][1])).get("mcpServers")
+    except SettingsFileError:
+        return False
+    return isinstance(servers, Mapping) and MCP_SERVER_NAME in servers
+
+
 def with_codex_mcp(text: str) -> str:
     block = codex_mcp_block()
     if _TABLE_RE.search(text):
@@ -264,12 +277,18 @@ def codex_plugin_enabled(codex_home: str | None = None) -> bool:
 
 def install(root: str, agent: str, *, hooks: bool = True) -> AgentInstall:
     """Install (or refresh) our hooks and MCP server for *agent*. Idempotent. Without *hooks* (an agent
-    whose Ensemble plugin brings them), only the MCP server."""
+    whose Ensemble plugin brings them), only the MCP server. A clone set up with ``--no-mcp`` gets no MCP
+    server, and loses ours if it had one."""
     if agent not in AGENTS:
         raise ValueError(f"agent must be one of {', '.join(AGENTS)}")
     remember_interpreter(root)
     hooks_rel, mcp_rel = FILES[agent]
     hooks_path, mcp_path = os.path.join(root, hooks_rel), os.path.join(root, mcp_rel)
+    if not mcp_wanted(root):
+        if hooks:
+            write_json_object(hooks_path, with_hooks(agent, read_json_object(hooks_path)))
+        remove_mcp(root, agent, shared=False)
+        return AgentInstall(agent, hooks_path, mcp_path)
     config = with_hooks(agent, read_json_object(hooks_path)) if hooks else read_json_object(hooks_path)
     if agent == "gemini":
         servers = _mapping(config.get("mcpServers"))
@@ -287,20 +306,38 @@ def install(root: str, agent: str, *, hooks: bool = True) -> AgentInstall:
 
 def uninstall(root: str, agent: str) -> list[str]:
     """Remove our hooks and MCP server for *agent*; the files changed."""
-    hooks_rel, mcp_rel = FILES[agent]
     changed: list[str] = []
-    hooks_path, mcp_path = os.path.join(root, hooks_rel), os.path.join(root, mcp_rel)
+    hooks_path = os.path.join(root, FILES[agent][0])
     if os.path.exists(hooks_path):
         config, removed = without_hooks(agent, read_json_object(hooks_path))
-        servers = config.get("mcpServers")
-        if agent == "gemini" and isinstance(servers, Mapping) and MCP_SERVER_NAME in servers:
-            rest = {k: v for k, v in servers.items() if k != MCP_SERVER_NAME}
-            config = {k: v for k, v in config.items() if k != "mcpServers"} | ({"mcpServers": rest} if rest else {})
-            removed = True
         if removed:
             _replace_or_remove(hooks_path, config)
             changed.append(hooks_path)
-    if agent == "codex" and os.path.exists(mcp_path):
+    return sorted({*changed, *remove_mcp(root, agent)})
+
+
+def _without_gemini_mcp(config: Mapping[str, Any]) -> JsonObject | None:
+    """Gemini's settings without our MCP server, or ``None`` if it has none."""
+    servers = config.get("mcpServers")
+    if not (isinstance(servers, Mapping) and MCP_SERVER_NAME in servers):
+        return None
+    rest = {k: v for k, v in servers.items() if k != MCP_SERVER_NAME}
+    return {k: v for k, v in config.items() if k != "mcpServers"} | ({"mcpServers": rest} if rest else {})
+
+
+def remove_mcp(root: str, agent: str, *, shared: bool = True) -> list[str]:
+    """Take our MCP server out of *agent*'s config; the files changed. Without *shared*, a config git
+    tracks (the team's) is left alone."""
+    changed: list[str] = []
+    mcp_path = os.path.join(root, FILES[agent][1])
+    if not shared and tracked(root, FILES[agent][1]):
+        return changed
+    if agent == "gemini" and os.path.exists(mcp_path):
+        config = _without_gemini_mcp(read_json_object(mcp_path))
+        if config is not None:
+            _replace_or_remove(mcp_path, config)
+            changed.append(mcp_path)
+    elif agent == "codex" and os.path.exists(mcp_path):
         text = _read(mcp_path)
         stripped = without_codex_mcp(text)
         if stripped != text:

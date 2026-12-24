@@ -111,6 +111,13 @@ def register(r: Registry) -> None:
         action="store_true",
         help="with --git-sync: sync even though anyone can read the remote (they could read what is shared)",
     )
+    p.add_argument(
+        "--mcp",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="--no-mcp: give the agents no Ensemble MCP server; hooks still brief and warn them, and they "
+        "message and declare work with the CLI (ensemble msg, ensemble intent). Remembered for this clone",
+    )
     r.add("down", down, "stop the local server `ensemble up` started (and remove its login service)")
 
 
@@ -406,12 +413,21 @@ def set_up_other_agents(root: str, agents: list[str], managed: bool) -> list[str
     a team's: it is left alone, with how to add Ensemble to it.
     """
     present = set(agent_installer.installed(root))
+    wanted = installer.mcp_wanted(root)
     ready: list[str] = []
     for agent in agents:
         if agent in present:
+            if not wanted:
+                agent_installer.remove_mcp(root, agent, shared=False)
+            elif not agent_installer.has_mcp(root, agent):  # turned back on (--mcp)
+                agent_installer.install(root, agent)
             ready.append(agent)
             continue
         name = agent_installer.NAMES[agent]
+        if agent == "codex" and agent_installer.codex_plugin_enabled() and not wanted:
+            done(f"{name}: hooks come from the Ensemble plugin (no MCP server: --no-mcp)")
+            ready.append(agent)
+            continue
         if agent == "codex" and agent_installer.codex_plugin_enabled():
             # the plugin brings the hooks; the MCP server is per repository
             mcp = agent_installer.FILES[agent][1]
@@ -651,10 +667,13 @@ def up(a: argparse.Namespace) -> int:
         elif a.service:
             install_service(port)
 
+    if a.mcp is not None:
+        installer.set_mcp_wanted(root, a.mcp)
     state = installer.inspect(root)
     mcp_existed = os.path.exists(installer.mcp_path(root))
     stale = "local" in state.outdated  # hooks of an older Ensemble (committed ones: `doctor` says so)
-    if not state.hooked or not state.mcp_registered or stale:
+    unwanted = state.mcp_registered and not state.mcp_wanted  # just turned off: take ours out
+    if not state.hooked or not state.mcp_ready or stale or unwanted:
         scope: installer.Scope = a.scope or ("local" if managed else "project")
         if stale and not a.scope:
             scope = "local"
@@ -662,19 +681,26 @@ def up(a: argparse.Namespace) -> int:
         hooks_written = (not state.hooked or stale) and not report.plugin
         what = [
             f"Claude Code hooks ({os.path.relpath(report.settings_path, root)})" if hooks_written else "",
-            "the MCP server entry (.mcp.json)" if not state.mcp_registered else "",
+            "the MCP server entry (.mcp.json)" if not state.mcp_ready else "",
         ]
+        if unwanted:
+            done("Removed Ensemble's MCP server (--no-mcp): agents use the CLI instead")
+        elif not state.mcp_wanted:
+            done("No MCP server (--no-mcp): agents message and declare work with the CLI")
         if any(what):
-            verb = "Updated" if stale and state.mcp_registered else "Repaired"
+            verb = "Updated" if stale and state.mcp_ready else "Repaired"
             done(
                 f"{'Installed' if not (state.hooked or state.mcp_registered) else verb} "
                 + " and ".join(w for w in what if w)
             )
         if report.plugin:
             done("Claude Code hooks come from the Ensemble plugin")
-    else:
+    elif state.mcp_wanted:
         done("Claude Code hooks and MCP server already installed")
-    warn_without_mcp()
+    else:
+        done("Claude Code hooks already installed (no MCP server: --no-mcp)")
+    if state.mcp_wanted:
+        warn_without_mcp()
     if managed:  # one machine: nothing for git to show or commit (but team.json, with git sync)
         folder = ".ensemble/config.json" if git_sync else ".ensemble/"
         hidden = [folder, ".claude/settings.local.json"] + ([] if mcp_existed else [".mcp.json"])
@@ -724,7 +750,7 @@ def up(a: argparse.Namespace) -> int:
             out(style.dim("  (this server is reachable from this machine only; see docs/DEPLOYMENT.md to share it)"))
     elif join_line:
         out(f"  for teammates:  {style.cyan(join_line)}")
-        shared = [".ensemble/config.json", ".claude/settings.json", ".mcp.json"]
-        shared += sorted({f for agent in others for f in agent_installer.FILES[agent]})
+        shared = [".ensemble/config.json", ".claude/settings.json"] + ([".mcp.json"] if state.mcp_wanted else [])
+        shared += sorted({f for agent in others for f in agent_installer.FILES[agent][: 2 if state.mcp_wanted else 1]})
         out(style.dim(f"  commit {', '.join(shared)} so teammates get them"))
     return 0

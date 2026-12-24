@@ -302,6 +302,53 @@ def test_up_with_the_codex_plugin_writes_only_codexs_mcp_server(tmp_path, monkey
 
 
 @pytest.mark.skipif(not HAS_GIT, reason="git not installed")
+def test_up_without_mcp_gives_no_agent_an_mcp_server_and_remembers_it(tmp_path, monkeypatch, capsys):
+    """Claude's plugin directory takes no plugin that adds an undeclared local MCP server (2026-12-24): its
+    edition sets up with --no-mcp, and the hooks alone brief and warn."""
+    from ensemble.integrations.agents import installer as agents
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    repo = tmp_path / "app"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Ada"], cwd=repo, check=True)
+    monkeypatch.chdir(repo)
+    port = _free_port()
+    every = ["codex", "gemini", "cursor"]
+    try:
+        assert cli.main(["up", "--port", str(port), "--no-mcp", "--agents", ",".join(every)]) == 0
+        assert "No MCP server (--no-mcp)" in capsys.readouterr().out
+        state = installer.inspect(str(repo))
+        assert state.hooked
+        assert not state.mcp_registered
+        assert state.mcp_ready
+        assert not (repo / ".mcp.json").exists()
+        assert sorted(agents.installed(str(repo))) == sorted(every)
+        assert not any(agents.has_mcp(str(repo), agent) for agent in every)
+        assert cli.main(["doctor"]) == 0
+        assert "no MCP server (set up with --no-mcp)" in capsys.readouterr().out
+
+        assert cli.main(["up", "--port", str(port), "--agents", ",".join(every)]) == 0  # a repair keeps it off
+        assert not (repo / ".mcp.json").exists()
+        assert not any(agents.has_mcp(str(repo), agent) for agent in every)
+
+        assert cli.main(["up", "--port", str(port), "--mcp", "--agents", ",".join(every)]) == 0
+        assert installer.inspect(str(repo)).mcp_registered
+        assert all(agents.has_mcp(str(repo), agent) for agent in every)
+        assert cli.main(["up", "--port", str(port), "--no-mcp", "--agents", ",".join(every)]) == 0  # and off again
+        assert "Removed Ensemble's MCP server" in capsys.readouterr().out
+        assert not (repo / ".mcp.json").exists()
+        assert not any(agents.has_mcp(str(repo), agent) for agent in every)
+        assert sorted(agents.installed(str(repo))) == sorted(every)  # the hooks stay
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True, check=True)
+        assert status.stdout == ""
+    finally:
+        cli.main(["down"])
+
+
+@pytest.mark.skipif(not HAS_GIT, reason="git not installed")
 def test_up_takes_a_plain_repo_to_a_working_project_and_is_idempotent(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))

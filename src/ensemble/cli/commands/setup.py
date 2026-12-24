@@ -139,7 +139,7 @@ def join(a: argparse.Namespace) -> int:
     done(f"Repo config: {os.path.relpath(path)}; your token: {credentials_path()}")
     warn_without_mcp()
     state = installer.inspect(root)
-    if state.hooked and state.mcp_registered:
+    if state.hooked and state.mcp_ready:
         out(f"Hooks are already set up in this repo. Check: {style.cyan(me() + ' doctor')}; then start Claude Code.")
     else:
         out(f"Next: {style.cyan(me() + ' install')} (once per clone), then start Claude Code as usual.")
@@ -178,7 +178,7 @@ def login(a: argparse.Namespace) -> int:
     done(f"Signed in to {style.bold(res['project']['name'])} as {style.bold(res['member']['name'])}")
     out(style.dim("A token from an earlier login on another machine stops working now: log in there again."))
     state = installer.inspect(root)
-    if state.hooked and state.mcp_registered:
+    if state.hooked and state.mcp_ready:
         out(f"Hooks are already set up in this repo. Check: {style.cyan(me() + ' doctor')}; then start your agent.")
     else:
         out(f"Next: {style.cyan(me() + ' install')} (once per clone), then start your agent.")
@@ -208,7 +208,11 @@ def install(a: argparse.Namespace) -> int:
         target = installer.SETTINGS_FILES[report.scope]
         done(f"Removed Ensemble hooks from {os.path.relpath(report.moved_from)} (now in {target})")
     mcp = os.path.relpath(report.mcp_path)
-    if report.mcp_changed:
+    wanted = installer.mcp_wanted(root)
+    if not wanted:
+        removed = f": removed ours from {mcp}" if report.mcp_changed else ""
+        done(f"No MCP server (this clone was set up with --no-mcp){removed}")
+    elif report.mcp_changed:
         done(f"Registered MCP server '{installer.MCP_SERVER_NAME}' in {mcp}")
     else:
         done(f"MCP server '{installer.MCP_SERVER_NAME}' already in {mcp}")
@@ -218,7 +222,8 @@ def install(a: argparse.Namespace) -> int:
         out(style.yellow("! Kept your own status line; add `ensemble statusline` to it to show team status."))
     if not load_config(root).complete:
         out(style.yellow("! This repo has no Ensemble credentials yet; hooks stay silent until you `ensemble join`."))
-    warn_without_mcp()
+    if wanted:
+        warn_without_mcp()
     return 0
 
 
@@ -230,11 +235,16 @@ def _install_agent(root: str, agent: str) -> int:
     report = agent_installer.install(root, agent)
     name = AGENT_NAMES[agent]
     done(f"Installed {name} hooks in {os.path.relpath(report.hooks_path)}")
-    done(f"Registered MCP server '{installer.MCP_SERVER_NAME}' in {os.path.relpath(report.mcp_path)}")
+    wanted = installer.mcp_wanted(root)
+    if wanted:
+        done(f"Registered MCP server '{installer.MCP_SERVER_NAME}' in {os.path.relpath(report.mcp_path)}")
+    else:
+        done("No MCP server (this clone was set up with --no-mcp)")
     out(style.dim(AGENT_NOTES[agent]))
     if not load_config(root).complete:
         out(style.yellow("! This repo has no Ensemble credentials yet; hooks stay silent until you `ensemble join`."))
-    warn_without_mcp()
+    if wanted:
+        warn_without_mcp()
     return 0
 
 
@@ -403,11 +413,14 @@ def doctor(_: argparse.Namespace) -> int:
     for scope in state.outdated:  # an older Ensemble's hooks: e.g. no check before shell commands write files
         fix = "ensemble install --scope project, then commit the file" if scope == "project" else repair
         check(False, f"Claude Code hooks ({scope}) are from an older Ensemble", fix)
-    check(
-        state.mcp_registered,
-        "MCP server entry in .mcp.json" + ("" if state.mcp_registered else _mcp_problem(root)),
-        repair,
-    )
+    if state.mcp_wanted:
+        check(
+            state.mcp_registered,
+            "MCP server entry in .mcp.json" + ("" if state.mcp_registered else _mcp_problem(root)),
+            repair,
+        )
+    else:
+        check(True, "no MCP server (set up with --no-mcp): agents use `ensemble msg` and `ensemble intent`")
     if "project" in state.hook_events or state.mcp_registered or state.plugin:
         recorded = installer.recorded_interpreter(root)
         on_path = shutil.which("ensemble")

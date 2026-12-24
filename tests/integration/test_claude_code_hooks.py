@@ -189,6 +189,21 @@ def test_an_agent_that_declares_nothing_still_shows_its_work(team):
     assert "Use Decimal for the tax computation" in briefing
 
 
+def test_a_checkout_without_the_mcp_server_is_told_the_commands_instead(team):
+    """The server's texts name its MCP tools (`send_message`, …): set up with --no-mcp, the briefing maps
+    them to the CLI, and only there."""
+    from ensemble.integrations.claude_code import installer
+
+    alice, bob, _ = team
+    subprocess.run(["git", "init", "-q"], cwd=alice.repo, check=True, capture_output=True)
+    assert hooks.CLI_TOOLS not in context_of(alice.hook("session-start", {"source": "startup"}))
+    installer.set_mcp_wanted(str(alice.repo), False)
+    assert hooks.CLI_TOOLS in context_of(alice.hook("session-start", {"source": "startup"}))
+    assert hooks.CLI_TOOLS not in context_of(bob.hook("session-start", {"source": "startup"}))
+    installer.set_mcp_wanted(str(alice.repo), True)
+    assert hooks.CLI_TOOLS not in context_of(alice.hook("session-start", {"source": "startup"}))
+
+
 def test_pre_tool_use_ignores_paths_outside_repo_and_git_dir(team, tmp_path):
     alice, _, _ = team
     for path in (tmp_path / "elsewhere.py", alice.repo / ".git" / "config"):

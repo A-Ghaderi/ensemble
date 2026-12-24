@@ -10,6 +10,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   and scripts only from Verified organizations and has a connector named `ensemble`. It is the four
   skills alone (`/ensemble-agents:setup`, …), generated from the plugin's by
   `scripts/directory_plugin.py`; `ensemble up` writes the hooks into each repository for its users.
+- `ensemble up --no-mcp`: no agent in the clone gets Ensemble's MCP server (ours is removed where it was,
+  but never from a file the team committed). The hooks still brief, warn and hold, and the session's
+  briefing names the command for each tool (`ensemble msg`, `ensemble intent`, …). Remembered in the
+  clone's git config; `--mcp` turns it back on. The directory edition sets up this way, because Claude's
+  plugin directory refuses a plugin that leads to a local MCP server it doesn't declare.
 
 ### Changed
 - `/ensemble:setup` no longer installs the `ensemble` command: when it's missing, it points to the

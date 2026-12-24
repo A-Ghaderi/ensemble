@@ -12,6 +12,7 @@ of printing so any front end (the CLI today) decides how to present the outcome.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import os
 import sys
@@ -36,6 +37,9 @@ ALL_TOOLS: Final = "*"
 HOOK_MARKER: Final = "ensemble hook"
 MCP_INSTALL_HINT: Final = "pip install 'ensemble-agents[mcp]' (into the same install as the ensemble command)"
 PYTHON_KEY: Final = "ensemble.python"
+MCP_KEY: Final = "ensemble.mcp"
+"""Set to ``false`` by ``ensemble up --no-mcp``: no agent in this clone gets Ensemble's MCP server, and the
+agents use the CLI (``ensemble msg``, ``ensemble intent``) instead. Read by the installers and the hooks."""
 """Git config key (per clone, never committed) naming the interpreter Ensemble is installed in."""
 PLUGIN_NAME: Final = "ensemble"
 """The Claude Code plugin (``plugins/ensemble``), installed as ``ensemble@<marketplace>``. When it is
@@ -337,6 +341,13 @@ class InstallState:
     """The Ensemble Claude Code plugin is enabled for this clone (it brings the hooks)."""
     outdated: tuple[Scope, ...] = ()
     """Scopes whose Ensemble hooks differ from what this version installs (an older matcher, say)."""
+    mcp_wanted: bool = True
+    """False after ``ensemble up --no-mcp``: no MCP server is the setup, not a fault."""
+
+    @property
+    def mcp_ready(self) -> bool:
+        """The MCP server is set up as this clone wants: registered, or turned off on purpose."""
+        return self.mcp_registered or not self.mcp_wanted
 
     @property
     def hooked(self) -> bool:
@@ -393,6 +404,9 @@ def install(root: str, scope: Scope, *, statusline: bool = False) -> InstallRepo
     """
     remember_interpreter(root)
     target = settings_path(root, scope)
+    if not mcp_wanted(root):
+        removed = None if tracked(root, MCP_FILE) else remove_mcp_server(root)  # a team's file: not ours to edit
+        return _install_hooks(root, scope, statusline=statusline, mcp_file=removed)
     if scope == "local" and plugin_enabled(root) and not repo_hooks(root):
         # The plugin runs the hooks: only the MCP server goes in the clone (plugins/ensemble/README.md)
         mcp_file = mcp_path(root)
@@ -411,6 +425,23 @@ def install(root: str, scope: Scope, *, statusline: bool = False) -> InstallRepo
             write_json_object(mcp_file, with_mcp_server(mcp, "project", mcp_file))
         project = settings_path(root, "project")
         return InstallReport("project", project, len(HOOK_SPECS), True, None, mcp_file, mcp_changed, None)
+    report = _install_hooks(root, scope, statusline=statusline, mcp_file=None)
+    mcp_file = mcp_path(root)
+    mcp = read_json_object(mcp_file)
+    mcp_changed = _mcp_servers(mcp, mcp_file).get(MCP_SERVER_NAME) != mcp_entry(scope)
+    if mcp_changed:
+        write_json_object(mcp_file, with_mcp_server(mcp, scope, mcp_file))
+    return dataclasses.replace(report, mcp_path=mcp_file, mcp_changed=mcp_changed)
+
+
+def _install_hooks(root: str, scope: Scope, *, statusline: bool, mcp_file: str | None) -> InstallReport:
+    """Our hooks in *scope* (and the status line); *mcp_file* is the MCP file this install changed, if any."""
+    target = settings_path(root, scope)
+    if scope == "local" and plugin_enabled(root) and not repo_hooks(root):
+        return InstallReport(scope, target, 0, False, None, mcp_path(root), bool(mcp_file), None, plugin=True)
+    if scope == "local" and installed_events(read_json_object(settings_path(root, "project"))):
+        project = settings_path(root, "project")
+        return InstallReport("project", project, len(HOOK_SPECS), True, None, mcp_path(root), bool(mcp_file), None)
     settings, replaced = strip_hooks(read_json_object(target))
     settings = add_hooks(settings, scope)
     outcome: StatusLineOutcome | None = None
@@ -425,13 +456,24 @@ def install(root: str, scope: Scope, *, statusline: bool = False) -> InstallRepo
         if removed:
             write_json_object(other, other_settings)
             moved_from = other
+    return InstallReport(
+        scope, target, len(HOOK_SPECS), bool(replaced), moved_from, mcp_path(root), bool(mcp_file), outcome
+    )
 
+
+def remove_mcp_server(root: str) -> str | None:
+    """Take our server out of the clone's ``.mcp.json`` (the file goes if nothing else is in it); the file
+    changed, if it was."""
     mcp_file = mcp_path(root)
     mcp = read_json_object(mcp_file)
-    mcp_changed = _mcp_servers(mcp, mcp_file).get(MCP_SERVER_NAME) != mcp_entry(scope)
-    if mcp_changed:
-        write_json_object(mcp_file, with_mcp_server(mcp, scope, mcp_file))
-    return InstallReport(scope, target, len(HOOK_SPECS), bool(replaced), moved_from, mcp_file, mcp_changed, outcome)
+    if MCP_SERVER_NAME not in _mcp_servers(mcp, mcp_file):
+        return None
+    remaining = without_mcp_server(mcp, mcp_file)
+    if remaining is None:
+        os.remove(mcp_file)
+    else:
+        write_json_object(mcp_file, remaining)
+    return mcp_file
 
 
 def uninstall(root: str) -> UninstallReport:
@@ -450,16 +492,7 @@ def uninstall(root: str) -> UninstallReport:
         if count:
             removed.append((path, count))
 
-    mcp_file = mcp_path(root)
-    mcp = read_json_object(mcp_file)
-    if MCP_SERVER_NAME not in _mcp_servers(mcp, mcp_file):
-        return UninstallReport(tuple(removed), None)
-    remaining = without_mcp_server(mcp, mcp_file)
-    if remaining is None:
-        os.remove(mcp_file)
-    else:
-        write_json_object(mcp_file, remaining)
-    return UninstallReport(tuple(removed), mcp_file)
+    return UninstallReport(tuple(removed), remove_mcp_server(root))
 
 
 def remember_interpreter(root: str) -> None:
@@ -474,6 +507,46 @@ def remember_interpreter(root: str) -> None:
             timeout=10,
             check=False,
         )
+
+
+def mcp_wanted(root: str) -> bool:
+    """Whether this clone's agents get Ensemble's MCP server (``ensemble up --no-mcp`` turns it off)."""
+    import subprocess  # noqa: PLC0415
+
+    try:
+        res = subprocess.run(
+            ["git", "config", "--get", "--type=bool", MCP_KEY],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return res.stdout.strip() != "false"
+
+
+def tracked(root: str, rel: str) -> bool:
+    """Whether git tracks *rel* in *root* (a file the team shares)."""
+    import subprocess  # noqa: PLC0415
+
+    try:
+        res = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", rel], cwd=root, capture_output=True, timeout=10, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return res.returncode == 0
+
+
+def set_mcp_wanted(root: str, wanted: bool) -> None:
+    """Remember (in the clone's git config) whether its agents get the MCP server."""
+    import subprocess  # noqa: PLC0415
+
+    args = ["--unset", MCP_KEY] if wanted else [MCP_KEY, "false"]
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(["git", "config", "--local", *args], cwd=root, capture_output=True, timeout=10, check=False)
 
 
 def recorded_interpreter(root: str) -> str | None:
@@ -545,4 +618,5 @@ def inspect(root: str) -> InstallState:
         mcp_registered=MCP_SERVER_NAME in _mcp_servers(read_json_object(mcp_file), mcp_file),
         plugin=plugin_enabled(root),
         outdated=tuple(scope for scope in SCOPES if events[scope] and not hooks_current(found[scope], scope)),
+        mcp_wanted=mcp_wanted(root),
     )
