@@ -82,7 +82,10 @@ branches, which git sync's hidden refs are not.
    question, decided: Claude Code shows a pre-edit warning with the edit's result, so medium and high
    warnings now hold the edit back once per file and session (85a4c20, 6f2e85d, 4166228). Three
    sweeps all correct; the false-alarm bar is met at 93% relevant, none in controls
-   ([EVALS](EVALS.md#false-alarms)).*
+   ([EVALS](EVALS.md#false-alarms)). A fourth cloud run confirmed the MCP tools and the hold there,
+   and found two false signals (fixed, 9c7cbf1). Cloud snapshots stay unsigned: signing with a key
+   that is new each session would not stop anyone posing as a new cloud name
+   ([THREAT_MODEL](THREAT_MODEL.md#what-ensemble-does-not-defend-against)).*
 3. **Testers.** PILOT.md for Codex and cloud users; the benchmark again before a release.
 
 ## Release bar

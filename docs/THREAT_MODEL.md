@@ -121,6 +121,13 @@ Reproduce: `python evals/injection/inject.py sweep --root DIR --runs 3 --model c
   `ensemble revoke NAME` to lock a member out at once.
 - **The injection detector is a heuristic** (under half of unseen attacks flagged, [EVALS.md](EVALS.md)).
   Quoting and framing don't depend on it.
+- **Cloud sessions' work is not verified.** A Claude Code cloud session runs on a new machine each
+  time, without `ssh-keygen`, so its snapshot is unsigned, and its name (`bob-cloud-1a2b`) is new to
+  teammates. Anyone who can push a branch can write work under such a name. Signing would not change
+  that: a new key on a new name proves nothing on first sight. What would is a key that stays with
+  the person, kept in the cloud environment's settings, which puts a private key in a third place.
+  Not done. Text from cloud names is quoted and flagged like any teammate's, and `ensemble sync
+  --status` marks their work unsigned.
 - **Rate limits are per server process, in memory.** Behind several replicas, limit at the proxy.
 
 ## Findings of this review
