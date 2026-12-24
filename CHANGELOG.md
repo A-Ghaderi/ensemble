@@ -5,6 +5,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+The first public release, and the first beta: on GitHub, with the Claude Code plugin in this
+repository's marketplace and the Codex plugin next to it (not yet on PyPI). Version 0.1.0 was never
+published, so its changes ([CHANGELOG.md](https://github.com/A-Ghaderi/ensemble/blob/main/CHANGELOG.md))
+are new in this release too.
+
+### Changed
+- Status: beta (was alpha).
+- A release makes a GitHub Release with the package and the VS Code extension attached. Publishing to
+  PyPI and pushing a Docker image are opt-in (repository variables `PUBLISH_PYPI`, `PUBLISH_DOCKER`).
+
 ### Added
 - **Claude Code plugin**, in a marketplace in this repository:
   `/plugin install ensemble --marketplace A-Ghaderi/ensemble`. It brings the hooks (silent, and about
@@ -388,7 +400,7 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 - `evals/team_trial/`: a harness that runs headless Claude Code teammates on a real repository with and
   without Ensemble, with hidden acceptance tests and a red-team mode.
 
-## [0.1.0] - 2026-12-18
+## [0.1.0] - 2026-12-18 (not published)
 
 First release.
 
@@ -416,5 +428,5 @@ First release.
 - Token rotation, member revocation (closes open streams), join-code rotation, single-use stream
   tickets for the dashboard, per-member rate limits, and limits on exclusive claims.
 
-[Unreleased]: https://github.com/A-Ghaderi/ensemble/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/A-Ghaderi/ensemble/releases/tag/v0.1.0
+[Unreleased]: https://github.com/A-Ghaderi/ensemble/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/A-Ghaderi/ensemble/releases/tag/v0.2.0

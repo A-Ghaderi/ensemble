@@ -9,7 +9,7 @@ warned before it edits something a teammate is in the middle of, and told when s
 it depends on. You keep your own agent, editor and git workflow.
 
 **What we want to learn.** Whether those warnings save you work, which ones are noise, and whether
-setup works without help. Ensemble is alpha software; rough edges are what we're looking for.
+setup works without help. Ensemble is beta software; rough edges are what we're looking for.
 
 ## Before you start
 

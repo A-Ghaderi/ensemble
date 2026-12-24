@@ -1,6 +1,6 @@
 {
   "name": "ensemble",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Your team's coding agents see each other's work before they collide: briefed on teammates' work, warned before editing it, and landing one at a time.",
   "author": {
     "name": "A-Ghaderi"

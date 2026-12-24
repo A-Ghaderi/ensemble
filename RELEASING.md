@@ -1,8 +1,10 @@
 # Releasing
 
 Releases are cut by pushing a version tag. `.github/workflows/release.yml` then builds and checks the
-package, publishes it to PyPI, pushes the Docker image to GitHub Container Registry, and creates a
-GitHub Release whose notes are the version's CHANGELOG section.
+package and creates a GitHub Release whose notes are the version's CHANGELOG section, with the package
+and the VS Code extension attached. Publishing to PyPI and pushing the Docker image to GitHub Container
+Registry are switched off until you set the repository variables `PUBLISH_PYPI` and `PUBLISH_DOCKER`
+to `true` (*Settings → Secrets and variables → Actions → Variables*), after the setup below.
 
 ## One-time setup
 
@@ -37,7 +39,9 @@ token. Make the package public under *Packages* if others should be able to pull
    Claude Code updates installed plugins only when this version changes.
 2. Move the `Unreleased` entries in `CHANGELOG.md` into a new `## [x.y.z] - YYYY-MM-DD` section.
 3. Check locally: `make check`, `make eval`, and `python -m build && twine check --strict dist/*`.
-4. Commit, then tag and push: `git tag vx.y.z && git push origin main vx.y.z`.
+4. Commit, then tag and push: `git tag vx.y.z && git push origin main vx.y.z`. The plugins get tags of
+   their own on the same commit, `claude-code-plugin-vx.y.z` and `codex-plugin-vx.y.z` (they start no
+   workflow).
 
 The workflow refuses a tag that doesn't match `__version__`, or a version without a CHANGELOG section.
 

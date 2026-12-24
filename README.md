@@ -12,7 +12,7 @@
   <a href="https://github.com/A-Ghaderi/ensemble/actions/workflows/ci.yml"><img src="https://github.com/A-Ghaderi/ensemble/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/license-Apache--2.0-green" alt="Apache-2.0">
-  <img src="https://img.shields.io/badge/status-alpha-orange" alt="Alpha">
+  <img src="https://img.shields.io/badge/status-beta-yellow" alt="Beta">
 </p>
 
 ---
@@ -44,6 +44,24 @@ Install the plugin from inside Claude Code, then let your agent set Ensemble up:
 `/ensemble:setup` installs the `ensemble` command if it's missing (it asks first), then starts a team,
 joins your team's, or repairs the setup. On Claude Code older than 2.1.275, add the marketplace first:
 `/plugin marketplace add A-Ghaderi/ensemble`, then `/plugin install ensemble@ensemble`.
+
+### In Codex
+
+The same plugin works in the Codex CLI:
+
+```bash
+codex plugin marketplace add A-Ghaderi/ensemble
+codex plugin add ensemble@ensemble
+```
+
+Then approve its hooks with `/hooks` in Codex (Codex runs a plugin's hooks only once you trust them),
+and ask Codex to set up Ensemble.
+
+### In Claude Code cloud sessions
+
+Plugins don't load in cloud sessions, so commit Ensemble's hooks once from your own clone
+(`ensemble install --scope project`, then commit `.claude/settings.json` and `.mcp.json`). Each cloud
+session then installs Ensemble and joins the team by itself. [Details](docs/GUIDE.md#with-a-team).
 
 ### From the terminal
 
@@ -123,12 +141,14 @@ We test Ensemble against plain git with real coding agents on scripted team task
 find, including what didn't work ([full results](docs/BENCHMARK.md)):
 
 - **Same correctness.** With good tests, capable agents untangle most collisions on their own. Ensemble
-  hasn't made their work more correct, and it hasn't made it less correct.
+  hasn't made their work less correct: in the latest run, 81 of 81 runs right against plain git's 80
+  of 81.
 - **Collisions are found earlier,** while the work is still uncommitted, and agents settle them in
   messages before either one lands.
 - **Less work done twice.** When two issues asked for the same thing in different words, plain git built
-  it twice in 12 of 15 runs; with Ensemble, in 6 to 9 of 15.
-- **The cost:** about 16% more tokens in runs where agents collide, and none extra when they don't.
+  it twice in 12 of 15 runs; with Ensemble, in 6 to 9 of 15 (latest run: 7 of 9 against 5 of 9).
+- **Few false alarms.** 90% of its warnings were about a real collision, and none was false.
+- **The cost:** 16–21% more where agents collide, and none extra when they work on different files.
 
 ## Your code stays yours
 
@@ -145,7 +165,7 @@ More: [privacy & security](docs/GUIDE.md#privacy--security) · [threat model](do
 
 | | |
 |---|---|
-| **Agents** | Claude Code (the plugin, or `ensemble up`). Codex CLI (the same plugin, from this repository's Codex marketplace, or `ensemble install --agent codex`). Gemini CLI and Cursor: `ensemble install --agent NAME` (experimental: not yet tried with the real tools). Anything else: `ensemble run -- <command>`. |
+| **Agents** | Claude Code (the plugin, or `ensemble up`). Codex CLI (the same plugin, or `ensemble install --agent codex`; tested with the real CLI). Claude Code cloud sessions (committed hooks). Gemini CLI and Cursor: `ensemble install --agent NAME` (experimental: not yet tried with the real tools). Anything else: `ensemble run -- <command>`. |
 | **Languages** | Python, TypeScript/JavaScript, Go and Java, down to the function; Rust, Kotlin, C#, Swift, C and Ruby by simpler patterns. |
 | **Systems** | macOS and Linux. Windows: the client side (hooks, CLI); run the server on Linux, macOS or Docker. |
 
@@ -158,5 +178,5 @@ More: [privacy & security](docs/GUIDE.md#privacy--security) · [threat model](do
 - **[Benchmark](docs/BENCHMARK.md)** and **[evaluations](docs/EVALS.md):** what we measured.
 - **[Contributing](CONTRIBUTING.md):** `make check` runs what CI runs.
 
-Ensemble is alpha software under the Apache-2.0 license. Issues and ideas are welcome on
+Ensemble is beta software under the Apache-2.0 license. Issues and ideas are welcome on
 [GitHub](https://github.com/A-Ghaderi/ensemble/issues).

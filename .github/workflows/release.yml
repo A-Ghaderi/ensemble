@@ -1,8 +1,9 @@
 name: release
 
-# Push a tag like v0.1.0 (matching ensemble/__init__.py's __version__) to publish:
-#   PyPI (trusted publishing, no stored token), a Docker image on GHCR, and a GitHub Release.
-# One-time setup is described in RELEASING.md.
+# Push a tag like v0.2.0 (matching ensemble/__init__.py's __version__) to make a GitHub Release
+# (the package and the VS Code extension attached). PyPI (trusted publishing, no stored token) and a
+# Docker image on GHCR are opt-in: set the repository variables PUBLISH_PYPI and PUBLISH_DOCKER to
+# true. One-time setup is described in RELEASING.md.
 
 on:
   push:
@@ -52,6 +53,7 @@ jobs:
 
   pypi:
     needs: build
+    if: vars.PUBLISH_PYPI == 'true'
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -69,6 +71,7 @@ jobs:
 
   docker:
     needs: build
+    if: vars.PUBLISH_DOCKER == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -89,6 +92,8 @@ jobs:
 
   github-release:
     needs: [build, pypi, docker]
+    # after PyPI and Docker when they run; without them when they are switched off
+    if: ${{ !cancelled() && needs.build.result == 'success' && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

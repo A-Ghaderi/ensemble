@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import uvicorn
 
-from ensemble.client import Client
+from ensemble.client import ApiError, Client
 from ensemble.client.config import cred_key
 from ensemble.daemon import control, protocol
 from ensemble.daemon.runtime import Runtime
@@ -124,12 +124,13 @@ class Laptop:
         return sid
 
 
-def wait(condition: Callable[[], Any], timeout: float, what: str) -> float:
+def wait(condition: Callable[[], Any], timeout: float, what: str, every: float = 0.002) -> float:
+    """Poll *condition*; *every* 50 ms or slower when it asks the server (30 requests a second per member)."""
     started = time.perf_counter()
     while not condition():
         if time.perf_counter() - started > timeout:
             raise SystemExit(f"timed out waiting for {what}")
-        time.sleep(0.002)
+        time.sleep(every)
     return time.perf_counter() - started
 
 
@@ -159,7 +160,7 @@ def main() -> int:
         print(f"Simulated network round trip: {args.rtt:.0f} ms per API request")
     threading.Thread(target=server.run, daemon=True).start()
     url = f"http://127.0.0.1:{port}"
-    wait(lambda: _healthy(url), 10, "server")
+    wait(lambda: _healthy(url), 10, "server", every=0.05)
     laptops: list[Laptop] = []
     try:
         origin = base / "origin"
@@ -214,8 +215,15 @@ def main() -> int:
         session = bob.session_id()
         delays = []
         for i in range(args.runs):
-            started = time.perf_counter()
-            alice.client.send_message("bob", f"ping {i}")
+            while True:  # the server allows 10 messages at once, then 30 a minute: wait out the limit
+                started = time.perf_counter()
+                try:
+                    alice.client.send_message("bob", f"ping {i}")
+                    break
+                except ApiError as error:
+                    if error.status != 429:
+                        raise
+                    time.sleep(2.1)
             wait(lambda: (bob.ask("status") or {}).get("pending", 0) >= 1, 5, "message")
             delays.append((time.perf_counter() - started) * 1000)
             bob.ask("updates", session=session)  # bob's agent picks it up
@@ -227,7 +235,12 @@ def main() -> int:
 
         alice.start_daemon()
         (bob.repo / "billing.py").write_text(CODE.replace("rate = 0.2", "rate = 0.19"))
-        wait(lambda: (bob.ask("status") or {}).get("outbox") == 0 and _reported(bob), 15, "bob's workspace report")
+        wait(
+            lambda: (bob.ask("status") or {}).get("outbox") == 0 and _reported(bob),
+            15,
+            "bob's workspace report",
+            every=0.1,
+        )
         started = time.perf_counter()
         (alice.repo / "billing.py").write_text(CODE.replace("rate = 0.2", "rate = 0.21"))  # in her editor
         took = wait(lambda: (bob.ask("status") or {}).get("urgent", 0) >= 1, 30, "urgent note at bob")
@@ -260,7 +273,8 @@ class Delayed:
 
 
 def _reported(laptop: Laptop) -> bool:
-    return any(w["root"] == os.path.realpath(laptop.repo) and w["files"] for w in laptop.client.workspaces())
+    # by member: folders reach the server only as salted hashes
+    return any(w["member_name"] == laptop.name and w["files"] for w in laptop.client.workspaces())
 
 
 def _healthy(url: str) -> bool:

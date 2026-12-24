@@ -67,14 +67,15 @@ WantedBy=multi-user.target
 
 ### Docker
 
-Each release publishes an image to GitHub Container Registry (see [RELEASING.md](../RELEASING.md)):
+Build the image with `docker build -t ensemble .`, then:
 
 ```bash
 docker run -d --name ensemble -p 8787:8787 -v ensemble-data:/data \
-  -e ENSEMBLE_ADMIN_TOKEN=... ghcr.io/<owner>/ensemble:0.1.0
+  -e ENSEMBLE_ADMIN_TOKEN=... ensemble
 ```
 
-Or build it yourself with `docker build -t ensemble .`. The image runs as an unprivileged user and
+Releases can also push it to GitHub Container Registry as `ghcr.io/<owner>/ensemble:<version>`, once
+that is switched on ([RELEASING.md](../RELEASING.md)); 0.2.0 has none. The image runs as an unprivileged user and
 keeps its database in the `/data` volume. It includes the `server`, `semantic` and `github` extras, and
 has a health check on `/api/v1/health`.
 
