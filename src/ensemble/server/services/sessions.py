@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Final
 
-from ...domain import AGENTS, HOOKED_AGENT, Agent, SessionStatus
+from ...domain import AGENTS, HOOKED_AGENT, HOOKED_AGENTS, Agent, SessionStatus
 from ...humanize import truncate
 from ..errors import NotFound
 from ..records import MemberRecord, SessionRecord
@@ -80,7 +80,7 @@ class SessionService:
 
     def resolve(self, actor: MemberRecord, cwd: str) -> SessionRecord:
         """The actor's live hook-registered session in *cwd* (how MCP processes find their session)."""
-        session = self.store.sessions.latest_live_for_cwd(actor["project_id"], actor["id"], cwd, HOOKED_AGENT)
+        session = self.store.sessions.latest_live_for_cwd(actor["project_id"], actor["id"], cwd, HOOKED_AGENTS)
         if session is None:
             raise NotFound("no active session for this directory")
         return session

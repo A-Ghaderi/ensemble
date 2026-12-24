@@ -73,6 +73,9 @@ Role = Literal["admin", "member"]
 Agent = Literal["claude-code", "codex", "cursor", "gemini", "aider", "mcp", "cli", "other"]
 AGENTS: Final[tuple[Agent, ...]] = get_args(Agent)
 HOOKED_AGENT: Final[Agent] = "claude-code"
+HOOKED_AGENTS: Final[tuple[Agent, ...]] = ("claude-code", "codex", "gemini", "cursor")
+"""Agents whose sessions hooks register: an MCP process in the same folder attaches to the latest one
+(measured with Codex, 2026-12-24: matching Claude Code only gave each Codex session a second, "mcp" one)."""
 EXTERNAL_EDIT_TOOL: Final = "editor"
 """``tool`` of edits the daemon's watcher noticed outside any hooked agent (an editor, a script)."""
 WORKSPACE_SESSION_PREFIX: Final = "workspace:"

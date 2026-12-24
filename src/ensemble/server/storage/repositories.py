@@ -186,11 +186,13 @@ class Sessions(_Repo):
         )
         return cast("SessionRecord | None", row)
 
-    def latest_live_for_cwd(self, project_id: str, member_id: str, cwd: str, agent: str) -> SessionRecord | None:
+    def latest_live_for_cwd(
+        self, project_id: str, member_id: str, cwd: str, agents: Sequence[str]
+    ) -> SessionRecord | None:
         row = self.db.one(
-            f"{_SESSION_SELECT} WHERE s.project_id = ? AND s.member_id = ? AND s.cwd = ? AND s.agent = ? "
-            "AND s.status != 'ended' ORDER BY s.last_seen DESC LIMIT 1",
-            (project_id, member_id, cwd, agent),
+            f"{_SESSION_SELECT} WHERE s.project_id = ? AND s.member_id = ? AND s.cwd = ? "
+            f"AND s.agent IN ({placeholders(agents)}) AND s.status != 'ended' ORDER BY s.last_seen DESC LIMIT 1",
+            (project_id, member_id, cwd, *agents),
         )
         return cast("SessionRecord | None", row)
 

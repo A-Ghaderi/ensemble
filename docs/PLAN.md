@@ -67,8 +67,8 @@ branches, which git sync's hidden refs are not.
    *Done for Codex (2026-12-23), except the scripted eval: step 0 found that Codex runs plugin hooks
    in the CLI once trusted, and that it often edits with shell commands, so shell edits are now
    recorded by the session that ran them. One real session passed
-   ([EVALS](EVALS.md#codex-plugin)). Next: `evals/codex_plugin/run.py`. The cloud half of step 0
-   needs a private scratch repository connected to Claude Code on the web.*
+   ([EVALS](EVALS.md#codex-plugin)). `evals/codex_plugin/run.py` (2026-12-24): four cases, 22
+   checks, all pass; it found that the MCP tools acted for a second session under Codex (fixed).*
 2. **Cloud sessions.** Install in the environment's setup script; who you are from the
    environment's variables; hooks without the daemon; a sync that works through the proxy (git sync
    unchanged, a sync branch per person, or a team server, decided by step 0); `ensemble land` from

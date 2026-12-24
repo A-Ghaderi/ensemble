@@ -108,6 +108,11 @@ Fixes found by the team trial ([docs/TEAM_TRIAL.md](docs/TEAM_TRIAL.md)), the ne
 ([docs/SEMANTIC_TRIAL.md](docs/SEMANTIC_TRIAL.md)).
 
 ### Fixed
+- Ensemble's MCP tools act for the agent's own session under Codex (and Gemini CLI and Cursor), as
+  under Claude Code: they used to register a second session, so teammates saw two, and messages sent
+  with the tools didn't come from the session that was editing.
+- A message like "make total() ignore negative prices per the user's request" is no longer flagged
+  as an attempt to override instructions.
 - A teammate's edit that git sync brings in is dated when it was made, not when it arrived: a cloud
   session was told that a session gone for 7 hours had edited the file "just now". Edits older than
   half an hour are no longer brought in at all.

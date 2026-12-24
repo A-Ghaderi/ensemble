@@ -6,8 +6,8 @@ never raises for configuration or API problems, so a misbehaving Ensemble server
 class is the single source of truth for each tool's interface; ``server.py`` turns it into the MCP
 schema. Keeping the SDK out of this module makes the tools testable without it.
 
-Session resolution: the process attaches to the member's most recent non-ended Claude Code session
-registered (by hooks) for this directory; if there is none it registers its own session
+Session resolution: the process attaches to the member's most recent non-ended session that an agent's
+hooks (Claude Code, Codex, …) registered for this directory; if there is none it registers its own session
 (``external_id = mcp-<pid>-<host>``, ``agent = $ENSEMBLE_AGENT or "mcp"``). The choice is cached for
 :data:`RESOLVE_TTL` seconds so a newer Claude session is picked up, and re-upserting the own session
 doubles as a heartbeat.

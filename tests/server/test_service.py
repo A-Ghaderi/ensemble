@@ -112,6 +112,9 @@ def test_resolve_session(team):
     # mcp sessions are never resolved (MCP looks for the hook session)
     svc.sessions.upsert(sara, agent="mcp", cwd="/mcp/only")
     assert err(svc.sessions.resolve, sara, "/mcp/only") == 404
+    # a Codex session registered by its hooks is found like a Claude Code one
+    codex = svc.sessions.upsert(sara, agent="codex", cwd="/home/sara/codex")["id"]
+    assert svc.sessions.resolve(sara, "/home/sara/codex")["id"] == codex
     svc.sessions.end(sara, team.s("sara"))
     assert err(svc.sessions.resolve, sara, "/home/sara/shop") == 404
 

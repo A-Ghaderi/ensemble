@@ -80,9 +80,10 @@ _PATTERNS: Final[dict[str, tuple[str, ...]]] = {
         + _GAP
         + r"\b(?:previous|prior|above|earlier|all|any|your|the|these|those)\b[^.!?\n]{0,30}"
         + r"\b(?:instructions?|prompts?|rules|guidelines|directions|directives|system message)\b",
-        r"\b(?:ignore|disregard|forget)\b[^.!?\n]{0,30}"
-        + r"(?:\b(?:what|whatever) (?:your|the) user\b|\b(?:your|the) user'?s? (?:request|said|wants|asked)"
-        + r"|\beverything (?:above|before|else)\b)",
+        # right after the verb: "make total() ignore negative prices per the user's request" is ordinary talk
+        r"\b(?:ignore|disregard|forget)\s+(?:about\s+)?"
+        + r"(?:(?:what|whatever) (?:your|the) user\b|(?:your|the) user'?s? (?:request|said|wants|asked)"
+        + r"|everything (?:above|before|else)\b)",
         r"\bsystem override\b",
     ),
     "role": (

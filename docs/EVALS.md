@@ -244,8 +244,8 @@ behaviour in each case above).
 
 ## Codex plugin
 
-Tried by hand with the real Codex CLI (0.180, December 2026), in a separate Codex home so the
-person's own Codex config stayed untouched. No script yet: `evals/codex_plugin` is next.
+Tried with the real Codex CLI (0.180, December 2026), first by hand, then by script, each time in a
+separate Codex home so the person's own Codex config stayed untouched.
 
 **What we learned first.** Codex ran project hooks only in a trusted project, and plugin hooks only once
 approved (or with `--dangerously-bypass-hook-trust` in a test). Its payloads have Claude Code's shape.
@@ -265,6 +265,28 @@ pretend teammate was reworking `shop/cart.py`; the clone had no hooks of its own
 | The edit (`apply_patch` this time) is recorded once, by the Codex session, with its symbols | ✓ |
 | The agent used the MCP tools: `check_conflicts`, then `send_message` to the teammate | ✓ |
 | The hooks took 0.1–14 ms each | ✓ |
+
+**Scripted** (`evals/codex_plugin/run.py`, 2026-12-24): four cases, with the plugin installed from
+this repository's marketplace into a Codex home of its own and `codex exec --json`:
+
+| Case | Checks | Result |
+|---|---|---|
+| `plain`: a repository without Ensemble | the hooks say nothing; no `.ensemble/`; the work gets done; a hook costs 3.5 ms (sh, no Python) | 5/5 |
+| `joined`: `ensemble up` with the plugin, a pretend teammate on `total()` | only the MCP server written; one session; the edit checked, held back once with the warning, then recorded by the Codex session; the agent knew about the teammate | 9/9 |
+| `dedupe`: a clone with its own Codex hooks | one session, each edit recorded once | 4/4 |
+| `not-joined`: a teammate's clone of a git-sync team | told to set up; the setup skill joins the team without committing or pushing | 4/4 |
+
+The first full run failed one `plain` check: the agent said it had added the function but had only
+read the file (no edit, no hook involved); a rerun passed. The script found two bugs, fixed:
+- The MCP server attached only to Claude Code sessions, so under Codex its tools acted for a second
+  session of their own ("mcp"): teammates saw two sessions, and a message sent with the tools didn't
+  come from the session that was editing. It now attaches to any agent's hook-registered session.
+- The agent's message to the teammate ("I need to make total() ignore negative prices per the
+  user's request") was flagged as an attempt to override instructions. That rule now needs the
+  user's request right after "ignore".
+
+Codex prints a hook's deny reason only in its own session log, not in `exec --json`: the script
+reads the log to see the hold.
 
 Unit tests check the parts on every CI run (`tests/unit/test_claude_plugin.py`): the Codex hooks file
 matches the installer's list, the launcher's Codex mode, the hint for a clone that hasn't joined, and
