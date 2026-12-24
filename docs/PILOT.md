@@ -14,7 +14,7 @@ setup works without help. Ensemble is alpha software; rough edges are what we're
 ## Before you start
 
 - Two or three people working on **the same repository** this week, each with Claude Code
-  (2.1.275 or newer).
+  (2.1.275 or newer, on your machine or in cloud sessions) or the Codex CLI.
 - A **private** git remote everyone can push to (GitHub, GitLab, …). Ensemble uses it to share who
   is working on what, on a hidden ref; no server is needed. It refuses a repository anyone can read,
   since what it shares would be public too.
@@ -49,6 +49,29 @@ codex plugin add ensemble@ensemble
 ```
 
 Codex runs a plugin's hooks only once you approve them, and only in a project you trust.
+
+**Using Claude Code cloud sessions** (claude.ai/code) as well: the plugin doesn't load there, and
+each session starts on a new machine without Ensemble. So the lead commits Ensemble's hooks once,
+from their own clone:
+
+```bash
+ensemble install --scope project
+git add .claude/settings.json .mcp.json && git commit -m "Ensemble for cloud sessions" && git push
+```
+
+Then a cloud session installs Ensemble itself when it starts (a few seconds) and joins the team;
+on your own machine the committed hooks change nothing. Each person also sets `ENSEMBLE_NAME` to
+their name under **Environment variables** in their cloud environment's settings, or every cloud
+session shows up as `claude-cloud-…`. The default **Limited** network access is enough.
+
+What's different there:
+- A cloud session is a teammate of its own, `<you>-cloud-<4 letters>`: your laptop's agent is
+  warned about it like about anyone else.
+- GitHub's proxy takes branches only, so it shares through a branch `ensemble/sync/<name>` (no CI
+  runs for it). These branches pile up: once a week, run `ensemble sync --prune` on your own
+  machine.
+- Its snapshots are unsigned (the cloud machine has no `ssh-keygen`), so teammates trust a cloud
+  name the first time they see it.
 
 Then check, from a terminal in the repository:
 
