@@ -75,7 +75,7 @@ docker run -d --name ensemble -p 8787:8787 -v ensemble-data:/data \
 ```
 
 Releases can also push it to GitHub Container Registry as `ghcr.io/<owner>/ensemble:<version>`, once
-that is switched on ([RELEASING.md](../RELEASING.md)); 0.2.0 has none. The image runs as an unprivileged user and
+that is switched on ([RELEASING.md](../RELEASING.md)); releases so far have none. The image runs as an unprivileged user and
 keeps its database in the `/data` volume. It includes the `server`, `semantic` and `github` extras, and
 has a health check on `/api/v1/health`.
 

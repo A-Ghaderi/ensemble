@@ -13,7 +13,7 @@ it one at a time. Everyone keeps their own agent, editor and git workflow.
 1. Install the `ensemble` command once (Python 3.10 or newer; nothing is installed system-wide):
 
    ```bash
-   uv tool install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble@v0.2.0"
+   uv tool install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble@v0.2.1"
    ```
 
    or `pipx install` with the same argument. [Other ways](https://github.com/A-Ghaderi/ensemble#get-started).

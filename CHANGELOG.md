@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-24
+
+For Claude's plugin directory: its edition of the plugin, `ensemble up --no-mcp`, a privacy policy,
+and a fix for the edition's check on Windows.
+
 ### Added
 - `plugins/ensemble-agents`: the edition of the plugin for Claude's plugin directory, which takes hooks
   and scripts only from Verified organizations and has a connector named `ensemble`. It is the four
@@ -21,6 +26,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   install instructions. That's what Claude's plugin directory requires of a listed plugin: code
   installed from a source it can't check is held or refused. The plugin's README is now written
   for the directory listing, and says everything the plugin runs, sends and fetches.
+- `PRIVACY.md`, the privacy policy: what Ensemble handles, where it goes, how long it is kept and how
+  to see, export or delete it. Both plugins link it (`privacyPolicyUrl`).
+
+### Fixed
+- The check that the directory edition is up to date read its files in the locale's encoding, so it
+  failed on Windows (cp1252).
 
 ## [0.2.0] - 2026-12-23
 
@@ -445,5 +456,6 @@ First release.
 - Token rotation, member revocation (closes open streams), join-code rotation, single-use stream
   tickets for the dashboard, per-member rate limits, and limits on exclusive claims.
 
-[Unreleased]: https://github.com/A-Ghaderi/ensemble/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/A-Ghaderi/ensemble/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/A-Ghaderi/ensemble/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/A-Ghaderi/ensemble/releases/tag/v0.2.0

@@ -33,8 +33,8 @@ No build step: plain JavaScript and no dependencies.
 
 ```bash
 cd editors/vscode
-npx @vscode/vsce package          # makes ensemble-vscode-0.2.0.vsix
-code --install-extension ensemble-vscode-0.2.0.vsix
+npx @vscode/vsce package          # makes ensemble-vscode-0.2.1.vsix
+code --install-extension ensemble-vscode-0.2.1.vsix
 ```
 
 Or open this folder in VS Code and press F5 to run it in a development window.

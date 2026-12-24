@@ -2,7 +2,7 @@
   "name": "ensemble-vscode",
   "displayName": "Ensemble",
   "description": "See what your team's coding agents are doing, answer their messages, approve changes to shared interfaces, and get warned before you edit a teammate's files.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "ensemble",
   "license": "Apache-2.0",
   "repository": {
