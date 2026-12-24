@@ -164,7 +164,7 @@ find, including what didn't work ([full results](docs/BENCHMARK.md)):
   text it is told never to obey.
 - **It fails open.** If the server is down, agents keep working.
 
-More: [privacy & security](docs/GUIDE.md#privacy--security) · [threat model](docs/THREAT_MODEL.md).
+More: [privacy policy](PRIVACY.md) · [privacy & security](docs/GUIDE.md#privacy--security) · [threat model](docs/THREAT_MODEL.md).
 
 ## Works with
 

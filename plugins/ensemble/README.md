@@ -69,7 +69,8 @@ The same plugin works in the Codex CLI: `codex plugin marketplace add A-Ghaderi/
 ## More
 
 [The guide](https://github.com/A-Ghaderi/ensemble/blob/main/docs/GUIDE.md), the
-[threat model](https://github.com/A-Ghaderi/ensemble/blob/main/docs/THREAT_MODEL.md), and the
+[threat model](https://github.com/A-Ghaderi/ensemble/blob/main/docs/THREAT_MODEL.md),
+[Privacy](https://github.com/A-Ghaderi/ensemble/blob/main/PRIVACY.md), and the
 [benchmark](https://github.com/A-Ghaderi/ensemble/blob/main/docs/BENCHMARK.md). To remove Ensemble from a
 repository: `ensemble uninstall --all`. Apache-2.0. Ensemble is beta software: issues are welcome on
 [GitHub](https://github.com/A-Ghaderi/ensemble/issues).
