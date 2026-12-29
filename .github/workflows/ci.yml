@@ -174,10 +174,6 @@ jobs:
 
   docker:
     name: docker image (build and health check)
-    strategy:
-      fail-fast: false
-      matrix:
-        try: [1, 2, 3, 4, 5, 6]  # temporary: "compose up" fails now and then; several machines to catch why
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -191,24 +187,27 @@ jobs:
       - name: The one-command team server (ensemble deploy compose) comes up behind HTTPS
         run: |
           docker rm -f ensemble
-          # failed twice with nothing on the public run page (2026-12-24, 2026-12-28): say what failed, and why
+          # say on the public run page what failed, and why
           # (tail -n: the short form "tail -5" is refused with two files on ubuntu 26.04)
           say() { tail -n "${3:-8}" "$1" | cut -c1-900 | while IFS= read -r l; do echo "::error::$2: $l"; done; }
           python3 -m pip install . >pip.txt 2>&1 || { cat pip.txt; say pip.txt "pip install"; exit 1; }
           ensemble deploy compose --domain localhost --image ensemble:ci --dir /tmp/srv >deploy.txt 2>&1 ||
             { cat deploy.txt; say deploy.txt "ensemble deploy"; exit 1; }
           cd /tmp/srv
+          # some runners have GitHub's own outbound-proxy on 127.0.0.2:443 (seen 2026-12-29), so Caddy can't
+          # take 443 there: publish it on other host ports
+          printf 'services:\n  caddy:\n    ports: !override ["8080:80", "8443:443"]\n' > docker-compose.override.yml
           # pulling Caddy from Docker Hub fails now and then: retry the pull, not the test
           for i in 1 2 3; do docker compose pull --quiet caddy 2>pull.txt && break; sleep 10; done
           docker compose up -d >up.txt 2>&1 || {
             cat pull.txt up.txt; docker version; docker compose version; docker compose ps -a; sudo ss -lntup
             say pull.txt "compose pull" 2; say up.txt "compose up" 5
-            say <(sudo ss -Hlntup | grep -E ':(80|443) ' || echo "nobody listens on 80 or 443") "ports" 2
+            say <(sudo ss -Hlntup | grep -E ':(8080|8443) ' || echo "nobody listens on 8080 or 8443") "ports" 2
             exit 1
           }
           # Caddy serves "localhost" with its own local CA, so -k; a real domain gets a public certificate
-          for i in $(seq 60); do curl -fsk https://localhost/api/v1/health && exit 0; sleep 1; done
-          echo "::error::no answer from https://localhost/api/v1/health in 60 s"
+          for i in $(seq 60); do curl -fsk https://localhost:8443/api/v1/health && exit 0; sleep 1; done
+          echo "::error::no answer from https://localhost:8443/api/v1/health in 60 s"
           docker compose ps; docker compose logs; docker compose logs --tail 5 | while IFS= read -r l; do echo "::error::$l"; done; exit 1
 
   windows:
