@@ -33,6 +33,7 @@ import tempfile
 import threading
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -370,7 +371,8 @@ def _port_free(port: int) -> bool:
             return False
 
 
-def start_inprocess_server(port: int, strict_port: bool) -> tuple[str, str, object]:
+def start_inprocess_server(port: int, strict_port: bool) -> tuple[str, str, Callable[[], None]]:
+    """``(url, admin token, stop)``."""
     import uvicorn  # noqa: PLC0415 (only needed when serving in-process)
 
     from ensemble.server.app import create_app  # noqa: PLC0415
@@ -393,7 +395,13 @@ def start_inprocess_server(port: int, strict_port: bool) -> tuple[str, str, obje
     if not server.started:
         raise SystemExit("in-process server failed to start")
     say("server", f"in-process Ensemble at http://127.0.0.1:{port} (db {tmp}/ensemble.db)")
-    return f"http://127.0.0.1:{port}", admin, server
+
+    def stop() -> None:
+        # wait for it: Python crashed now and then (exit 139) when it exited with this thread still running
+        server.should_exit = True
+        th.join(15)
+
+    return f"http://127.0.0.1:{port}", admin, stop
 
 
 # ------------------------------------------------------------------ main
@@ -414,13 +422,13 @@ def main(argv: list[str] | None = None) -> int:
     if not args.semantic:
         os.environ.setdefault("ENSEMBLE_SEMANTIC", "off")
 
-    server_handle = None
+    stop_server = None
     if args.server:
         if not args.admin_token:
             ap.error("--admin-token is required with --server")
         base, admin = args.server.rstrip("/"), args.admin_token
     else:
-        base, admin, server_handle = start_inprocess_server(args.port, strict_port=args.keep_running)
+        base, admin, stop_server = start_inprocess_server(args.port, strict_port=args.keep_running)
 
     root = Client(base)
     try:
@@ -525,8 +533,8 @@ def main(argv: list[str] | None = None) -> int:
                 time.sleep(3600)
         except KeyboardInterrupt:
             pass
-    if server_handle is not None:
-        server_handle.should_exit = True  # type: ignore[attr-defined]
+    if stop_server is not None:
+        stop_server()
     print(_c("1;32", "SIMULATION OK") if ok else _c("1;31", "SIMULATION FAILED"))
     return 0 if ok else 1
 

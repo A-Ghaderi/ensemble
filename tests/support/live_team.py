@@ -65,7 +65,9 @@ def running_server(db_path: Path) -> Iterator[str]:
         mp.delenv("ANTHROPIC_API_KEY", raising=False)  # keep the semantic judge offline
         app = create_app(db_path=str(db_path), admin_token=ADMIN_TOKEN)
     port = free_port()
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    # as `ensemble serve`: a daemon's live connection must not keep the thread running past the tests
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_graceful_shutdown=2)
+    srv = uvicorn.Server(config)
     thread = threading.Thread(target=srv.run, daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{port}"
