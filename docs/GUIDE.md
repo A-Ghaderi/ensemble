@@ -146,7 +146,7 @@ ensemble dashboard                           # the live dashboard
 ensemble feedback                            # rate warnings that were wrong; see how often they miss
 ensemble report                              # this week: conflicts predicted and avoided, and what it cost
 ensemble mute docs/ --for 2h                 # no warnings about docs/ for two hours (or --from NAME, --kind KIND)
-ensemble update                              # the latest version, installed the way you installed it
+ensemble update                              # the latest release, installed the way you installed it
 ensemble help --all                          # everything else
 ```
 

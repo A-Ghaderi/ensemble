@@ -84,12 +84,13 @@ then `ensemble up` there).
 <summary>Other ways to install</summary>
 
 ```bash
-uv tool install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble"
-pipx install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble"
+uv tool install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble@v0.2.1"
+pipx install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble@v0.2.1"
 ```
 
 The script uses uv or pipx when you have one, else Python 3.10+ and a private virtualenv in
-`~/.local/share/ensemble`. Nothing is installed system-wide. Until the first release reaches PyPI,
+`~/.local/share/ensemble`. Nothing is installed system-wide. It installs the latest
+release, and `ensemble update` moves any of these to the newest one. Until the first release reaches PyPI,
 every method installs from this repository.
 </details>
 

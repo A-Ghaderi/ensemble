@@ -34,6 +34,18 @@ to `true` (*Settings → Secrets and variables → Actions → Variables*), afte
 The Docker image needs no setup: the workflow pushes it to `ghcr.io/<owner>/<repo>` with the built-in
 token. Make the package public under *Packages* if others should be able to pull it.
 
+## Branches
+
+Daily work goes to `dev`; CI runs there on every push. `main` changes only for a release: Claude's plugin
+directory and the plugin marketplace read it, and `install.sh` is fetched from it. To try `dev`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/A-Ghaderi/ensemble/dev/install.sh |
+  ENSEMBLE_SOURCE=git+https://github.com/A-Ghaderi/ensemble@dev sh
+```
+
+`ensemble update` then keeps following `dev`; run the normal install line to return to releases.
+
 ## Cutting a release
 
 1. Bump `__version__` in `src/ensemble/__init__.py`, and `version` in `editors/vscode/package.json` and
@@ -41,7 +53,8 @@ token. Make the package public under *Packages* if others should be able to pull
    Claude Code updates installed plugins only when this version changes.
 2. Move the `Unreleased` entries in `CHANGELOG.md` into a new `## [x.y.z] - YYYY-MM-DD` section.
 3. Check locally: `make check`, `make eval`, and `python -m build && twine check --strict dist/*`.
-4. Commit, then tag and push: `git tag vx.y.z && git push origin main vx.y.z`. The plugins get tags of
+   The unit tests also check the version in the install lines of the READMEs and `docs/DEPLOYMENT.md`.
+4. Commit on `dev`, merge it into `main`, then tag and push: `git tag vx.y.z && git push origin main vx.y.z`. The plugins get tags of
    their own on the same commit, `claude-code-plugin-vx.y.z` and `codex-plugin-vx.y.z` (they start no
    workflow).
 
@@ -49,5 +62,6 @@ The workflow refuses a tag that doesn't match `__version__`, or a version withou
 
 After the **first** release reaches PyPI, make it the default source of the one-line install: in
 `install.sh`, change `SOURCE="${ENSEMBLE_SOURCE:-github}"` to `pypi`, and in the README replace the
-`git+https://…` install lines with `uv tool install "ensemble-agents[server,mcp]"`. Until then, both
-install straight from this repository's `main` branch.
+`git+https://…` install lines with `uv tool install "ensemble-agents[server,mcp]"`. Until then,
+the script and `ensemble update` install the highest `vx.y.z` tag, so a release reaches users when its
+tag is pushed, and nothing on `main` does before that.

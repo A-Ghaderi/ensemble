@@ -4,6 +4,9 @@ install the way it was installed, then replaces what still runs the old code."""
 from __future__ import annotations
 
 import json
+import re
+import subprocess
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -116,9 +119,19 @@ def test_a_current_daemon_is_left_alone(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------- ensemble update
 
 GIT = {"url": "https://github.com/A-Ghaderi/ensemble", "vcs_info": {"vcs": "git", "commit_id": "abc"}}
+SPEC = "ensemble-agents[mcp,server] @ git+https://github.com/A-Ghaderi/ensemble"
 
 
-def test_update_uses_the_tool_that_installed_ensemble(tmp_path, monkeypatch):
+def came_from(revision: str) -> dict[str, object]:
+    return {**GIT, "vcs_info": {"vcs": "git", "commit_id": "abc", "requested_revision": revision}}
+
+
+@pytest.fixture
+def release(monkeypatch):
+    monkeypatch.setattr(update, "latest_release", lambda _url: "v99.0.0")
+
+
+def test_update_uses_the_tool_that_installed_ensemble(tmp_path, monkeypatch, release):
     monkeypatch.setattr(update, "origin", lambda: GIT)
     monkeypatch.setattr(update, "installed_extras", lambda: ["mcp", "server"])
     uv = tmp_path / "uv"
@@ -126,26 +139,70 @@ def test_update_uses_the_tool_that_installed_ensemble(tmp_path, monkeypatch):
     (uv / "uv-receipt.toml").write_text("")
     plan = update.plan(prefix=str(uv), base_prefix="/usr")
     assert plan.method == "uv"
-    assert plan.commands[0][1:] == (
-        "tool",
-        "upgrade",
-        "ensemble-agents",
-        "--reinstall-package",
-        "ensemble-agents",
-    )
+    expected = ("tool", "install", "--force", "--reinstall-package", "ensemble-agents", f"{SPEC}@v99.0.0")
+    assert plan.commands[0][1:] == expected
     pipx = tmp_path / "pipx"
     pipx.mkdir()
     (pipx / "pipx_metadata.json").write_text("{}")
+    plan = update.plan(prefix=str(pipx), base_prefix="/usr")
+    assert [c[1:] for c in plan.commands] == [("uninstall", "ensemble-agents"), ("install", f"{SPEC}@v99.0.0")]
+    # from an index, the tools' own commands find the newest version
+    monkeypatch.setattr(update, "origin", dict)
+    assert update.plan(prefix=str(uv), base_prefix="/usr").commands[0][1:3] == ("tool", "upgrade")
     assert update.plan(prefix=str(pipx), base_prefix="/usr").commands[0][1:] == ("reinstall", "ensemble-agents")
 
 
-def test_update_reinstalls_from_the_same_place_into_a_virtualenv(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("asked", "gets"), [("v0.2.1", "v99.0.0"), ("2ba7bf7", "v99.0.0"), ("dev", "dev"), ("main", "main")]
+)
+def test_update_moves_a_release_forward_and_follows_a_named_branch(tmp_path, monkeypatch, release, asked, gets):
+    monkeypatch.setattr(update, "origin", lambda: came_from(asked))
+    monkeypatch.setattr(update, "installed_extras", lambda: ["mcp", "server"])
+    plan = update.plan(prefix=str(tmp_path), base_prefix="/usr")
+    assert plan.commands[0][-1] == f"{SPEC}@{gets}"
+
+
+def test_update_never_goes_back_to_an_older_release(tmp_path, monkeypatch):
+    monkeypatch.setattr(update, "origin", lambda: GIT)
+    monkeypatch.setattr(update, "latest_release", lambda _url: "v0.0.1")
+    plan = update.plan(prefix=str(tmp_path), base_prefix="/usr")
+    assert plan.method == "newer"
+    assert not plan.commands
+
+
+def test_the_latest_release_is_the_highest_version_tag(tmp_path):
+    repo = str(tmp_path)
+
+    def git(*args: str) -> None:
+        who = ("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "tag.gpgsign=false")
+        subprocess.run(["git", "-C", repo, *who, *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "x")
+    assert update.latest_release(repo) is None
+    for tag in ("v0.9.0", "v0.10.0", "v0.11.0rc1", "claude-code-plugin-v0.12.0"):
+        git("tag", tag)
+    assert update.latest_release(repo) == "v0.10.0"
+    with pytest.raises(update.CliError, match="could not read the latest release"):
+        update.latest_release(str(tmp_path / "missing"))
+
+
+def test_the_install_lines_in_the_docs_name_this_version():
+    root = Path(__file__).resolve().parents[2]
+    for name in ("README.md", "docs/DEPLOYMENT.md", "plugins/ensemble/README.md"):
+        text = (root / name).read_text(encoding="utf-8")
+        pins = re.findall(r"git\+https://github\.com/A-Ghaderi/ensemble([^\"\s`]*)", text)
+        assert pins, name
+        assert set(pins) == {f"@v{__version__}"}, name
+
+
+def test_update_reinstalls_from_the_same_place_into_a_virtualenv(tmp_path, monkeypatch, release):
     monkeypatch.setattr(update, "origin", lambda: GIT)
     monkeypatch.setattr(update, "installed_extras", lambda: ["mcp", "server"])
     plan = update.plan(prefix=str(tmp_path), base_prefix="/usr", python="/venv/bin/python")
     assert plan.method == "pip"
     first, second = plan.commands
-    spec = "ensemble-agents[mcp,server] @ git+https://github.com/A-Ghaderi/ensemble"
+    spec = f"{SPEC}@v99.0.0"
     assert first[0] == "/venv/bin/python"
     assert "--force-reinstall" in first
     assert first[-1] == spec

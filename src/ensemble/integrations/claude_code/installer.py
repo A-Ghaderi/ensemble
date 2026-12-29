@@ -98,8 +98,10 @@ def launcher(args: str) -> str:
     )
 
 
-INSTALL_SPEC: Final = "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble"
-"""What a cloud session installs (``uv tool install``); the published package once there is one."""
+REPO_URL: Final = "https://github.com/A-Ghaderi/ensemble"
+INSTALL_SPEC: Final = f"ensemble-agents[server,mcp] @ git+{REPO_URL}"
+"""What a cloud session installs (``uv tool install``), at the latest release's tag; the published package
+once there is one."""
 CLOUD_START_TIMEOUT: Final = 60
 """Seconds for the committed session-start hook: in a cloud session it installs Ensemble and joins first."""
 
@@ -119,7 +121,11 @@ def cloud_start() -> str:
 
 _CLOUD_INSTALL: Final = (
     "command -v ensemble >/dev/null 2>&1 || "
-    f'{{ command -v uv >/dev/null 2>&1 && uv tool install -q "{INSTALL_SPEC}" </dev/null >/dev/null 2>&1; }}; '
+    # the newest vX.Y.Z tag, never the main branch (as install.sh does)
+    f"{{ v=\"$(git ls-remote --tags --refs --sort=-v:refname {REPO_URL} 'v*' </dev/null 2>/dev/null | "
+    "grep -oE 'v[0-9]+[.][0-9]+[.][0-9]+$' | head -n 1)\"; "
+    '[ -n "$v" ] && command -v uv >/dev/null 2>&1 && '
+    f'uv tool install -q "{INSTALL_SPEC}@$v" </dev/null >/dev/null 2>&1; }}; '
 )
 
 

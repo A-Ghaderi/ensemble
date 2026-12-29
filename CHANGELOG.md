@@ -6,12 +6,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- Installs and `ensemble update` take the latest release (the highest `vX.Y.Z` tag) instead of whatever is
+  on `main`. An install made from a named branch keeps following it. Cloud sessions do the same once you
+  run `ensemble install --scope project` again and commit the result.
 - What an agent runs from its shell (`ensemble intent`, `claim`, `msg`, `check FILE`, `inbox`) counts as its
   own session's, like a tool call. A claim an agent takes this way now also binds your other agents, and
   `ensemble inbox` no longer marks their updates delivered. In your own terminal nothing changes.
 - With `--no-mcp` the briefing names a command for every tool it can, including rating a warning.
 
 ### Fixed
+- Running `install.sh` again failed with pipx on a Mac with python.org's Python.
 - An agent without the MCP server (`ensemble up --no-mcp`, the directory edition) was warned about its own
   edits to the files it had declared with `ensemble intent`, and its work was listed twice. An intent
   declared in a terminal no longer sets off warnings from the same person's agents either.

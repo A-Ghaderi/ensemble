@@ -4,6 +4,9 @@ The install method is read from where this Python lives: a uv tool (``uv-receipt
 virtualenv (``pipx_metadata.json``) or any other virtualenv (pip, as ``install.sh`` makes one). An
 editable checkout is updated with ``git pull``. A system-wide install is never changed: the command is
 printed instead.
+
+An install from git moves to the newest release (the highest ``vX.Y.Z`` tag), not to whatever is on the
+main branch. One made from a named branch (``…@dev``) keeps following that branch.
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,13 +22,15 @@ from dataclasses import dataclass
 from importlib import metadata
 from typing import Final
 
-from ... import __version__
+from ... import __version__, compat
 from ..context import CliError
 from ..output import done, out, style
 from . import Registry
 
 DIST: Final = "ensemble-agents"
 UPDATE_TIMEOUT: Final = 900.0
+RELEASE_TAG: Final = re.compile(r"v\d+\.\d+\.\d+")
+COMMIT: Final = re.compile(r"[0-9a-f]{7,40}")
 
 
 def register(r: Registry) -> None:
@@ -35,7 +41,7 @@ def register(r: Registry) -> None:
 @dataclass(frozen=True)
 class Plan:
     method: str
-    """``uv``, ``pipx``, ``pip`` (a virtualenv), ``editable`` or ``system``."""
+    """``uv``, ``pipx``, ``pip`` (a virtualenv), ``editable``, ``newer`` or ``system``."""
     commands: tuple[tuple[str, ...], ...]
     note: str = ""
 
@@ -82,14 +88,51 @@ def installed_extras() -> list[str]:
     return present
 
 
-def requirement(source: dict[str, object], extras: list[str]) -> str:
-    """The requirement that installs the latest Ensemble from where this one came from."""
-    name = f"{DIST}[{','.join(extras)}]" if extras else DIST
-    url = source.get("url")
+def git_url(source: dict[str, object]) -> str | None:
+    """The git repository this install came from; None when it came from elsewhere."""
+    url, vcs = source.get("url"), source.get("vcs_info")
+    return url if isinstance(url, str) and isinstance(vcs, dict) and vcs.get("vcs") == "git" else None
+
+
+def followed_branch(source: dict[str, object]) -> str | None:
+    """The branch the user asked for by name (``…@dev``); None for a release, a commit or no choice."""
     vcs = source.get("vcs_info")
-    if isinstance(url, str) and isinstance(vcs, dict) and vcs.get("vcs") == "git":
-        return f"{name} @ git+{url}"
-    return name
+    asked = vcs.get("requested_revision") if isinstance(vcs, dict) else None
+    if not isinstance(asked, str) or not asked or RELEASE_TAG.fullmatch(asked) or COMMIT.fullmatch(asked):
+        return None
+    return asked
+
+
+def latest_release(url: str) -> str | None:
+    """The highest ``vX.Y.Z`` tag at *url*; None when it has none (a fork without tags)."""
+    try:
+        result = subprocess.run(
+            ["git", "ls-remote", "--tags", "--refs", url, "v*"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        raise CliError(f"could not read the latest release from {url}: {e}") from None
+    if result.returncode != 0:
+        why = (result.stderr.strip().splitlines() or ["git failed"])[-1]
+        raise CliError(f"could not read the latest release from {url}: {why}")
+    names = [line.rpartition("refs/tags/")[2] for line in result.stdout.splitlines()]
+    return max((n for n in names if RELEASE_TAG.fullmatch(n)), key=compat.parse, default=None)
+
+
+def requirement(source: dict[str, object], extras: list[str], revision: str | None = None) -> str:
+    """The requirement that installs Ensemble, at *revision*, from where this one came from."""
+    name = f"{DIST}[{','.join(extras)}]" if extras else DIST
+    url = git_url(source)
+    if url is None:
+        return name
+    return f"{name} @ git+{url}@{revision}" if revision else f"{name} @ git+{url}"
 
 
 def plan(prefix: str = sys.prefix, base_prefix: str = sys.base_prefix, python: str = sys.executable) -> Plan:
@@ -99,13 +142,27 @@ def plan(prefix: str = sys.prefix, base_prefix: str = sys.base_prefix, python: s
         url = str(source.get("url", ""))
         where = url.removeprefix("file://") if url.startswith("file://") else "your checkout"
         return Plan("editable", (), f"this is a development install: run `git pull` in {where}")
+    repo = git_url(source)
+    revision = None
+    if repo is not None:
+        branch = followed_branch(source)
+        revision = branch or latest_release(repo)
+        if not branch and revision and compat.older(revision, __version__):
+            return Plan("newer", (), f"Ensemble {__version__} is newer than the latest release ({revision})")
+    spec = requirement(source, installed_extras(), revision)
+    # uv and pipx remember the revision they were given, so their own upgrade commands would stay on it
     if os.path.exists(os.path.join(prefix, "uv-receipt.toml")):
         uv = shutil.which("uv") or "uv"
+        if repo is not None:
+            return Plan("uv", ((uv, "tool", "install", "--force", "--reinstall-package", DIST, spec),))
         return Plan("uv", ((uv, "tool", "upgrade", DIST, "--reinstall-package", DIST),))
     if os.path.exists(os.path.join(prefix, "pipx_metadata.json")):
         pipx = shutil.which("pipx") or "pipx"
+        if repo is not None:
+            # as `pipx reinstall` does. `install --force` refuses to change an install whose Python is in a
+            # group-writable folder, as python.org's is on a Mac (pipx 1.22)
+            return Plan("pipx", ((pipx, "uninstall", DIST), (pipx, "install", spec)))
         return Plan("pipx", ((pipx, "reinstall", DIST),))
-    spec = requirement(source, installed_extras())
     pip = (python, "-m", "pip", "install", "--quiet", "--disable-pip-version-check")
     commands = ((*pip, "--upgrade", "--force-reinstall", "--no-deps", spec), (*pip, spec))
     if prefix != base_prefix:  # a virtualenv of its own (install.sh makes one)
@@ -143,7 +200,7 @@ def describe(version_and_commit: str) -> str:
 
 def update(a: argparse.Namespace) -> int:
     p = plan()
-    if p.method == "editable":
+    if p.method in ("editable", "newer"):
         out(p.note)
         return 0
     if p.method == "system" or a.dry_run:
@@ -163,7 +220,8 @@ def update(a: argparse.Namespace) -> int:
         except subprocess.TimeoutExpired:
             raise CliError("the update took too long and was stopped; run `ensemble update` again") from None
         if result.returncode != 0:
-            raise CliError(f"the update failed ({' '.join(command[:3])} … exited {result.returncode})")
+            again = " ".join(_quote(c) for c in command)
+            raise CliError(f"the update failed (exit code {result.returncode}); to try again, run: {again}")
     after = installed_commit() or "?"
     if after == before:
         done(f"Ensemble is up to date: {describe(after)}")
