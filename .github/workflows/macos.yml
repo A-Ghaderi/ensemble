@@ -1,0 +1,56 @@
+# macOS on its own, apart from ci: GitHub's macOS arm64 runners are short of capacity, and a job that waits
+# 15 minutes without getting one is cancelled, which marked the whole ci run as failed. "The job was not
+# acquired by Runner" here means no Mac was free, not that a test failed. Nightly, and by hand
+# (Actions > macos > Run workflow).
+name: macos
+
+on:
+  schedule:
+    - cron: "47 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: tests (macos-latest, py3.10-3.13 in turn, and PostgreSQL)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: |
+            3.10
+            3.11
+            3.13
+            3.12
+          cache: pip
+      - name: Tests, one Python after another
+        shell: bash
+        run: |
+          set -o pipefail
+          # the virtualenvs live outside the checkout: some tests scan every file in it
+          for v in 3.10 3.11 3.12 3.13; do
+            echo "::group::Python $v"
+            "python$v" -m venv "$RUNNER_TEMP/venv-$v"
+            "$RUNNER_TEMP/venv-$v/bin/python" -m pip install -q -e ".[dev]"
+            "$RUNNER_TEMP/venv-$v/bin/python" -m pytest -q -p no:cacheprovider 2>&1 | tee "$RUNNER_TEMP/pytest-$v.txt" || {
+              grep -E "^(FAILED|ERROR)" "$RUNNER_TEMP/pytest-$v.txt" | head -10 | cut -c1-900 | while IFS= read -r line; do echo "::error::macOS py$v: $line"; done
+              exit 1
+            }
+            "$RUNNER_TEMP/venv-$v/bin/python" -X faulthandler scripts/simulate.py --speed 0 > "$RUNNER_TEMP/sim-$v.txt" 2>&1 || {
+              rc=$?; tail -n 40 "$RUNNER_TEMP/sim-$v.txt"; echo "::error::macOS py$v: simulation exited $rc"; exit $rc
+            }
+            echo "::endgroup::"
+          done
+      - name: Lint and types
+        run: make lint types PY=$RUNNER_TEMP/venv-3.13/bin/python
+      - name: Service tests on Postgres (embedded)
+        run: |
+          $RUNNER_TEMP/venv-3.10/bin/python -m pip install -q -e ".[dev,postgres]"
+          make test-postgres PY=$RUNNER_TEMP/venv-3.10/bin/python

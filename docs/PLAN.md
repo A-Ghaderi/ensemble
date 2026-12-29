@@ -93,7 +93,7 @@ branches, which git sync's hidden refs are not.
 - `make check` and the Postgres tests pass on macOS and Linux, Python 3.11–3.13, in CI.
   *Met (December 2026): green on GitHub Actions for Python 3.10–3.13 on Linux and macOS, Postgres on
   both, and Windows unit tests (client side), which are now required too. GitHub's macOS runners
-  are short of capacity (pushes waited 15 minutes for one and were cancelled), so macOS runs nightly and
+  are short of capacity (pushes waited 15 minutes for one and were cancelled), so macOS runs in its own workflow (macos.yml), nightly and
   by hand: one job tests 3.10-3.13 in turn, then Postgres. Check it is green before a release.*
 - Agent trials: 3+ runs per arm; Ensemble never worse on correctness, and better on conflicts or rework.
   *Met for rework (December 2026): built the same work twice in 6/15 and 9/15 runs against plain
