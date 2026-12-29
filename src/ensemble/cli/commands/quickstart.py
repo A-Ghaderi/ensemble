@@ -273,19 +273,57 @@ def _log_tail(path: str, start: int) -> str:
     return lines[-1][:300] if lines else ""
 
 
+STOP_SIGNALS = (("SIGTERM", 6.0), ("SIGINT", 3.0), ("SIGKILL", 3.0))
+"""How the local server is stopped, and how long each gets. It ends its live connections itself within 3 s;
+one from before 0.2.2 waits for them until a SIGINT after the SIGTERM. SQLite survives a SIGKILL."""
+
+
+def _is_server(pid: int) -> bool:
+    """Whether *pid* is still an Ensemble server: after a reboot its number may be another program's."""
+    try:
+        res = subprocess.run(
+            ["ps", "-ww", "-p", str(pid), "-o", "command="],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True  # no `ps` here (Windows): trust server.json
+    return "ensemble serve" in res.stdout or bool(res.stderr.strip())  # a `ps` without these options: same
+
+
+def _gone(pid: int, wait: float) -> bool:
+    deadline = time.monotonic() + wait
+    while True:
+        with contextlib.suppress(ChildProcessError):
+            os.waitpid(pid, os.WNOHANG)  # reap it if it was our own child
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+
+
 def _stop_hand_started() -> dict[str, Any] | None:
-    """Stop the server `up` started by hand (not the login service); its state, or ``None``."""
+    """Stop the server `up` started by hand (not the login service); its state, or ``None``. Returns only
+    once the process is gone, so a successor never shares its database."""
     state = _read_json(_path("server.json"))
     pid = state.get("pid")
     if not isinstance(pid, int):
         return None
-    with contextlib.suppress(ProcessLookupError):
-        os.kill(pid, signal.SIGTERM)
-        for _ in range(50):  # until the port is free for a successor
-            with contextlib.suppress(ChildProcessError):
-                os.waitpid(pid, os.WNOHANG)  # reap it if it was our own child
-            os.kill(pid, 0)
-            time.sleep(0.1)
+    if _is_server(pid):
+        for name, wait in STOP_SIGNALS:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, getattr(signal, name, signal.SIGTERM))
+            if _gone(pid, wait):
+                break
+        else:
+            raise CliError(f"the local server (pid {pid}) did not stop; end that process, then try again")
     os.remove(_path("server.json"))
     return state
 
@@ -440,18 +478,19 @@ def set_up_other_agents(root: str, agents: list[str], managed: bool) -> list[str
                 out(style.dim(f"  {agent_installer.NOTES[agent]}"))
             ready.append(agent)
             continue
-        files = sorted(set(agent_installer.FILES[agent]))
+        files = agent_installer.files(agent, mcp=wanted)
         tracked = [f for f in files if git.run("ls-files", "--error-unmatch", f, cwd=root) is not None]
         if managed and tracked:
             out(style.dim(f"{name}: found, but {tracked[0]} is shared in git; add Ensemble to it with "
                           f"`{me()} install --agent {agent}` (then commit it)"))  # fmt: skip
             continue
-        new = [f for f in files if not os.path.exists(os.path.join(root, f))]
+        # the MCP file too when it isn't written now: `up --mcp` may add it later
+        new = [f for f in agent_installer.files(agent) if not os.path.exists(os.path.join(root, f))]
         agent_installer.install(root, agent)
         if managed:
             exclude_from_git(root, new)
         done(f"Set up {name} too ({', '.join(files)})")
-        out(style.dim(f"  {agent_installer.NOTES[agent]}"))
+        out(style.dim(f"  {agent_installer.note(agent, mcp=wanted)}"))
         ready.append(agent)
     return ready
 
@@ -673,7 +712,8 @@ def up(a: argparse.Namespace) -> int:
     mcp_existed = os.path.exists(installer.mcp_path(root))
     stale = "local" in state.outdated  # hooks of an older Ensemble (committed ones: `doctor` says so)
     unwanted = state.mcp_registered and not state.mcp_wanted  # just turned off: take ours out
-    if not state.hooked or not state.mcp_ready or stale or unwanted:
+    teams = unwanted and installer.tracked(root, installer.MCP_FILE)  # unless the team committed it
+    if not state.hooked or not state.mcp_ready or stale or (unwanted and not teams):
         scope: installer.Scope = a.scope or ("local" if managed else "project")
         if stale and not a.scope:
             scope = "local"
@@ -683,9 +723,9 @@ def up(a: argparse.Namespace) -> int:
             f"Claude Code hooks ({os.path.relpath(report.settings_path, root)})" if hooks_written else "",
             "the MCP server entry (.mcp.json)" if not state.mcp_ready else "",
         ]
-        if unwanted:
+        if unwanted and not teams:
             done("Removed Ensemble's MCP server (--no-mcp): agents use the CLI instead")
-        elif not state.mcp_wanted:
+        elif not state.mcp_wanted and not teams:
             done("No MCP server (--no-mcp): agents message and declare work with the CLI")
         if any(what):
             verb = "Updated" if stale and state.mcp_ready else "Repaired"
@@ -698,7 +738,9 @@ def up(a: argparse.Namespace) -> int:
     elif state.mcp_wanted:
         done("Claude Code hooks and MCP server already installed")
     else:
-        done("Claude Code hooks already installed (no MCP server: --no-mcp)")
+        done("Claude Code hooks already installed" + ("" if teams else " (no MCP server: --no-mcp)"))
+    if teams:
+        out(style.yellow("! Left the team's committed .mcp.json alone: its Ensemble server stays here too."))
     if state.mcp_wanted:
         warn_without_mcp()
     if managed:  # one machine: nothing for git to show or commit (but team.json, with git sync)

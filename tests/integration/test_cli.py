@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -12,7 +13,8 @@ import pytest
 
 from ensemble import cli
 from ensemble.cli import app
-from ensemble.client import cred_key, load_config
+from ensemble.cli.commands import quickstart
+from ensemble.client import Client, cred_key, load_config
 from ensemble.integrations.claude_code import installer
 from support.live_team import ENV_VARS, HAS_GIT, make_team, running_server
 
@@ -319,7 +321,11 @@ def test_up_without_mcp_gives_no_agent_an_mcp_server_and_remembers_it(tmp_path, 
     every = ["codex", "gemini", "cursor"]
     try:
         assert cli.main(["up", "--port", str(port), "--no-mcp", "--agents", ",".join(every)]) == 0
-        assert "No MCP server (--no-mcp)" in capsys.readouterr().out
+        said = capsys.readouterr().out
+        assert "No MCP server (--no-mcp)" in said
+        assert "Set up Cursor too (.cursor/hooks.json)" in said  # not .cursor/mcp.json: it isn't written
+        assert "ensemble inbox" in said
+        assert "enable the `ensemble` server" not in said
         state = installer.inspect(str(repo))
         assert state.hooked
         assert not state.mcp_registered
@@ -346,6 +352,100 @@ def test_up_without_mcp_gives_no_agent_an_mcp_server_and_remembers_it(tmp_path, 
         assert status.stdout == ""
     finally:
         cli.main(["down"])
+
+
+@pytest.fixture
+def local_repo(tmp_path, monkeypatch):
+    """A git repository for `ensemble up`, with its server's data and the user's config in *tmp_path*."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    repo = tmp_path / "app"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Ada"], cwd=repo, check=True)
+    monkeypatch.chdir(repo)
+    yield repo
+    cli.main(["down"])
+
+
+@pytest.mark.skipif(not HAS_GIT, reason="git not installed")
+def test_up_without_mcp_says_the_teams_committed_server_stays(local_repo, capsys):
+    port = str(_free_port())
+    assert cli.main(["up", "--port", port]) == 0
+    subprocess.run(["git", "add", "-f", ".mcp.json"], cwd=local_repo, check=True)
+    committed = (local_repo / ".mcp.json").read_text()
+    for _ in range(2):
+        capsys.readouterr()
+        assert cli.main(["up", "--port", port, "--no-mcp"]) == 0
+        said = capsys.readouterr().out
+        assert "Left the team's committed .mcp.json alone" in said
+        assert "Removed Ensemble's MCP server" not in said
+        assert "no MCP server" not in said
+    assert (local_repo / ".mcp.json").read_text() == committed
+    assert cli.main(["doctor"]) == 0
+    said = capsys.readouterr().out
+    assert "the team's committed .mcp.json has it" in said
+    assert "no MCP server" not in said
+
+
+def _alive(pid: int) -> bool:
+    with contextlib.suppress(ChildProcessError):
+        os.waitpid(pid, os.WNOHANG)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@pytest.mark.skipif(not HAS_GIT or sys.platform == "win32", reason="needs git and POSIX signals")
+def test_down_ends_a_server_that_has_a_live_connection(local_repo, tmp_path, capsys):
+    """Every daemon and open dashboard holds one: the server waited for them for ever, `down` said
+    "Stopped", and the next `up` started a second server on the same database (seen 2026-12-28)."""
+    import urllib.request
+
+    assert cli.main(["up", "--port", str(_free_port())]) == 0
+    pid = json.loads((tmp_path / "data" / "ensemble" / "server.json").read_text())["pid"]
+    client = Client.from_config(load_config(str(local_repo)))
+    request = urllib.request.Request(client.stream_url("/inbox/stream"), headers=client.auth_headers())  # noqa: S310
+    with urllib.request.urlopen(request, timeout=10) as live:  # noqa: S310 (our own server)
+        assert live.readline().startswith(b"retry:")
+        assert _alive(pid)
+        assert cli.main(["down"]) == 0
+        assert not _alive(pid)
+    assert "Stopped the local server" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize(
+    ("name", "ignored", "stopped"),
+    [
+        ("ensemble serve", ("SIGTERM",), True),  # as before 0.2.2: waits for its connections until a SIGINT
+        ("ensemble serve", ("SIGTERM", "SIGINT"), True),
+        ("another program", (), False),  # it got the server's number after a reboot: not ours to stop
+    ],
+)
+def test_down_stops_a_stubborn_server_and_never_another_program(tmp_path, monkeypatch, capsys, name, ignored, stopped):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr(quickstart, "STOP_SIGNALS", (("SIGTERM", 0.3), ("SIGINT", 0.5), ("SIGKILL", 5.0)))
+    code = "import signal,sys,time\n"
+    code += "".join(f"signal.signal(signal.{s}, signal.SIG_IGN)\n" for s in ignored)
+    code += "print('up', flush=True)\ntime.sleep(60)"
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code, *name.split()], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    )
+    try:
+        assert proc.stdout is not None
+        proc.stdout.readline()
+        state = tmp_path / "ensemble" / "server.json"
+        state.parent.mkdir()
+        state.write_text(json.dumps({"pid": proc.pid, "url": "http://127.0.0.1:1"}))
+        assert cli.main(["down"]) == 0
+        assert _alive(proc.pid) is not stopped
+        assert not state.exists()
+    finally:
+        proc.kill()
+        proc.wait()
 
 
 @pytest.mark.skipif(not HAS_GIT, reason="git not installed")
@@ -592,6 +692,7 @@ def test_uninstall_all_leaves_the_repo_as_it_was_and_keeps_the_teams_files(tmp_p
     assert cli.main(["install", "--scope", "local"]) == 0
     (tmp_path / ".ensemble" / "config.json").write_text("{}")
     git("config", "--local", installer.PYTHON_KEY, "/usr/bin/python3")
+    installer.set_mcp_wanted(str(tmp_path), False)
     with exclude.open("a") as f:
         f.write("\n# ensemble up (this machine only)\n.ensemble/config.json\n.claude/settings.local.json\n.mcp.json\n")
     capsys.readouterr()
@@ -602,6 +703,7 @@ def test_uninstall_all_leaves_the_repo_as_it_was_and_keeps_the_teams_files(tmp_p
     assert "ensemble down" in said
     assert sorted(p.name for p in (tmp_path / ".ensemble").iterdir()) == ["team.json"]  # the team's, committed
     assert exclude.read_text() == "# mine\n*.log\n"
-    key = subprocess.run(["git", "config", "--local", "--get", installer.PYTHON_KEY], cwd=tmp_path, check=False)
-    assert key.returncode == 1
+    for name in (installer.PYTHON_KEY, installer.MCP_KEY):  # a later `up` starts from the defaults
+        key = subprocess.run(["git", "config", "--local", "--get", name], cwd=tmp_path, check=False)
+        assert key.returncode == 1
     assert git("status", "--porcelain", "--ignored") == ""

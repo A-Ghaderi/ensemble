@@ -5,6 +5,25 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- What an agent runs from its shell (`ensemble intent`, `claim`, `msg`, `check FILE`, `inbox`) counts as its
+  own session's, like a tool call. A claim an agent takes this way now also binds your other agents, and
+  `ensemble inbox` no longer marks their updates delivered. In your own terminal nothing changes.
+- With `--no-mcp` the briefing names a command for every tool it can, including rating a warning.
+
+### Fixed
+- An agent without the MCP server (`ensemble up --no-mcp`, the directory edition) was warned about its own
+  edits to the files it had declared with `ensemble intent`, and its work was listed twice. An intent
+  declared in a terminal no longer sets off warnings from the same person's agents either.
+- `ensemble down` said "Stopped" while the server kept running as long as a daemon or a dashboard was
+  connected, and `ensemble up` then started a second one on the same database. The server now ends live
+  connections when it stops, and `down` (and the restart after an update) waits until it is gone.
+- `ensemble down` no longer signals another program that got the server's process number after a reboot.
+- `ensemble uninstall --all` left the `--no-mcp` choice behind, so a later `ensemble up` had no MCP server.
+- With `--no-mcp`: `up` said on every run that it removed a committed `.mcp.json`'s server, which it leaves
+  alone, and told Cursor users to enable a server that isn't there. Cursor's agent is now told to read
+  `ensemble inbox`.
+
 ## [0.2.1] - 2026-12-24
 
 For Claude's plugin directory: its edition of the plugin, `ensemble up --no-mcp`, a privacy policy,

@@ -36,7 +36,9 @@ MCP server to every project.
 **Without the MCP server.** `ensemble up --no-mcp` gives this clone's agents (Claude Code, Codex,
 Gemini CLI, Cursor) no Ensemble MCP server, and takes ours out where it was. A config file the team
 committed is left alone. The hooks still brief, warn and hold; at session start the agent is told the
-command for each tool (`ensemble intent`, `ensemble msg`, `ensemble intent-done`, `ensemble decide`).
+command for each tool (`ensemble intent`, `ensemble msg`, `ensemble intent-done`, `ensemble decide`, …).
+What an agent runs from its shell counts as its session's, like a tool call. Cursor's hooks can't show
+team updates after the session starts, so without the server its agent is told to run `ensemble inbox`.
 The choice is remembered in the clone's git config, so a later `ensemble up` keeps it, and
 `ensemble up --mcp` turns the server back on. The directory edition of the plugin
 (`plugins/ensemble-agents`) sets up this way: Claude's plugin directory takes no plugin that leads to
@@ -410,13 +412,13 @@ as you and sets out to get around it.
 | Policy | Behaviour |
 |---|---|
 | `advisory` | Never blocks. Only informs. |
-| `guarded` (default) | Blocks edits that collide with someone's **exclusive** claim. Informs otherwise. |
+| `guarded` (default) | Blocks edits that collide with someone's **exclusive** claim. Otherwise warns; a medium or high warning holds the edit back once, and the retry goes through. |
 | `strict` | Also blocks editing the same symbol someone else edited within the recent-edit window. |
 
-**Who a claim binds.** A claim one of your agents takes (its `claim` tool, or automatically when it
-edits) counts against your other agents too: they are warned, and an exclusive claim blocks them, so
-two of your parallel agents keep off each other's files. A claim you take yourself with `ensemble claim`
-counts against teammates and their agents, but not against your own agents, which act for you.
+**Who a claim binds.** A claim one of your agents takes (its `claim` tool, `ensemble claim` in
+its shell, or automatically when it edits) counts against your other agents too: they are warned, and an exclusive claim blocks them, so
+two of your parallel agents keep off each other's files. A claim you take yourself, with `ensemble claim`
+in your terminal, counts against teammates and their agents, but not against your own agents, which act for you.
 
 `ensemble settings --policy strict` (admins). Timing knobs: recent-edit window, auto-claim lease,
 intent-claim lease, idle/expiry for sessions, notification de-duplication.

@@ -95,8 +95,9 @@ Work as usual and start your agents as usual. Most of the time you'll notice not
 
 What you might see, in your agent's replies or the hook messages:
 - **At the start of a session:** who else is working and on what.
-- **Before an edit:** "bob's agent is changing `price_with_tax` in `shop/pricing.py` …". The edit
-  still goes ahead unless a teammate has an *exclusive* claim on the file.
+- **Before an edit:** "bob's agent is changing `price_with_tax` in `shop/pricing.py` …". A
+  serious warning holds the edit back once so your agent reads it first; when it tries again, the edit
+  goes ahead, unless a teammate has an *exclusive* claim on the file.
 - **While it works:** a teammate changed code yours depends on, or a teammate's message.
 - **When you're done:** `ensemble land` (or `/ensemble:land`) lands your commits one teammate at
   a time: rebase, run the tests, push. Optional; plain `git push` still works.

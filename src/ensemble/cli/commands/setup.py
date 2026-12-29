@@ -228,7 +228,6 @@ def install(a: argparse.Namespace) -> int:
 
 
 AGENT_NAMES = agent_installer.NAMES
-AGENT_NOTES = agent_installer.NOTES
 
 
 def _install_agent(root: str, agent: str) -> int:
@@ -240,7 +239,7 @@ def _install_agent(root: str, agent: str) -> int:
         done(f"Registered MCP server '{installer.MCP_SERVER_NAME}' in {os.path.relpath(report.mcp_path)}")
     else:
         done("No MCP server (this clone was set up with --no-mcp)")
-    out(style.dim(AGENT_NOTES[agent]))
+    out(style.dim(agent_installer.note(agent, mcp=wanted)))
     if not load_config(root).complete:
         out(style.yellow("! This repo has no Ensemble credentials yet; hooks stay silent until you `ensemble join`."))
     if wanted:
@@ -310,10 +309,11 @@ def _remove_traces(root: str) -> list[str]:
             done(f"Removed {rel}")
         if not os.listdir(folder):
             os.rmdir(folder)
-    if git.run("config", "--local", "--get", installer.PYTHON_KEY, cwd=root):
-        git.run("config", "--local", "--unset", installer.PYTHON_KEY, cwd=root)
-        removed.append(installer.PYTHON_KEY)
-        done(f"Removed git config {installer.PYTHON_KEY}")
+    for key in (installer.PYTHON_KEY, installer.MCP_KEY):
+        if git.run("config", "--local", "--get", key, cwd=root):
+            git.run("config", "--local", "--unset", key, cwd=root)
+            removed.append(key)
+            done(f"Removed git config {key}")
     common = (git.run("rev-parse", "--git-common-dir", cwd=root) or "").strip()
     exclude = os.path.join(common if os.path.isabs(common) else os.path.join(root, common), "info", "exclude")
     if common and os.path.exists(exclude):
@@ -419,6 +419,8 @@ def doctor(_: argparse.Namespace) -> int:
             "MCP server entry in .mcp.json" + ("" if state.mcp_registered else _mcp_problem(root)),
             repair,
         )
+    elif state.mcp_registered:  # only a committed .mcp.json keeps it: see installer.install
+        check(True, "MCP server: this clone wants none (--no-mcp), but the team's committed .mcp.json has it")
     else:
         check(True, "no MCP server (set up with --no-mcp): agents use `ensemble msg` and `ensemble intent`")
     if "project" in state.hook_events or state.mcp_registered or state.plugin:

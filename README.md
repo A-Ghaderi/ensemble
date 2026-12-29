@@ -116,7 +116,7 @@ setup, what they'll see, what to send back, and how to remove it (`ensemble unin
 | When | What happens |
 |---|---|
 | **It starts** | A briefing: who is active and on what, claimed files, team decisions, messages for you. |
-| **Before every edit** | A check against teammates' work. Silent when nothing overlaps; otherwise who, what and which function. Blocked only by an *exclusive* claim. |
+| **Before every edit** | A check against teammates' work. Silent when nothing overlaps; otherwise who, what and which function. A serious overlap holds the edit back once, so the agent reads why first; its retry goes through. Only an *exclusive* claim blocks. |
 | **After every edit** | The edit is shared (paths, function names, line counts; never the code), and teammates whose code depends on it are told. |
 | **While it works** | Teammates' messages and new conflicts arrive within one step; likely merge conflicts are flagged before they happen. |
 | **When it's done** | `ensemble land` (or `/ensemble:land`): wait for the team's landing turn, rebase, run the tests, push. |

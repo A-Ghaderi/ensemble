@@ -15,6 +15,9 @@ from . import Registry
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
 DEFAULT_DB = "ensemble.db"
+STOP_SECONDS = 3
+"""How long a stopping server lets requests finish. Without a limit it waits for ever: every daemon and open
+dashboard holds a live connection."""
 
 
 def register(r: Registry) -> None:
@@ -68,5 +71,11 @@ def serve(a: argparse.Namespace) -> int:
     shown = re.sub(r"(://[^:/@]+:)[^@]*@", r"\1***@", db)  # never print a database password
     out(f"Ensemble {__version__} on {style.cyan(url)}  (db: {shown})")
     out(style.dim("Create a project: in the repo, ensemble up --server <this server's URL> --admin-token <token>"))
-    uvicorn.run(create_app(db_path=db, admin_token=token), host=a.host, port=a.port, log_level=a.log_level)
+    uvicorn.run(
+        create_app(db_path=db, admin_token=token),
+        host=a.host,
+        port=a.port,
+        log_level=a.log_level,
+        timeout_graceful_shutdown=STOP_SECONDS,
+    )
     return 0

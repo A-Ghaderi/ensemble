@@ -7,13 +7,20 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final, TypeVar
 
-from ..client import Client, Config, cred_key, git, load_config, load_credentials, save_credentials
+from ..client import ApiError, Client, Config, cred_key, git, load_config, load_credentials, save_credentials
+from ..client.approvals import AGENT_MARKERS
+from ..integrations.claude_code.sessions import SessionCache
 from ..paths import REPO_CONFIG_DIR, REPO_CONFIG_FILE, find_repo_root, repo_relative, to_repo_pattern
 
 DEFAULT_PREFS: dict[str, Any] = {"share_prompts": "task"}
+SESSION_VARS: Final = ("CODEX_SESSION_ID", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")
+"""What agents set in the shells they run commands in: the session id their hooks get too. Codex first:
+one started by Claude Code inherits Claude's."""
+T = TypeVar("T")
 
 
 class CliError(Exception):
@@ -49,6 +56,39 @@ def require_project() -> Project:
     if not cfg.token:
         raise CliError(f"no credentials for {cred_key(cfg.server, cfg.project_id)}; run `ensemble join` first")
     return Project(cfg, Client.from_config(cfg))
+
+
+def agent_session(project: Project) -> str | None:
+    """The Ensemble session of the agent running this command in its shell; ``None`` for a person's terminal.
+
+    By the session id the agent puts in its shell. One that names no session of this project (no hooks
+    here, or the agent works in another repository) is no session: never guess another agent's. Agents
+    that set no id (Gemini CLI, Cursor) get the latest hook-registered one of this checkout, as over MCP.
+    """
+    ids = [value for var in SESSION_VARS if (value := os.environ.get(var))]
+    for external in ids:
+        found = SessionCache(project.cfg, external).load()
+        if found:
+            return found
+    if ids or not any(os.environ.get(marker) for marker in AGENT_MARKERS):
+        return None
+    try:
+        return str(project.client.resolve_session(cwd=project.root)["id"])
+    except ApiError as error:
+        if error.status != 404:
+            raise
+        return None
+
+
+def as_agent(project: Project, call: Callable[[str | None], T]) -> T:
+    """Run ``call(session_id)`` as :func:`agent_session`; without a session if the server no longer knows it."""
+    session_id = agent_session(project)
+    try:
+        return call(session_id)
+    except ApiError as error:
+        if session_id and error.status in (403, 404) and "session" in (error.detail or "").lower():
+            return call(None)
+        raise
 
 
 def to_repo_path(raw: str, project: Project) -> str:

@@ -1177,3 +1177,12 @@ def test_a_warning_this_session_was_just_shown_is_not_shown_again_until_somethin
     svc.activity.record_edit(team.m("aref"), team.s("aref"), "billing/money.py", ["Money.add"])
     reminder = svc.activity.check(team.m("mike"), "billing/money.py", ["Money.add"], team.s("mike"))
     assert reminder["decision"] == "warn"  # after the dedupe window, once more
+
+
+def test_an_intent_declared_without_a_session_is_the_whole_members(svc, team):
+    """From a terminal: the person's own agents aren't warned about it; teammates' edits still are told."""
+    svc.intents.declare(team.m("aref"), title="Decimal totals", scope=["billing/**"])
+    svc.activity.record_edit(team.m("aref"), team.s("aref"), "billing/money.py")
+    assert team.inbox("aref") == []
+    svc.activity.record_edit(team.m("sara"), team.s("sara"), "billing/tax.py")
+    assert [n["kind"] for n in team.inbox("aref")] == ["edit_impact"]

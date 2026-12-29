@@ -204,6 +204,95 @@ def test_a_checkout_without_the_mcp_server_is_told_the_commands_instead(team):
     assert hooks.CLI_TOOLS not in context_of(alice.hook("session-start", {"source": "startup"}))
 
 
+def test_an_agent_that_declares_from_its_shell_is_not_warned_about_its_own_edit(team, monkeypatch):
+    """`ensemble intent` said nothing of the agent's session, so with --no-mcp the agent heard that its
+    "other agent session" changed the file it had just edited, and its work was listed twice."""
+    alice, bob, _ = team
+    alice.hook("session-start", {"source": "startup"})
+    alice.hook("user-prompt-submit", {"prompt": "Use Decimal for the tax computation in billing"})
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "claude-alice")
+    assert alice.cli("intent", "Use Decimal", "--scope", "src/billing.py", "--claim", "soft") == 0
+    _, post = alice.edit("src/billing.py", "def compute_tax(amount)", "def compute_tax(amount, rate=1)")
+    prompt = alice.hook("user-prompt-submit", {"prompt": "Now go on with the rest of this task"})
+    assert "Your other agent session" not in json.dumps([post, prompt])
+
+    status = alice.client().status()
+    (intent,) = status["intents"]  # not an inferred one beside it
+    (session,) = status["sessions"]
+    assert intent["session_id"] == session["id"]
+    assert {c["session_id"] for c in status["claims"]} == {session["id"]}
+    # and a teammate is still warned
+    bob.hook("session-start", {"source": "startup"})
+    pre, _ = bob.edit("src/billing.py", "def compute_tax(amount)", "def compute_tax(total)")
+    assert "alice" in json.dumps(pre)
+
+
+def test_the_cli_acts_for_a_session_only_in_that_agents_shell(team, monkeypatch):
+    from ensemble.cli.context import agent_session, require_project
+    from ensemble.integrations.claude_code.sessions import SessionCache
+
+    alice, bob, _ = team
+    alice.hook("session-start", {"source": "startup"}, claude_session="one")
+    alice.hook("session-start", {"source": "startup"}, claude_session="two")
+    project = require_project()
+    one, two = (SessionCache(project.cfg, name).load() for name in ("one", "two"))
+    assert one != two
+    assert agent_session(project) is None  # a person's terminal
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "one")
+    assert agent_session(project) == one
+    monkeypatch.setenv("CODEX_SESSION_ID", "two")  # Codex, started by that Claude Code
+    assert agent_session(project) == two
+    monkeypatch.delenv("CODEX_SESSION_ID")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "of another repository")
+    assert agent_session(project) is None  # never a guess at another agent's
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    monkeypatch.delenv("CLAUDECODE")
+    monkeypatch.setenv("GEMINI_CLI", "1")  # sets no id: the checkout's latest session, as over MCP
+    assert agent_session(project) in (one, two)
+    bob.activate()
+    assert agent_session(require_project()) is None  # no session there
+
+    # a session the server has forgotten: the command still works, as the member's
+    alice.activate()
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "gone")
+    SessionCache(project.cfg, "gone").store("ses_gone")
+    assert alice.cli("intent", "Tidy up", "--scope", "src/core.py") == 0
+    assert alice.client().list_intents()[0]["session_id"] is None
+
+
+def test_an_agents_inbox_leaves_the_other_sessions_updates(team, monkeypatch, capsys):
+    alice, bob, _ = team
+    for name in ("claude-alice", "two"):
+        alice.hook("session-start", {"source": "startup"}, claude_session=name)
+    alice.edit("src/billing.py", "def compute_tax(amount)", "def compute_tax(amount, rate=1)")
+    bob.hook("session-start", {"source": "startup"})
+    bob.edit("src/billing.py", "def compute_tax(amount)", "def compute_tax(total)")  # news for claude-alice only
+    assert bob.cli("msg", "alice", "tax rates changed") == 0
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "two")
+    capsys.readouterr()
+    assert alice.cli("inbox") == 0
+    said = capsys.readouterr().out
+    assert "tax rates changed" in said
+    assert "billing.py" not in said
+    told = alice.hook("user-prompt-submit", {"prompt": "go on"}, claude_session="claude-alice")
+    assert "changed `src/billing.py`" in context_of(told)
+
+
+def test_cursor_without_the_mcp_server_is_told_to_read_its_inbox(team):
+    from ensemble.client import load_config
+    from ensemble.integrations.claude_code import installer
+
+    alice, _, _ = team
+    alice.activate()
+    installer.set_mcp_wanted(str(alice.repo), False)
+    for agent, told in (("cursor", True), ("claude-code", False)):
+        ctx = hooks.HookContext.create(
+            "session-start", {"session_id": agent, "cwd": str(alice.repo)}, load_config(str(alice.repo)), agent
+        )
+        assert (hooks.CURSOR_UPDATES in context_of(hooks.on_session_start(ctx))) is told
+
+
 def test_pre_tool_use_ignores_paths_outside_repo_and_git_dir(team, tmp_path):
     alice, _, _ = team
     for path in (tmp_path / "elsewhere.py", alice.repo / ".git" / "config"):

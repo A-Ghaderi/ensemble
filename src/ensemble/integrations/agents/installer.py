@@ -86,6 +86,22 @@ NOTES: Final[Mapping[str, str]] = {
     "cursor": "Cursor's hooks record prompts and edits and brief new sessions; team updates reach the agent "
     "through the MCP tools (enable the `ensemble` server in Cursor's MCP settings).",
 }
+CURSOR_NOTE_WITHOUT_MCP: Final = (
+    "Cursor's hooks record prompts and edits and brief new sessions. Without the MCP server (--no-mcp) team "
+    "updates reach the agent only when it runs `ensemble inbox`; its briefing says so."
+)
+
+
+def note(agent: str, *, mcp: bool = True) -> str:
+    """What to know after setting *agent* up, with or without the MCP server."""
+    return CURSOR_NOTE_WITHOUT_MCP if agent == "cursor" and not mcp else NOTES[agent]
+
+
+def files(agent: str, *, mcp: bool = True) -> list[str]:
+    """The files Ensemble writes for *agent*, with or without the MCP server."""
+    return sorted(set(FILES[agent] if mcp else FILES[agent][:1]))
+
+
 _PROBES: Final[Mapping[str, tuple[str, str, str]]] = {
     # agent: (command on PATH, folder in the home directory, macOS app)
     "codex": ("codex", ".codex", ""),

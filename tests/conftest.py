@@ -11,6 +11,8 @@ import tempfile
 
 import pytest
 
+from ensemble.cli.context import SESSION_VARS
+from ensemble.client.approvals import AGENT_MARKERS
 from ensemble.integrations.agents import installer as agent_installer
 from ensemble.server.semantic import lexical_judge
 from ensemble.server.services import Ensemble
@@ -28,6 +30,9 @@ def _no_network_judge(monkeypatch):
     monkeypatch.setattr("ensemble.cli.service.supported", lambda: None)
     # `ensemble up` sets up the agents it finds: never the ones on the developer's machine
     monkeypatch.setattr("ensemble.integrations.agents.installer.detected", lambda *a, **k: [])
+    # nor act as the coding agent that runs the tests in its shell
+    for var in (*SESSION_VARS, *AGENT_MARKERS):
+        monkeypatch.delenv(var, raising=False)
     # nor read the developer's Codex config (whether its Ensemble plugin is on)
     monkeypatch.setenv("CODEX_HOME", os.path.join(tempfile.gettempdir(), "ensemble-tests-no-codex-home"))
 

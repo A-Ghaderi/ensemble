@@ -390,7 +390,9 @@ class ActivityService:
                 severity = "low"
             targets.add(edit["member_id"], edit["session_id"], severity, "you edited this file recently")
         for intent in self.ctx.declared_intents(project_id):
-            if intent["session_id"] != session_id and any(matches(p, path) for p in intent["scope"]):
+            if owned_by(intent, session_id, actor["id"]):
+                continue  # also one declared without a session (from a terminal): it is the whole member's
+            if any(matches(p, path) for p in intent["scope"]):
                 targets.add(
                     intent["member_id"],
                     intent["session_id"],
@@ -399,7 +401,7 @@ class ActivityService:
                 )
         for dependent in self.store.deps.dependents_of(project_id, path):
             for claim in claims:
-                if claim["session_id"] != session_id and matches(claim["pattern"], dependent):
+                if not owned_by(claim, session_id, actor["id"]) and matches(claim["pattern"], dependent):
                     targets.add(
                         claim["member_id"],
                         claim["session_id"],

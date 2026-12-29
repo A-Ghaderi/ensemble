@@ -14,7 +14,7 @@ from ...client import ApiError, Client, Config
 from ...daemon import gitsync
 from ...domain import OPEN_INTENT_STATUSES
 from ...humanize import ago, until
-from ..context import CliError, require_project, to_repo_path
+from ..context import CliError, as_agent, require_project, to_repo_path
 from ..output import done, dump_json, listing, out, section, severity, style
 from . import Registry
 
@@ -226,7 +226,8 @@ def intents(a: argparse.Namespace) -> int:
 
 
 def inbox(a: argparse.Namespace) -> int:
-    client = require_project().client
+    project = require_project()
+    client = project.client
     if a.dismiss:
         res = client.ack(a.dismiss)
         if a.json:
@@ -234,7 +235,12 @@ def inbox(a: argparse.Namespace) -> int:
         else:
             done(f"Dismissed {len(a.dismiss)} notification(s)")
         return 0
-    notes = client.notifications(mark_delivered=not a.peek, include_delivered=a.all, limit=INBOX_LIMIT)
+    notes = as_agent(  # an agent reads its own: marking them all delivered would hide them from the others
+        project,
+        lambda session_id: client.notifications(
+            session_id=session_id, mark_delivered=not a.peek, include_delivered=a.all, limit=INBOX_LIMIT
+        ),
+    )
     if a.json:
         dump_json(notes)
         return 0

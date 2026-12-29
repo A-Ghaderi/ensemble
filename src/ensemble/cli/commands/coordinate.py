@@ -10,7 +10,7 @@ from ...client import git
 from ...domain import INTENT_CLAIM_MODES, POLICIES, ClaimMode
 from ...humanize import until
 from ...paths import normalize_path, to_repo_pattern
-from ..context import CliError, Project, require_project, to_repo_path
+from ..context import CliError, Project, agent_session, as_agent, require_project, to_repo_path
 from ..output import BAD, OK, done, dump_json, err, out, severity, style
 from . import Registry
 
@@ -108,22 +108,27 @@ def _claim_pattern(raw: str, project: Project) -> str:
 def claim(a: argparse.Namespace) -> int:
     project = require_project()
     mode: ClaimMode = "exclusive" if a.exclusive else "soft"
-    res = project.client.claim(
-        patterns=[_claim_pattern(p, project) for p in a.patterns],
-        mode=mode,
-        reason=a.reason,
-        ttl_minutes=a.ttl,
-        symbol=a.symbol,
+    by_agent = agent_session(project) is not None
+    res = as_agent(
+        project,
+        lambda session_id: project.client.claim(
+            session_id=session_id,
+            patterns=[_claim_pattern(p, project) for p in a.patterns],
+            mode=mode,
+            reason=a.reason,
+            ttl_minutes=a.ttl,
+            symbol=a.symbol,
+        ),
     )
     for c in res["claims"]:
         done(f"{c['mode']} claim on {style.bold(c['pattern'])} {style.dim(c['id'])} ({until(c['expires_at'])})")
     for conflict in res["conflicts"]:
         out(f"  {severity(conflict['severity'])} {conflict['message']}")
-    if res["claims"]:
+    if res["claims"] and not by_agent:
         out(
             style.dim(
                 "  Teammates' agents see this claim. Your own agents act for you, so it doesn't stop them; "
-                "a claim one of your agents takes (its `claim` tool) does stop your other agents."
+                "a claim one of your agents takes does stop your other agents."
             )
         )
     return 0
@@ -151,14 +156,23 @@ def release(a: argparse.Namespace) -> int:
 
 
 def intent(a: argparse.Namespace) -> int:
-    res = require_project().client.declare_intent(
-        title=a.title, description=a.desc or "", scope=a.scope or [], symbols=a.symbol or [], claim_mode=a.claim
+    project = require_project()
+    res = as_agent(
+        project,
+        lambda session_id: project.client.declare_intent(
+            session_id=session_id,
+            title=a.title,
+            description=a.desc or "",
+            scope=a.scope or [],
+            symbols=a.symbol or [],
+            claim_mode=a.claim,
+        ),
     )
     i = res["intent"]
     done(f"Intent {style.bold(i['id'])}: {i['title']}")
     for c in res.get("claims") or []:
         out(f"  claimed {c['pattern']} ({c['mode']})")
-    for overlap in res.get("overlaps") or []:
+    for overlap in [*(res.get("claim_conflicts") or []), *(res.get("overlaps") or [])]:
         out(f"  {severity(overlap['severity'])} {overlap['message']}")
     return 0
 
@@ -176,7 +190,10 @@ def intent_done(a: argparse.Namespace) -> int:
 
 
 def msg(a: argparse.Namespace) -> int:
-    res = require_project().client.send_message(a.to, " ".join(a.body))
+    project = require_project()
+    res = as_agent(
+        project, lambda session_id: project.client.send_message(a.to, " ".join(a.body), session_id=session_id)
+    )
     done(f"Sent to {res['notifications']} member(s)")
     return 0
 
@@ -221,8 +238,14 @@ def check(a: argparse.Namespace) -> int:
     else:
         paths = changed_files(project.root, staged=a.staged, base=a.base)
     results: dict[str, Any] = {}
-    for start in range(0, len(paths), CHECK_BATCH_SIZE):
-        results.update(project.client.check_batch(paths[start : start + CHECK_BATCH_SIZE])["results"])
+
+    def look(session_id: str | None) -> None:
+        for start in range(0, len(paths), CHECK_BATCH_SIZE):
+            batch = paths[start : start + CHECK_BATCH_SIZE]
+            results.update(project.client.check_batch(batch, session_id=session_id)["results"])
+
+    # a commit or CI gate is the member's, whoever runs it; an agent looking ahead asks for its own session
+    look(None) if a.staged or a.base else as_agent(project, look)
     denied = [path for path, r in results.items() if r["decision"] == "deny"]
     if a.json:
         dump_json({"results": results, "denied": denied})
