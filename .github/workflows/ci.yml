@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]   # daily work goes to dev; main changes only for a release
   pull_request:
   schedule:
     - cron: "17 4 * * *"   # nightly: macOS (see the macos job)
