@@ -7,7 +7,8 @@ they write code. Most of the remaining churn happens when work *lands*. The newe
 changes) arrive on time but haven't shown a measurable benefit yet, because agents that run tests after
 each rebase catch most breaks themselves.
 
-Nothing is published (GitHub release, PyPI, VS Code Marketplace) until the release bar at the end is met.
+Released so far: betas on GitHub and the Claude Code marketplace in this repository (since 0.2.0). PyPI,
+the Docker image and the VS Code Marketplace wait for approval.
 
 Items are done in order; each lands with tests, docs and, where it changes agent behaviour, a trial.
 

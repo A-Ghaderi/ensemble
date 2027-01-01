@@ -18,10 +18,11 @@ to `true` (*Settings → Secrets and variables → Actions → Variables*), afte
 
 5. **Claude Code plugin.** Nothing to set up: the marketplace is this repository
    (`.claude-plugin/marketplace.json`), so `/plugin install ensemble --marketplace A-Ghaderi/ensemble`
-   works as soon as `main` is public. Claude's plugin directory (claude.ai/directory/manage) gets
-   `plugins/ensemble-agents`, the skills-only edition: it takes hooks, scripts and local MCP servers
-   only from Verified organizations, so the edition's setup runs `ensemble up --no-mcp`. After changing
-   a skill, run `python scripts/directory_plugin.py` (a unit test checks it).
+   works as soon as `main` is public. `plugins/ensemble-agents`, the skills-only edition, was made for
+   Claude's plugin directory (claude.ai/directory/manage), which refused it, finally on 2027-01-01:
+   without Verified status a plugin may not have Claude run a tool it doesn't include, nor change
+   settings or the git setup in ways that last. Its setup runs `ensemble up --no-mcp`. After changing a
+   skill, run `python scripts/directory_plugin.py` (a unit test checks it).
 
 6. **VS Code extension (optional).** Every release attaches `ensemble-vscode-x.y.z.vsix` to the GitHub
    Release. To also publish it to the stores: create a publisher at

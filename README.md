@@ -84,8 +84,8 @@ then `ensemble up` there).
 <summary>Other ways to install</summary>
 
 ```bash
-uv tool install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble@v0.2.1"
-pipx install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble@v0.2.1"
+uv tool install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble@v0.2.2"
+pipx install "ensemble-agents[server,mcp] @ git+https://github.com/A-Ghaderi/ensemble@v0.2.2"
 ```
 
 The script uses uv or pipx when you have one, else Python 3.10+ and a private virtualenv in

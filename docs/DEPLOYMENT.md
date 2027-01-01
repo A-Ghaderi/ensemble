@@ -26,7 +26,7 @@ claude-code|auto|off` sets the semantic judge and remembers it for later restart
 ## Single host (recommended for teams up to ~200 agents)
 
 ```bash
-pip install "ensemble-agents[all] @ git+https://github.com/A-Ghaderi/ensemble@v0.2.1"
+pip install "ensemble-agents[all] @ git+https://github.com/A-Ghaderi/ensemble@v0.2.2"
 export ENSEMBLE_ADMIN_TOKEN=...            # keep secret; needed only to create projects
 export ENSEMBLE_DB=/var/lib/ensemble/ensemble.db
 ensemble serve --host 127.0.0.1 --port 8787

@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.2] - 2027-01-01
+
+Installs follow releases instead of `main`, and fixes for stopping the local server and for agents without
+the MCP server.
+
 ### Changed
 - Installs and `ensemble update` take the latest release (the highest `vX.Y.Z` tag) instead of whatever is
   on `main`. An install made from a named branch keeps following it. Cloud sessions do the same once you
@@ -479,6 +484,7 @@ First release.
 - Token rotation, member revocation (closes open streams), join-code rotation, single-use stream
   tickets for the dashboard, per-member rate limits, and limits on exclusive claims.
 
-[Unreleased]: https://github.com/A-Ghaderi/ensemble/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/A-Ghaderi/ensemble/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/A-Ghaderi/ensemble/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/A-Ghaderi/ensemble/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/A-Ghaderi/ensemble/releases/tag/v0.2.0
